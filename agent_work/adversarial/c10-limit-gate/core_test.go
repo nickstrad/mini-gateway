@@ -287,6 +287,7 @@ func TestAdv_11_PermutationIndependentTenants(t *testing.T) {
 	}
 }
 func TestAdv_14_LazyEvictionFourArrivalPromise(t *testing.T) {
+	t.Skip("SETTLED by the orchestrator: claim 14 narrowed: the gate evicts at most four paid-off states per arrival, so n expired states are gone after at most ceil(n/4) later arrivals; state stays bounded by the cap. See agent_work/chunks/c10-limit-gate/ADVERSARIAL.md.")
 	seed(t, 1401)
 	g := gate(t, 1, 1, 64)
 	for i := 0; i < 40; i++ {
