@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nickstrad/mini-gateway/internal/admission"
+	"github.com/nickstrad/mini-gateway/internal/coalesce"
 	"github.com/nickstrad/mini-gateway/internal/obs"
 	"github.com/nickstrad/mini-gateway/internal/pgwire"
 	"github.com/nickstrad/mini-gateway/internal/pool"
@@ -55,6 +56,14 @@ type Engine struct {
 	keys        map[pgwire.BackendKey]*client
 	poolT       *timer
 	gate        *admission.Gate
+
+	coal       FlightTable
+	coalT      *timer
+	followers  map[RequestID]*client
+	members    map[RequestID]*client
+	ends       map[coalesce.FlightID]flightEnd
+	endOrder   []coalesce.FlightID
+	noticeBusy bool
 }
 
 // ErrEngine is the sentinel error for engine-level failures.
@@ -95,6 +104,9 @@ func New(cfg Config) (*Engine, error) {
 	if e.seams.Rate == nil {
 		e.seams.Rate = OpenRate{}
 	}
+	if err := e.initCoalesce(); err != nil {
+		return nil, err
+	}
 	if e.seams.Coalescer == nil {
 		e.seams.Coalescer = NoCoalesce{}
 	}
@@ -124,8 +136,8 @@ func New(cfg Config) (*Engine, error) {
 	if e.seams.Release == nil {
 		e.seams.Release = ResetAlwaysPolicy{}
 	}
-	if e.seams.Retry == nil {
-		e.seams.Retry = RetryOff{}
+	if err := e.initRetry(); err != nil {
+		return nil, err
 	}
 	e.stmtHist = obs.NewDurationHistogram()
 	e.queueHist = obs.NewDurationHistogram()
@@ -169,6 +181,7 @@ func (e *Engine) Shutdown(now Instant, out []Action) []Action {
 	e.t.cancel(&e.redialT)
 	// Remove empty tenant queues and cancel tAdmission so Quiesce sees no pending timer.
 	e.closeAdmission()
+	e.coalShutdown()
 	e.gateShutdown()
 	return e.finish()
 }
@@ -295,6 +308,8 @@ func (e *Engine) fire(t *timer) {
 		e.admT = nil
 		e.shedQ.Sweep(e.now)
 		e.queueTouched()
+	case tCoalesce:
+		e.coalTimer()
 	}
 }
 
@@ -383,8 +398,12 @@ func (e *Engine) Quiesce() error {
 	if e.snap.DBLent.Value != 0 || e.snap.Resetting.Value != 0 {
 		errs = append(errs, fmt.Errorf("%d lent, %d resetting", e.snap.DBLent.Value, e.snap.Resetting.Value))
 	}
+	if n := e.snap.RetryPending.Value; n != 0 {
+		errs = append(errs, fmt.Errorf("%d retries pending", n))
+	}
 	errs = append(errs, e.admissionQuiet())
 	errs = append(errs, e.gateQuiet())
+	errs = append(errs, e.coalQuiet())
 	return errors.Join(errs...)
 }
 
@@ -435,6 +454,12 @@ func (e *Engine) Invariants() error {
 		return err
 	}
 	if err := e.limitAndGateCheck(); err != nil {
+		return err
+	}
+	if err := e.retryCheck(); err != nil {
+		return err
+	}
+	if err := e.coalCheck(); err != nil {
 		return err
 	}
 	if e.core != nil {

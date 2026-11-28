@@ -9,11 +9,14 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs"
 	"github.com/nickstrad/mini-gateway/internal/obs/admsrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/clssrc"
+	"github.com/nickstrad/mini-gateway/internal/obs/coalsrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/poolsrc"
+	"github.com/nickstrad/mini-gateway/internal/obs/retrysrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/wiresrc"
 	"github.com/nickstrad/mini-gateway/internal/pgwire"
 	"github.com/nickstrad/mini-gateway/internal/pool"
 	"github.com/nickstrad/mini-gateway/internal/proxy"
+	"github.com/nickstrad/mini-gateway/internal/retry"
 )
 
 const (
@@ -63,7 +66,7 @@ func Metrics() []obs.MetricDesc {
 		obs.CounterDesc("failures_reached", lo, "Failures by whether the request may have reached the database (outcome: no, yes)."),
 		obs.CounterDesc("failures_without_reply", 0, "Failures where the client was gone and no reply was possible."),
 		obs.CounterDesc("non_request_replies", 0, "Proxy-made replies not tied to a request (startup caps, violations, a loss between statements)."),
-		obs.CounterDesc("retry_asked", 0, "Failures the retry seam asked to retry (policy off: always 0)."),
+		obs.CounterDesc("retry_asked", 0, "Failures the retry policy granted a retry (policy off: always 0)."),
 		obs.HistogramDesc("statement_time", 0, obs.UnitNs, "Database statement time, from send to end of reply."),
 		obs.HistogramDesc("queue_wait", 0, obs.UnitNs, "Time a dispatched request waited in the queue."),
 		obs.GaugeDesc("queue_capacity", 0, "Capacity of the queue."),
@@ -112,6 +115,22 @@ func Metrics() []obs.MetricDesc {
 		obs.CounterDesc("client_cancels", lo, "Client cancel requests by outcome (forwarded, queued, refused, unmatched, ignored)."),
 		obs.CounterDesc("breaker_flushed", 0, "Queued requests answered 53M03 when the breaker opened with nothing usable."),
 		obs.CounterDesc("idle_in_transaction_rolled_back", 0, "Transactions left idle past timeouts.idle_in_transaction and rolled back."),
+		obs.GaugeDesc("requests_coalesced", 0, "Requests waiting on a shared flight now: neither queued nor in flight, holding no queue slot and no connection."),
+		obs.HighWaterDesc("requests_coalesced_peak", 0, "Most requests waiting on shared flights at once."),
+		obs.CounterDesc("coalesce_joins", lo, "Accepted requests by what the coalesce stage did (outcome: led, followed, passed)."),
+		obs.CounterDesc("coalesce_answers", lo, "Requests that waited on a flight and were answered by it (outcome: reply, error, refused)."),
+		obs.CounterDesc("coalesce_handoffs", 0, "Times a flight's queue slot or connection passed to a waiting request because its owner left."),
+		obs.CounterDesc("coalesce_promoted", 0, "Flights held behind a running read of their key that then went to the queue."),
+		obs.CounterDesc("coalesce_promoted_refused", 0, "Held flights refused 53M03 with all their waiters when promoted while the breaker was open (never queued, never forwarded)."),
+		obs.CounterDesc("coalesce_expired", 0, "Flights that reached their deadline (the statement deadline from their start) before a reply."),
+		obs.CounterDesc("coalesce_refused", 0, "Requests refused 53M04 at the coalescer's waiter cap before acceptance."),
+		obs.CounterDesc("coalesce_cancels", 0, "Cancel requests from waiters on a flight, answered 57014 without touching the shared read."),
+		obs.CounterDesc("retry_offered", 0, "Failed statements offered to the retry policy."),
+		obs.CounterDesc("retried_requests", 0, "Requests run again by the proxy at least once."),
+		obs.GaugeDesc("retries_pending", 0, "Requests run again whose outcome is not known yet."),
+		obs.HighWaterDesc("retries_pending_peak", 0, "Most requests run again with no outcome yet at once."),
+		obs.CounterDesc("retry_rows", lr, "Retries granted, by the error-contract row the failure would have been answered with (reason)."),
+		obs.CounterDesc("retry_ends", lo, "Requests run again, by how they ended (outcome: completed, failed, shed, gone, breaker: refused at the forward because the breaker opened after the grant)."),
 	}
 }
 
@@ -170,6 +189,24 @@ func mapPoolPath(s proxy.Snapshot, e *obs.Emitter) {
 	}
 	e.Counter("breaker_flushed", none, s.BreakerFlushed)
 	e.Counter("idle_in_transaction_rolled_back", none, s.IdleInTxRolledBack)
+	mapCoalesce(s, e)
+}
+
+func mapCoalesce(s proxy.Snapshot, e *obs.Emitter) {
+	e.Gauge("requests_coalesced", none, s.Coalesced.Value)
+	e.Gauge("requests_coalesced_peak", none, s.Coalesced.Peak)
+	e.Counter("coalesce_joins", obs.Labels{Outcome: "led"}, s.CoalesceLed)
+	e.Counter("coalesce_joins", obs.Labels{Outcome: "followed"}, s.CoalesceFollowed)
+	e.Counter("coalesce_joins", obs.Labels{Outcome: "passed"}, s.CoalescePassed)
+	e.Counter("coalesce_answers", obs.Labels{Outcome: "reply"}, s.CoalesceReplies)
+	e.Counter("coalesce_answers", obs.Labels{Outcome: "error"}, s.CoalesceErrors)
+	e.Counter("coalesce_answers", obs.Labels{Outcome: "refused"}, s.CoalesceOverflowed)
+	e.Counter("coalesce_handoffs", none, s.CoalesceHandoffs)
+	e.Counter("coalesce_promoted", none, s.CoalescePromoted)
+	e.Counter("coalesce_promoted_refused", none, s.CoalescePromotedRefused)
+	e.Counter("coalesce_expired", none, s.CoalesceExpired)
+	e.Counter("coalesce_cancels", none, s.CancelsCoalesced)
+	e.Counter("coalesce_refused", none, s.CoalesceRefused)
 }
 
 func mapClients(s proxy.Snapshot, e *obs.Emitter) {
@@ -216,6 +253,16 @@ func mapRequests(s proxy.Snapshot, e *obs.Emitter) {
 	e.Counter("failures_without_reply", none, s.FailedNoReply)
 	e.Counter("non_request_replies", none, s.NonRequestReplies)
 	e.Counter("retry_asked", none, s.RetryAsked)
+	e.Counter("retry_offered", none, s.RetryOffered)
+	e.Counter("retried_requests", none, s.RetriedRequests)
+	e.Gauge("retries_pending", none, s.RetryPending.Value)
+	e.Gauge("retries_pending_peak", none, s.RetryPending.Peak)
+	for i, v := range s.RetryRows {
+		e.Counter("retry_rows", obs.Labels{Reason: pgwire.ErrRowID(i).Row().ID}, v)
+	}
+	for i, v := range s.RetryEnds {
+		e.Counter("retry_ends", obs.Labels{Outcome: proxy.RetryEnd(i).String()}, v)
+	}
 	if e.Detail() {
 		e.Histogram("statement_time", none, s.StatementTime)
 		e.Histogram("queue_wait", none, s.QueueWait)
@@ -344,6 +391,8 @@ func Sources(e *proxy.Engine, shell func() proxy.ShellSnapshot) []obs.Source {
 			return clssrc.Snapshot{Classifier: e.ClassifierSnapshot(), Replies: e.ReplySnapshot(), Sync: e.SyncSnapshot()}
 		}),
 		admsrc.Source(e.AdmissionSnapshot),
+		coalsrc.Source(e.CoalesceSnapshot),
+		retrysrc.Source(func() retry.Snapshot { s, _ := e.RetrySnapshot(); return s }),
 	}
 }
 
@@ -364,5 +413,5 @@ func HealthRules() []obs.Rule {
 			return obs.StateDegraded, "database unreachable: no usable connection and dials failing"
 		}
 		return obs.StateOK, "database reachable"
-	}}, poolsrc.HealthRules()[0]}, admsrc.HealthRules()...)
+	}}, poolsrc.HealthRules()[0]}, append(admsrc.HealthRules(), coalsrc.HealthRules()...)...)
 }

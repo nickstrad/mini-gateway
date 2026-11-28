@@ -45,19 +45,17 @@ func (f *File) limit() admission.LimitConfig {
 	return admission.LimitConfig{Adaptive: true, Floor: f.Limit.Floor, MaxStep: f.Limit.MaxStep, MinInterval: admission.Time(f.Limit.MinInterval)}
 }
 
-func (f *File) instances() int64 { return int64(max(f.Fleet.Instances, 1)) }
-
 func (f *File) rateGate() admission.GateConfig {
 	rate := f.RateGate.RatePerS
 	if rate > 0 {
-		rate /= f.instances()
+		rate /= int64(f.instances())
 	}
 	return admission.GateConfig{Rate: rate, Burst: f.RateGate.Burst, MaxStates: f.RateGate.MaxStates}
 }
 
 func (f *File) validateRateGate() error {
 	r := f.RateGate.RatePerS
-	n := f.instances()
+	n := int64(f.instances())
 	if r > 0 && r < n {
 		return bad("rate_gate.rate_per_s", "%d over fleet.instances %d leaves less than 1 per instance", r, n)
 	}
@@ -68,7 +66,7 @@ func (f *File) validateRateGate() error {
 }
 
 func (f *File) rateGateWarnings() []string {
-	r, n := f.RateGate.RatePerS, f.instances()
+	r, n := f.RateGate.RatePerS, int64(f.instances())
 	if r <= 0 || r%n == 0 {
 		return nil
 	}

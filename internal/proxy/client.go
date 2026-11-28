@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"github.com/nickstrad/mini-gateway/internal/coalesce"
 	"github.com/nickstrad/mini-gateway/internal/pgwire"
 	"github.com/nickstrad/mini-gateway/internal/work"
 )
@@ -14,21 +15,35 @@ const (
 	cpActive
 	cpHeld
 	cpClosed
+	cpCoalesced
 )
 
 const maxClientInput = 4 * MaxRead
 
+// request holds one in-progress client query. arrived stays fixed at
+// startRequest across strict-mode promotions and handoffs to bound retries
+// (while enq moves on promotion for queue_wait); tenant stays fixed across
+// cross-tenant flight handoffs so lease starts and ends charge the same tenant.
 type request struct {
 	id      RequestID
 	msg     []byte
 	unit    work.Unit
 	inTx    bool
 	enq     Instant
+	arrived Instant
 	sent    Instant
 	start   int64
 	relayed int64
 	paused  Instant
 	errored bool
+	fl      coalesce.FlightID
+	store   bool
+	stored  []byte
+	sawErr  bool
+
+	attempt   int
+	retryOver bool
+	tenant    work.TenantID
 }
 
 type client struct {
@@ -56,6 +71,8 @@ type client struct {
 	midT     *timer
 	writeT   *timer
 	queueT   *timer
+	fl       coalesce.FlightID
+	wid      RequestID
 }
 
 func (e *Engine) accept(id ConnID) {
@@ -417,6 +434,7 @@ func (e *Engine) closeClient(c *client, reason CloseReason) {
 	if c.phase == cpClosed {
 		return
 	}
+	e.coalClosing(c)
 	for _, slot := range []**timer{&c.startupT, &c.idleT, &c.midT, &c.writeT, &c.queueT} {
 		e.t.cancel(slot)
 	}
@@ -481,6 +499,7 @@ func (e *Engine) dequeueGone(c *client) {
 		e.queueTouched()
 	}
 	e.snap.Queued.Add(-1)
+	e.retryEnded(c.req, RetryEndGone)
 	e.failNoReply(c.req, work.No)
 	c.req = nil
 }
@@ -493,6 +512,7 @@ func (e *Engine) activeGone(c *client) {
 	}
 	e.snap.InFlight.Add(-1)
 	e.limitClientGone()
+	e.retryEnded(req, RetryEndGone)
 	e.failNoReply(req, reachedFor(d, req))
 	c.req = nil
 }

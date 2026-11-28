@@ -6,8 +6,10 @@ import (
 	"time"
 
 	"github.com/nickstrad/mini-gateway/internal/admission"
+	"github.com/nickstrad/mini-gateway/internal/coalesce"
 	"github.com/nickstrad/mini-gateway/internal/pgwire"
 	"github.com/nickstrad/mini-gateway/internal/pool"
+	"github.com/nickstrad/mini-gateway/internal/retry"
 	"github.com/nickstrad/mini-gateway/internal/work"
 )
 
@@ -231,6 +233,8 @@ type Config struct {
 	Pool           *pool.Config
 	Reseed         bool
 	Admission      admission.Config
+	Coalesce       coalesce.Config
+	Retry          retry.Config
 	Fairness       admission.FairConfig
 	Limit          admission.LimitConfig
 	Rate           admission.GateConfig
@@ -287,6 +291,7 @@ func (c Config) WithDefaults() Config {
 	if t.LimitThreshold == 0 {
 		t.LimitThreshold = limitThresholdDefault(d.LimitThreshold, t.Statement)
 	}
+	c.Coalesce = c.coalesceDefaults()
 	return c
 }
 
@@ -332,6 +337,8 @@ func (c Config) Validate() error {
 		errs = append(errs, c.fairConfig().Validate())
 	}
 	errs = append(errs, c.validateLimit()...)
+	errs = append(errs, c.coalesceErrors()...)
+	errs = append(errs, c.Retry.WithDefaults().Validate())
 	return errors.Join(errs...)
 }
 
