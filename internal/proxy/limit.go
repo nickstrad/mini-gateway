@@ -188,6 +188,10 @@ func (e *Engine) limitAndGateCheck() error {
 			return fmt.Errorf("limit: %d statements outstanding at the limit, the engine has %d in flight", n, e.snap.InFlight.Value)
 		}
 	}
+	return e.gateAgrees()
+}
+
+func (e *Engine) gateAgrees() error {
 	refused := e.snap.StageRefuse[StageRate]
 	if rows := e.replies.Snapshot().ByRow[pgwire.ErrRowRateGate]; rows != refused {
 		return fmt.Errorf("rate gate: %d refusals at the stage, %d rate-gate replies", refused, rows)
@@ -206,8 +210,8 @@ func (e *Engine) limitAndGateCheck() error {
 }
 
 func (e *Engine) gateQuiet() error {
-	if e.gate == nil {
-		return nil
+	if err := e.gateAgrees(); err != nil || e.gate == nil {
+		return err
 	}
 	return e.gate.Quiesce()
 }
