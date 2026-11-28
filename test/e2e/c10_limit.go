@@ -52,6 +52,7 @@ const (
 	LimitCalmPerS        = 400
 	LimitCalmThreshold   = 60 * time.Millisecond
 	LimitShortStall      = 50 * time.Millisecond
+	LimitReplyGrace      = time.Millisecond
 	LimitDefaultsIdle    = 5 * time.Second
 	LimitDefaultsStartup = 512
 )
@@ -202,6 +203,13 @@ func (s LimitSpec) workload(addr string) workload.Config {
 	return cfg
 }
 
+func (s LimitSpec) flushAt() []sim.Time {
+	if !s.Stall {
+		return nil
+	}
+	return []sim.Time{sim.Time(LimitStallFrom + LimitReplyGrace)}
+}
+
 func (s LimitSpec) service() fakepg.Service {
 	sv := fakepg.Service{PerKind: []fakepg.KindTime{{Kind: fakepg.KindRead, Time: LimitService}, {Kind: fakepg.KindUpdate, Time: LimitService}}}
 	if s.Stall {
@@ -221,6 +229,7 @@ type LimitTrace struct {
 	PreMin       int64
 	PreMax       int64
 	RoseInStall  bool
+	RoseAt       time.Duration
 	FallMin      int64
 	FellAt       time.Duration
 	MinAt        time.Duration
@@ -267,8 +276,8 @@ func (r *LimitRun) watchLimit() error {
 			}
 			tr.AtStallStart, tr.PreOver, tr.PreDecreases = v, s.SamplesOver, s.DecreasesTotal()
 		} else {
-			if now <= to && tr.seen && v > tr.last {
-				tr.RoseInStall = true
+			if now > from+LimitReplyGrace && now <= to && tr.seen && v > tr.last {
+				tr.RoseInStall, tr.RoseAt = true, now
 			}
 			if now <= effect && v < tr.FallMin {
 				tr.FallMin, tr.MinAt, tr.minMark, tr.RecoveredAt = v, now, done, 0
@@ -343,7 +352,8 @@ func RunLimit(spec LimitSpec, seed int64, dir, replay string) (*LimitRun, error)
 				}
 				return wl.Snapshot()
 			}, simsrc.MapWorkload))
-		r.Flush, err = simrun.Custom(spec.Scenario, seed, spec.Fingerprint(), simrun.Options{Dir: dir, Arm: spec.Arm.Name, Replay: replay, Interval: LimitFlush},
+		r.Flush, err = simrun.Custom(spec.Scenario, seed, spec.Fingerprint(), simrun.Options{Dir: dir, Arm: spec.Arm.Name, Replay: replay, Interval: LimitFlush,
+			FlushAt: spec.flushAt()},
 			w.S, srcs, run)
 	}
 	if err != nil {

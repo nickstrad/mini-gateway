@@ -1,5 +1,5 @@
 -- requires: admission.limit admission.limit_adaptive
--- claim: limit-noisy-stall: in every adaptive arm the limit gauge never rises between two flushes inside the stall (400ms to 600ms of virtual time), stays between its floor and its ceiling in every flush, and its lowest value never rises.
+-- claim: limit-noisy-stall: in every adaptive arm the limit gauge never rises between two flushes inside the stall (401ms to 600ms of virtual time; the first millisecond is left to replies already on the wire when the stall began, at most 150us one way; the scenario flushes at 401ms for this), stays between its floor and its ceiling in every flush, and its lowest value never rises.
 SELECT run_id || ': schema_version ' || schema_version AS violation FROM runs WHERE schema_version <> 1
 UNION ALL
 (WITH l AS (
@@ -20,7 +20,7 @@ UNION ALL
 )
 SELECT run_id || ' flush ' || flush_seq || ' at ' || t_ns || 'ns: limit ' || lim || ' (before ' || coalesce(prev, -1) || '), floor ' || floor || ', ceiling ' || ceiling || ', lowest ' || lowest
 FROM s
-WHERE (prev_t >= 400000000 AND t_ns <= 600000000 AND lim > prev) OR lim < floor OR lim > ceiling OR lowest > prev_lowest OR lowest > lim)
+WHERE (prev_t >= 401000000 AND t_ns <= 600000000 AND lim > prev) OR lim < floor OR lim > ceiling OR lowest > prev_lowest OR lowest > lim)
 UNION ALL
 SELECT 'no adaptive run of limit-noisy-stall' WHERE NOT EXISTS (SELECT 1 FROM runs WHERE scenario = 'limit-noisy-stall' AND arm = 'adaptive')
 UNION ALL
