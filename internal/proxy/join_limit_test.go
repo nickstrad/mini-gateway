@@ -298,6 +298,15 @@ func flightExits() []flightExit {
 			}
 			r.reply(on, readReply("v"))
 		}, func(d admission.LimitSnapshot) int64 { return d.SamplesUnder }},
+		{"slow-across-the-handoff", relaxedOnly, nil, func(r *limitJoin, on proxy.ConnID) {
+			r.now += proxy.Instant(limitThreshold - 10*time.Millisecond)
+			r.close(20)
+			if r.e.Snapshot().CoalesceHandoffs != 1 {
+				r.t.Fatal("premise: no handoff")
+			}
+			r.now += proxy.Instant(15 * time.Millisecond)
+			r.reply(on, readReply("v"))
+		}, func(d admission.LimitSnapshot) int64 { return d.SamplesOver }},
 		{"handoff-twice-then-leave", relaxedOnly, nil, func(r *limitJoin, on proxy.ConnID) {
 			r.close(20)
 			r.close(22)
