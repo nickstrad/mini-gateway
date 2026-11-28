@@ -61,6 +61,7 @@ func runLimit(t *testing.T, spec LimitSpec, seed int64) *LimitRun {
 	if g := a.Adm.Gate; g.On && g.States.Value != 0 {
 		t.Fatalf("steady state: %d gate states after shutdown\n%s", g.States.Value, replay)
 	}
+	a.World, a.Flush = nil, nil
 	return a
 }
 

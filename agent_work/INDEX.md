@@ -220,3 +220,13 @@ Notes: `chunks/lease-lab-port/NOTES.md`; evaluation: `chunks/lease-lab-port/EVAL
 | `chunks/c05-classifier/lease-exp/report-sql/` | The lease lab's report SQL kept as a record (tables 00–10, `views.sql`, `params.sql`, `empty/` sentinels, `conservation.sql`) and its runner `lease-report.sh` (defaults: SQL in its own folder, `../calibration.json`). Run: `PATH=$PATH:/root/.local/bin agent_work/chunks/c05-classifier/lease-exp/report-sql/lease-report.sh <campaign-dir> <out-dir> [name=value ...]`; needs DuckDB 1.5.x. No test or gate stage reads it | Opus (copied from the lab branch) | 2026-11-27 over main's r6 runs (`e7/tier-r-per-run.tar.gz`, `1-r6/`): exit 1, table 01 byte-identical to `e7/r6/tables/01-calibration.csv`, table 00's 8 runner rows equal main's; the other tables need `metrics.csv` and `histograms.csv`, which main does not hold |
 | `chunks/c05-classifier/lease-exp/e7/isolation/e4.sql` | The E4 isolation oracle check. Run: `duckdb -bail -c "SET VARIABLE e4_root='<dir>';" -f e4.sql` over the unpacked `per-run.tar.gz` | Opus (copied from the lab branch) | 2026-11-27: output identical to `e4-oracle-check.txt` |
 | `../docs/knowledge/lease-experiment-method.md` | Method facts from the lease experiment for chunk 14: bridge address against the published port, the CPU-bound connect ceiling, reset cost by backend history, `pg_sleep` overshoot, the A/A floor, the corrected capacity formula | Opus | — |
+
+## Chunk 10 — Adaptive limit and rate gate (Opus, 2026-11-28)
+
+Record: `chunks/c10-limit-gate/` (notes, gate extra).
+
+| Path | Purpose and how to run | Author seat | What it proved / last result |
+| --- | --- | --- | --- |
+| `../scripts/fuzz-plant.sh` (changed) | Also plants `admission.LimitPlantAccountAfter` (`MG_FUZZ_PLANT=limit-account-after`) for `FuzzLimitOps` and `admission.GatePlantNoHeapFix` (`MG_FUZZ_PLANT=gate-heap-fix`) for `FuzzRateGateOps`; no committed seed finds either on its own | Opus | Both found in under 1 s of 20 s (empty cache) |
+| `chunks/c10-limit-gate/gate/extra.sh` | G10: `fuzz-plant.sh`, then the limit and gate canaries in `internal/admission`, `internal/proxy` and `test/e2e` on their own | Opus | — |
+| `../docs/knowledge/adaptive-limit.md` | Facts for chunks 11 to 14: the AIMD limit and its API, the engine's signal points, the GCRA gate and its state, the config keys, the spec-suite-3 shape | Opus | — |
