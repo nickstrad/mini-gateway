@@ -36,7 +36,8 @@
 #   FuzzRateGateOps (chunk 10): with MG_FUZZ_PLANT=gate-heap-fix the rate gate does not restore
 #     the order of its eviction heap after a tenant's theoretical arrival time moves
 #     (admission.GatePlantNoHeapFix), so at the state cap a newcomer is refused while a state
-#     with no debt is held. Shrunk: TestShrunkGateHeapFixReplays.
+#     with no debt is held, or a sweep stops at a root with debt and leaves paid-off states behind
+#     ("after a sweep N states"). Shrunk: TestShrunkGateHeapFixReplays.
 # Every switch is reachable from tests only.
 #
 # Usage: scripts/fuzz-plant.sh
@@ -87,7 +88,7 @@ plant FuzzCoalesceOps internal/coalesce coalesce-leaver-result 'left its flight|
 plant FuzzRetryOps internal/retry retry-withdraw-first 'reference|withdrawn for' withdraw-first || fail=1
 plant FuzzFairnessOps internal/admission fairness-unpop-turn 'the model gives|rounds [0-9]+, model' unpop-turn || fail=1
 plant FuzzLimitOps internal/admission limit-account-after 'time at floor [0-9]+, the model gives' limit-account-after || fail=1
-plant FuzzRateGateOps internal/admission gate-heap-fix 'the reference model gives|out of order' gate-heap-fix || fail=1
+plant FuzzRateGateOps internal/admission gate-heap-fix 'the reference model gives|out of order|after a sweep [0-9]+ states' gate-heap-fix || fail=1
 [ "$fail" = 0 ] || exit 1
 note=$(printf '%s; ' "${notes[@]}")
 echo "NOTE: ${note%; } (budget ${secs}s each)"
