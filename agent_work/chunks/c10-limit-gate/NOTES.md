@@ -253,6 +253,8 @@ Measured on vm-1, 2026-11-28, load average 9 to 31:
 | timeout | 337.1 ms | 110.7 ms | 3.0x | 60 of 60 |
 | control-law | 410.4 ms | 167.3 ms | 2.5x | 60 of 60 |
 
+The gate's G6 run (11:00, same day) gave 210.9 ms against 56.9 ms (3.7x) for timeout, and 206.9 ms against 70.9 ms (2.9x) for control-law.
+
 The shape: 2 connections, 40 closed-loop flood clients of `SELECT pg_sleep(0.005) FROM c10_stall`, and 1 quiet
 client sending `SELECT pg_sleep(0.01) FROM c10_stall` every 50 ms, 60 requests. The queue has tenant
 capacity 16, total 128 and interval 500 ms. The declared margin is 2x, which both rules pass. These are
@@ -359,6 +361,7 @@ because `proxy.Config`'s zero value keeps them (decision 3).
 
 ## Deviations
 
+- **The 200-seed sweep covered 15 seeds** (1 to 15, all pass), plus seeds 1 to 3 through the gate. Reasons and cost are under "Sweeps".
 - Tests were written beside the code rather than strictly first. Every mechanism has a test that fails with it
   removed (mutation and canary tables). M12 and M18 first survived and were fixed.
 - The stall scenario's queue interval is 300 ms, not the binary's 100 ms (decision 9). The tier R test uses
