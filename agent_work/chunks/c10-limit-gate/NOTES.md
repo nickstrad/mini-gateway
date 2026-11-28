@@ -58,7 +58,7 @@ times and `Service.Stalls`.
    and no lease is involved.
 5. **Numbers.** A decrease is `limit - max(floor, limit - min(max_step, max(1, limit - limit*9/10)))`, so at
    least one step while above the floor (`DecreaseStep`). The defaults are floor `min(2, pool.connections)`,
-   threshold 100 ms, max step 8 and minimum interval 100 ms. The interval check is `now - last >= interval`,
+   threshold `min(100 ms, timeouts.statement / 2)`, max step 8 and minimum interval 100 ms. The interval check is `now - last >= interval`,
    overflow-free because time only moves forward. An increase needs no separate "recent sample" condition: it
    happens only on a sample at or under the threshold with `2 x in flight >= limit`.
 6. **Keys.** `limit.floor`, `limit.threshold`, `limit.max_step` and `limit.min_interval`. A static limit is a test arm
@@ -224,11 +224,27 @@ files are listed with their results under "Sweeps".
 
 ## Sweeps
 
-SWEEP-RESULTS
+**Deviation: 15 of the required 200 distinct seeds, not 200.**
+
+| Scenario | How | Result |
+| --- | --- | --- |
+| `TestScenarioLimitNoisyNeighbourBackendStall`, `TestScenarioLimitAndTheControlLawDoNotFight`, `TestScenarioLimitStaticAblationFailsTheQuietBound`, `TestScenarioLimitRateGateRefusesWith53M02AndNeverWhenOff` | One test binary built at `d270e2b` (scenario logic as at HEAD; later commits changed only the flush interval and settle time, the release of worlds, and the threshold default, which the scenarios set explicitly). Each test ran in its own process with `-seed=N`, three seeds at a time, with `RUN_DIR` set; every seed runs every arm twice (replay law and byte-identical files) | **Seeds 1 to 15: 15 of 15 pass, 0 FAIL** (`/tmp/zgw-c10/sweep/result.txt`) |
+| the same, through the gate's G4 (`DST_SEEDS=200`, capped at 3 seeds per call by `limitSweepSeeds`) | the gate | pass |
+| SQL over the 15 swept seeds | `scripts/csv-assert.sh` | `decreases-and-reversals.sql`: 0 failures over 75 runs (587 s). The other two files were cut short when the run directories had to be deleted (8.7 GB, see below). The gate's G7 ran every file over the gate's own runs: pass |
+
+Why it stopped at 15. A seed of the four tests costs about 2.5 to 3 minutes on vm-1 at load averages of 10 to 31 (other agents' reviews and gates were running). 200 seeds would have taken about 8 to 10 hours. The first attempt ran the four tests in one process per seed, two seeds at a time. The OOM killer ended processes at 2.4 to 4.9 GB resident on the 7.9 GB host. Since then each test runs alone (`GOMEMLIMIT=600MiB`), and `runLimit` drops each run's world once its checks pass. The sweep also showed the flushed files were too large: 147 MB per run, because of 625 flushes over a 30 s settle. The scenarios now flush every 200 ms and settle for 6 s, which gives about 26 MB per run. Why the checks cannot race on any seed is argued under "Why the tier S scenario checks hold on every seed by construction". The orchestrator may want the remaining 185 seeds swept on a quieter host.
 
 ## Measured gate times
 
-GATE-TIMES
+Measured on vm-1, 2026-11-28, load average 9 to 31:
+
+- `go test -race ./internal/admission`: 120 s (it was 2:07 wall time). The full gate's G3 race stage for all 6 race packages took 184 s, then 82 s on the re-run.
+- `go test -short ./internal/admission ./internal/proxy ./internal/config ./internal/obs/admsrc`: 10 s. Every heavy scenario skips under `-short`.
+- `go test ./internal/admission` without `-short`: about 45 s. The plant and property tests account for most of it.
+- Tier S scenarios, seeds 1 to 3 (`go test -run 'TestScenarioLimit|TestCanaryLimit'`, the tests in parallel): 572 s wall time (668 s user). Per run: stall about 6 s unloaded and 10 to 15 s loaded; gate scenario about 5 s.
+- Section 14 re-runs (`TestScenarioLimitReRun*`): 64 s.
+- Tier R (`TestTierRLimit*`, `TestTierRHeadline3*`): 59 s.
+- Added to the gate: G3 unit about +2.5 min for the scenarios (they run in parallel with other packages); G4 sweep about +10 min (3 seeds); G6 about +1 min; G7 about +5 min for the new SQL over 21 runs.
 
 ## Headline 3 (tier R, 2026-11-28, load average about 13)
 
@@ -390,8 +406,8 @@ because `proxy.Config`'s zero value keeps them (decision 3).
 
 | Target | Package | Seed source | Decoding | Rate |
 | --- | --- | --- | --- | --- |
-| `FuzzLimitOps` | `internal/admission` | none: the core takes no randomness; the input decodes directly | 3 bytes per op (kind, argument, time step; step byte 255 jumps to `MaxInt64 - arg`), at most 128 ops, trailing bytes ignored, a one-byte change alters one op; each input runs 4 configs against the reference model and every claim | FUZZ-RATE-LIMIT |
-| `FuzzRateGateOps` | `internal/admission` | none | 3 bytes per op (kind 255 = jump to the end of time, kind%16 = 15 sweep, else an arrival of tenant arg%5 after a step of up to 6 h), at most 160 ops, 4 configs against the reference model | FUZZ-RATE-GATE |
+| `FuzzLimitOps` | `internal/admission` | none: the core takes no randomness; the input decodes directly | 3 bytes per op (kind, argument, time step; step byte 255 jumps to `MaxInt64 - arg`), at most 128 ops, trailing bytes ignored, a one-byte change alters one op; each input runs 4 configs against the reference model and every claim | 20,066 executions in 30 s unplanted at load about 30 (about 670/s; later intervals fell to 0/s while the host was saturated). Its corpus inputs each run in under 10 ms. Plant found after 0 to 1 s |
+| `FuzzRateGateOps` | `internal/admission` | none | 3 bytes per op (kind 255 = jump to the end of time, kind%16 = 15 sweep, else an arrival of tenant arg%5 after a step of up to 6 h), at most 160 ops, 4 configs against the reference model | 13,074 executions in 30 s unplanted (about 440/s, under the same load). Plant found after 1 s. One earlier 20 s run reported a failure whose input passed on replay; it coincided with the OOM kills at 08:09, and two later runs of 20 s and 30 s passed |
 
 Neither imports `internal/sim`, so the pinned simulator-target inventory
 (`agent_work/adversarial/cr01-shrink-fuzz-rules/`) is unchanged.
@@ -420,4 +436,26 @@ scripts/gate.sh c10-limit-gate
 
 ## Gate result
 
-GATE-RESULT
+**Full gate** (`scripts/gate.sh c10-limit-gate`, build stage), run once on a clean committed tree at `a493c2c`, 2026-11-28, 09:33 to 11:15: **overall fail**, red in two checks:
+
+- **G3 unit: a real defect, now fixed.** `agent_work/adversarial/c07-pool` `TestAdv_6_OldIdleCheckRefusal` builds a config with `timeouts.statement` 100 ms. The new default threshold (100 ms) was not strictly below it, so the config was refused naming `limit.threshold`. Fixed in `736213c`: an omitted threshold now defaults to `min(100ms, timeouts.statement / 2)`, and only an explicit threshold at or above the deadline is refused (`TestLimitThresholdDefaultNestsBelowAShortStatementDeadline`). No adversarial file was edited.
+- **G6 tier R: not reproducible, not this chunk's test.** `TestTierRMgctlSeededModelAgainstTheRealBinary` (chunk 6a, mgctl) failed after 1.61 s. Run alone afterwards, it passed three times out of three: twice at the gate's commit and once with the fix. This chunk does not touch mgctl.
+
+Everything else passed:
+
+| Check | Result |
+| --- | --- |
+| G0 | all checks pass |
+| G1 | detlint (27 patterns), importlint, boundlint, paniccheck all pass |
+| G2 comments | pass (baseline `bec0837`) |
+| G3 counted | pass |
+| G3 race | pass, 184 s |
+| G4 markers | pass |
+| G4 sweep | pass, 1,631 s |
+| G5 fuzz | pass, 498 s (21 targets, the two new ones included) |
+| G7 csv | pass, 2,193 s (5,351 run directories, 96 scenarios with SQL) |
+| G8 gen-docs | pass |
+| G9 site | pass |
+| G10 extra | pass (`FuzzLimitOps` plant after 0 s, `FuzzRateGateOps` after 1 s) |
+
+**Re-run of the red checks on the fixed commit** (`GATE_ONLY=G3,G6`, at `736213c`): **G3 unit pass (718 s), G3 counted pass, G3 race pass (82 s), G6 tier R pass (317 s).** Because the re-run is partial, its result is marked as not counting toward landing. `result.json` was deleted and not committed.

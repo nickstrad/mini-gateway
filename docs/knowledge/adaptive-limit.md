@@ -9,7 +9,7 @@ Notes for chunks 11 to 14. They cover the AIMD limit on leases in flight, the pe
 - An increase is `+1` on a sample at or under the threshold, and only when `2 x leases in flight >= limit`. In-flight leases are `Queues.InFlight()`, and held transactions count. The completing lease is still counted when its sample arrives.
 - An error reply above the threshold is "not a signal". Under the threshold it counts as a completion. A client that goes away mid-statement, and a shutdown, are also "not a signal". Every forwarded statement ends in exactly one outcome: `Sent = signals + not-signal + outstanding`, and the engine holds `outstanding` equal to `Snapshot.InFlight` after every event.
 - The limit starts at its ceiling, `pool.connections`. The floor defaults to `min(2, ceiling)`. Health is `degraded` while `floor < ceiling` and the limit is at the floor (`admission.limit_at_floor`, rule `limit`).
-- The threshold lives in `proxy.Timeouts.LimitThreshold` (JSON `limit.threshold`). It is listed in `Timeouts.Nesting()` below `timeouts.statement`. `proxy.Config.Limit.Threshold` is ignored: `Config.limitConfig()` takes it from the timeouts.
+- The threshold lives in `proxy.Timeouts.LimitThreshold` (JSON `limit.threshold`). When omitted it defaults to `min(100ms, timeouts.statement / 2)`. It is listed in `Timeouts.Nesting()` below `timeouts.statement`. `proxy.Config.Limit.Threshold` is ignored: `Config.limitConfig()` takes it from the timeouts.
 
 ## Engine wiring (`internal/proxy/limit.go`)
 
@@ -26,5 +26,5 @@ Notes for chunks 11 to 14. They cover the AIMD limit on leases in flight, the pe
 
 ## Scenarios
 
-- `test/e2e/c10_limit.go`: `RunLimit` and the spec-suite-3 world. It runs 32 pool connections against a fake with `Capacity: 2` and 3 ms reads and updates, with a limit threshold of 6 ms, an interval of 5 ms and a queue interval of 300 ms. A sends 5,000/s and B sends 50/s, and a 200 ms stall at 400 ms adds 200 ms. Each run takes about 6 s. With a static limit, B's median rises about 9x, because the database's own queue is the cost.
+- `test/e2e/c10_limit.go`: `RunLimit` and the spec-suite-3 world. It runs 32 pool connections against a fake with `Capacity: 2` and 3 ms reads and updates, with a limit threshold of 6 ms, an interval of 5 ms and a queue interval of 300 ms. It flushes every 200 ms and settles for 6 s, so a run writes about 26 MB. A sends 5,000/s and B sends 50/s, and a 200 ms stall at 400 ms adds 200 ms. Each run takes about 6 s. With a static limit, B's median rises about 9x, because the database's own queue is the cost.
 - The section 14 re-runs set `FairSpec.Stack`, `AdmSpec.Stack` or `Spec.Limit` (`fullStack`).
