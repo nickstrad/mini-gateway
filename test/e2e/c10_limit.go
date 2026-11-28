@@ -39,7 +39,8 @@ const (
 	LimitQueueTarget    = 5 * time.Millisecond
 	LimitTenantCap      = 64
 	LimitTotalCap       = 512
-	LimitFlush          = 50 * time.Millisecond
+	LimitFlush          = 200 * time.Millisecond
+	LimitSettle         = 6 * time.Second
 	LimitGateRate       = 100
 	LimitGateBurst      = 4
 	LimitGateFloodPerS  = 400
@@ -270,7 +271,7 @@ func RunLimit(spec LimitSpec, seed int64, dir, replay string) (*LimitRun, error)
 			at = m.at
 			*m.snap = wl.Snapshot()
 		}
-		if err := w.S.RunFor(spec.duration() - at + DefaultSettle); err != nil {
+		if err := w.S.RunFor(spec.duration() - at + LimitSettle); err != nil {
 			return err
 		}
 		if err := w.Proxy.Finish(); err != nil {
