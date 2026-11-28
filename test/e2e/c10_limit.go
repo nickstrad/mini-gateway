@@ -20,39 +20,40 @@ import (
 )
 
 const (
-	LimitConns          = 32
-	LimitDBCapacity     = 2
-	LimitService        = 3 * time.Millisecond
-	LimitThreshold      = 6 * time.Millisecond
-	LimitMinInterval    = 5 * time.Millisecond
-	LimitFloor          = 2
-	LimitMaxStep        = 8
-	LimitDialRate       = 200
-	LimitFloodClients   = 200
-	LimitFloodPerS      = 5000
-	LimitQuietClients   = 4
-	LimitQuietPerS      = 50
-	LimitStallFrom      = 400 * time.Millisecond
-	LimitStall          = 200 * time.Millisecond
-	LimitStallExtra     = 200 * time.Millisecond
-	LimitDuration       = 1200 * time.Millisecond
-	LimitWindow         = 200 * time.Millisecond
-	LimitQueueInterval  = 300 * time.Millisecond
-	LimitQueueTarget    = 5 * time.Millisecond
-	LimitTenantCap      = 64
-	LimitTotalCap       = 512
-	LimitFlush          = 200 * time.Millisecond
-	LimitSettle         = 1 * time.Second
-	LimitGateRate       = 100
-	LimitGateBurst      = 4
-	LimitGateFloodPerS  = 400
-	LimitGateRun        = time.Second
-	LimitGateQuietPerS  = 20
-	LimitGateQuietCount = 2
-	LimitCalmPerS       = 400
-	LimitCalmThreshold  = 60 * time.Millisecond
-	LimitShortStall     = 50 * time.Millisecond
-	LimitDefaultsIdle   = 5 * time.Second
+	LimitConns           = 32
+	LimitDBCapacity      = 2
+	LimitService         = 3 * time.Millisecond
+	LimitThreshold       = 6 * time.Millisecond
+	LimitMinInterval     = 5 * time.Millisecond
+	LimitFloor           = 2
+	LimitMaxStep         = 8
+	LimitDialRate        = 200
+	LimitFloodClients    = 200
+	LimitFloodPerS       = 5000
+	LimitQuietClients    = 4
+	LimitQuietPerS       = 50
+	LimitStallFrom       = 400 * time.Millisecond
+	LimitStall           = 200 * time.Millisecond
+	LimitStallExtra      = 200 * time.Millisecond
+	LimitDuration        = 1200 * time.Millisecond
+	LimitWindow          = 200 * time.Millisecond
+	LimitQueueInterval   = 300 * time.Millisecond
+	LimitQueueTarget     = 5 * time.Millisecond
+	LimitTenantCap       = 64
+	LimitTotalCap        = 512
+	LimitFlush           = 200 * time.Millisecond
+	LimitSettle          = 1 * time.Second
+	LimitGateRate        = 100
+	LimitGateBurst       = 4
+	LimitGateFloodPerS   = 400
+	LimitGateRun         = time.Second
+	LimitGateQuietPerS   = 20
+	LimitGateQuietCount  = 2
+	LimitCalmPerS        = 400
+	LimitCalmThreshold   = 60 * time.Millisecond
+	LimitShortStall      = 50 * time.Millisecond
+	LimitDefaultsIdle    = 5 * time.Second
+	LimitDefaultsStartup = 512
 )
 
 type LimitArm struct {
@@ -413,6 +414,7 @@ func (s LimitSpec) defaultsEngine() (proxy.Config, error) {
 		p.IdleTimeout = min(p.IdleTimeout, LimitDefaultsIdle)
 		c.Pool = &p
 	}
+	c.MaxStartup = max(c.MaxStartup, LimitDefaultsStartup)
 	c.Plant = s.Arm.ProxyPlant
 	if s.Arm.Static {
 		c.Limit = admission.LimitConfig{}
