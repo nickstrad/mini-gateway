@@ -280,6 +280,12 @@ Measured on vm-1, 2026-11-28, load average 9 to 31:
 - Tier R (`TestTierRLimit*`, `TestTierRHeadline3*`): 59 s.
 - Added to the gate: G3 unit about +2.5 min for the scenarios (they run in parallel with other packages); G4 sweep about +10 min (3 seeds); G6 about +1 min; G7 about +5 min for the new SQL over 21 runs.
 
+**Repair round** (vm-1, 2026-11-28, load 3 to 17):
+
+- Tier S, seeds 1 to 3 of every limit scenario and canary (`go test -run 'TestScenarioLimit|TestCanaryLimit'`, before the defaults scenario was added): 87 s wall (147 s user), against 572 s in the build round. One seed of every `^TestScenarioLimit` test in its own process: 30 to 38 s on a quiet host, 51 to 323 s under load.
+- Per run: the heavy stall arms about 4 s, alone 0.5 s, calm 1.3 s, a defaults arm about 3 s; about 6 MB and 34 flushes each (35 for the stall arms, which flush at 401 ms too).
+- The gate, full run at `9e99129`: **G4 sweep 2,639 s** (build round 1,631 s with `limitSweepSeeds` 3; now 10, and two new scenarios, calm and binary defaults); inside it `test/e2e` took 2,603 s, its longest tests being chunk 6's `TestScenario` (686 s), this chunk's defaults scenario (633 s), chunk 9's results-equal-direct (398 s) and this chunk's noisy neighbour (395 s). That is +1,008 s, a little over the 15 minutes the orchestrator allowed; most of it is the defaults scenario (63 s per seed, two runs of five arms). Lowering `limitSweepSeeds` to 7 would take about 190 s off it. **G7 csv 2,521 s** (build round 2,193 s; 5,460 run directories, 97 scenarios with SQL). G3 unit 783 s, G3 race 189 s, G5 fuzz 481 s, G6 tier R 384 s.
+
 ## Headline 3 (tier R, 2026-11-28, load average about 13)
 
 | Queue rule | Quiet p99, one FIFO (no fair dispatcher, static limit; in process) | Quiet p99, full stack (binary) | Ratio | Quiet ok, full stack |
@@ -490,29 +496,25 @@ scripts/gate.sh c10-limit-gate
 
 ## Gate result
 
-**Full gate** (`scripts/gate.sh c10-limit-gate`, build stage), run once on a clean committed tree at `a493c2c`, 2026-11-28, 09:33 to 11:15: **overall fail**, red in two checks:
-
-- **G3 unit: a real defect, now fixed.** `agent_work/adversarial/c07-pool` `TestAdv_6_OldIdleCheckRefusal` builds a config with `timeouts.statement` 100 ms. The new default threshold (100 ms) was not strictly below it, so the config was refused naming `limit.threshold`. Fixed in `736213c`: an omitted threshold now defaults to `min(100ms, timeouts.statement / 2)`, and only an explicit threshold at or above the deadline is refused (`TestLimitThresholdDefaultNestsBelowAShortStatementDeadline`). No adversarial file was edited.
-- **G6 tier R: not reproducible, not this chunk's test.** `TestTierRMgctlSeededModelAgainstTheRealBinary` (chunk 6a, mgctl) failed after 1.61 s. Run alone afterwards, it passed three times out of three: twice at the gate's commit and once with the fix. This chunk does not touch mgctl.
-
-Everything else passed:
+**Repair round, full gate** (`scripts/gate.sh c10-limit-gate`, build stage), on the clean committed tree at
+`9e99129`, 2026-11-28, 16:26 to 18:19 UTC: **overall fail**, red in two checks, neither a defect of this chunk:
 
 | Check | Result |
 | --- | --- |
-| G0 | all checks pass |
-| G1 | detlint (27 patterns), importlint, boundlint, paniccheck all pass |
-| G2 comments | pass (baseline `bec0837`) |
-| G3 counted | pass |
-| G3 race | pass, 184 s |
-| G4 markers | pass |
-| G4 sweep | pass, 1,631 s |
-| G5 fuzz | pass, 498 s (21 targets, the two new ones included) |
-| G7 csv | pass, 2,193 s (5,351 run directories, 96 scenarios with SQL) |
-| G8 gen-docs | pass |
-| G9 site | pass |
-| G10 extra | pass (`FuzzLimitOps` plant after 0 s, `FuzzRateGateOps` after 1 s) |
+| G0, G1, G2 | all pass |
+| G3 unit | **fail**: the only failing test is `agent_work/adversarial/c10-limit-gate` `TestAdv_14_LazyEvictionFourArrivalPromise`, the retained broken attack on claim 14's old wording (see "Narrowed claims" 1). Every other package passes, `test/e2e` in 616 s |
+| G3 counted, G3 race | pass (189 s) |
+| G4 markers, G4 sweep | pass (2,639 s; 10,045 seed runs, 0 failures) |
+| G5 fuzz | pass (481 s, 21 targets) |
+| G6 tier R | **fail**: 48 passed, 1 failed. Chunk 9's `TestTierRFairNoisyNeighbour`, a wall-clock ratio: the quiet tenant was 100 of 100 ok, but its p99 was 94.6 ms against 35.7 ms alone (bound 2x). Run alone afterwards three times at the same commit it passed three times (p99 47.9 / 35.1, 48.3 / 40.2, 60.0 / 48.4 ms). That test runs `pool.connections` 2, where the limit's floor equals its ceiling, so the adaptive limit cannot move there; this round changed only the limit's time-at-floor accounting in the engine. This chunk's tier R tests passed in the same run (limit 7 then back to 8; headline 3 at 7.0x and 2.5x) |
+| G7 csv | pass (2,521 s) |
+| G8, G9, G10 | pass |
 
-**Re-run of the red checks on the fixed commit** (`GATE_ONLY=G3,G6`, at `736213c`): **G3 unit pass (718 s), G3 counted pass, G3 race pass (82 s), G6 tier R pass (317 s).** Because the re-run is partial, its result is marked as not counting toward landing. `result.json` was deleted and not committed.
+`result.json` was not committed. The tracked log files that tests rewrote under `agent_work/adversarial/` were
+restored with `git checkout`.
+
+The build round's gate history (G3 red on `TestAdv_6_OldIdleCheckRefusal`, fixed in `736213c`; G6 red once on the
+mgctl test) is in git at `d837acb`.
 
 ## Narrowed claims
 
