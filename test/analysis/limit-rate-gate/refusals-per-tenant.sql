@@ -1,5 +1,5 @@
 -- requires: admission.gate_refused admission.gate_arrivals admission.gate_allows engine.stage_refused engine.replies
--- claim: limit-rate-gate: with the gate on, the gate's refusals per tenant equal the 53M02 errors each tenant's clients counted, their total equals the engine's refusals at the rate stage and its rate-gate replies, and arrivals equal allows plus refusals; the flooder (tenant0) was refused and the quiet tenant (tenant1) never was. With the gate off (arm gate-off) there is no 53M02 at all.
+-- claim: limit-rate-gate: with the gate on, the gate's refusals per tenant equal the 53M02 errors each tenant's clients counted, their total equals the engine's refusals at the rate stage and its rate-gate replies, and arrivals equal allows plus refusals; the flooder (tenant0) was refused and the quiet tenant (tenant1) never was. The same holds in arm gate-on-coalesce, which runs the binary's default coalescer (auto, strict) behind the gate. With the gate off (arm gate-off) there is no 53M02 at all.
 SELECT run_id || ': schema_version ' || schema_version AS violation FROM runs WHERE schema_version <> 1
 UNION ALL
 (WITH t AS (
@@ -11,7 +11,7 @@ UNION ALL
     GROUP BY r.run_id, r.arm, x.tenant
 )
 SELECT run_id || ' ' || tenant || ': gate refused ' || refused || ', clients counted ' || replies || ' 53M02'
-FROM t WHERE refused <> replies OR (arm = 'gate-on' AND tenant = 'tenant0' AND refused < 1) OR (tenant = 'tenant1' AND replies <> 0)
+FROM t WHERE refused <> replies OR (arm IN ('gate-on', 'gate-on-coalesce') AND tenant = 'tenant0' AND refused < 1) OR (tenant = 'tenant1' AND replies <> 0)
    OR (arm = 'gate-off' AND replies <> 0))
 UNION ALL
 (WITH g AS (
@@ -30,5 +30,5 @@ UNION ALL
 SELECT 'no gate-off run of limit-rate-gate' WHERE NOT EXISTS (SELECT 1 FROM runs WHERE scenario = 'limit-rate-gate' AND arm = 'gate-off')
 UNION ALL
 SELECT 'seed ' || s.seed || ': no ' || a.arm || ' run of limit-rate-gate'
-FROM (SELECT DISTINCT seed FROM runs WHERE scenario = 'limit-rate-gate') s CROSS JOIN (VALUES ('gate-on'), ('gate-off')) a(arm)
+FROM (SELECT DISTINCT seed FROM runs WHERE scenario = 'limit-rate-gate') s CROSS JOIN (VALUES ('gate-on'), ('gate-off'), ('gate-on-coalesce')) a(arm)
 WHERE NOT EXISTS (SELECT 1 FROM runs r WHERE r.scenario = 'limit-rate-gate' AND r.seed = s.seed AND r.arm = a.arm);

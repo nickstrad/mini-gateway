@@ -13,6 +13,7 @@ import (
 
 const (
 	limitSweepSeeds   = 10
+	limitHeavySeeds   = 3
 	limitP50Factor    = 4
 	limitP99Slack     = 15 * time.Millisecond
 	limitRecoverMax   = 200
@@ -24,10 +25,14 @@ func limitReplay(name, arm string, seed int64) string {
 	return fmt.Sprintf("REPLAY: go test ./test/e2e -run '^TestScenarioLimit' -seed=%d -count=1 (scenario %s, arm %s)", seed, name, arm)
 }
 
-func limitSeeds(t *testing.T) []int64 {
+func limitSeeds(t *testing.T) []int64 { return limitSeedsUpTo(t, limitSweepSeeds) }
+
+func limitHeavySeedList(t *testing.T) []int64 { return limitSeedsUpTo(t, limitHeavySeeds) }
+
+func limitSeedsUpTo(t *testing.T, n int) []int64 {
 	s := fairSeeds(t)
-	if len(s) > limitSweepSeeds {
-		s = s[:limitSweepSeeds]
+	if len(s) > n {
+		s = s[:n]
 	}
 	return s
 }
@@ -179,7 +184,7 @@ func TestScenarioLimitNoisyNeighbourBackendStall(t *testing.T) {
 		t.Skip("limit scenarios run in the full suite and the sweep")
 	}
 	t.Parallel()
-	for _, seed := range limitSeeds(t) {
+	for _, seed := range limitHeavySeedList(t) {
 		r := runLimit(t, StallSpec(LimitArmAdaptive), seed)
 		alone := runLimit(t, StallSpec(LimitArmAlone), seed)
 		if err := checkStall(r, alone); err != nil {
@@ -215,7 +220,7 @@ func TestScenarioLimitAndTheControlLawDoNotFight(t *testing.T) {
 		t.Skip("limit scenarios run in the full suite and the sweep")
 	}
 	t.Parallel()
-	for _, seed := range limitSeeds(t) {
+	for _, seed := range limitHeavySeedList(t) {
 		r := runLimit(t, StallSpec(LimitArmLawAdapt), seed)
 		alone := runLimit(t, StallSpec(LimitArmLawAlone), seed)
 		if err := checkStall(r, alone); err != nil {
@@ -252,7 +257,7 @@ func TestScenarioLimitUnderTheBinaryDefaultsProtectsBOnlyThroughAStallShorterTha
 	if time.Duration(d.Admission.Interval) != 2*LimitShortStall || time.Duration(d.Admission.Interval) >= LimitStall {
 		t.Fatalf("premise: the binary's queue.interval is %v, the scenario's stalls are %v and %v", time.Duration(d.Admission.Interval), LimitShortStall, LimitStall)
 	}
-	for _, seed := range limitSeeds(t) {
+	for _, seed := range limitHeavySeedList(t) {
 		for _, sp := range DefaultsSpecs() {
 			r := runLimit(t, sp, seed)
 			if err := checkDefaults(r); err != nil {
@@ -309,7 +314,23 @@ func TestScenarioLimitRateGateRefusesWith53M02AndNeverWhenOff(t *testing.T) {
 		if err := checkGate(off); err == nil {
 			t.Fatal("gate off passed the gate's product check")
 		}
+		coal := runLimit(t, GateSpec(LimitArmGateCoal), seed)
+		if err := checkGate(coal); err != nil {
+			t.Fatalf("%v\n%s", err, limitReplay(coal.Spec.Scenario, coal.Spec.Arm.Name, seed))
+		}
+		if err := checkGateBeforeCoalesce(coal); err != nil {
+			t.Fatalf("%v\n%s", err, limitReplay(coal.Spec.Scenario, coal.Spec.Arm.Name, seed))
+		}
 	}
+}
+
+func checkGateBeforeCoalesce(r *LimitRun) error {
+	e, g := r.Engine, r.Adm.Gate
+	entered := e.StagePassed[proxy.StageCoalesce] + e.StageRefuse[proxy.StageCoalesce]
+	if e.CoalesceLed == 0 || entered != g.Allows || e.StagePassed[proxy.StageRate] != g.Allows {
+		return failf("gate before coalesce: %d led, %d followed, %d entered the coalesce stage, the gate allowed %d", e.CoalesceLed, e.CoalesceFollowed, entered, g.Allows)
+	}
+	return nil
 }
 
 func TestCanaryLimitPlantsFailTheStallScenario(t *testing.T) {

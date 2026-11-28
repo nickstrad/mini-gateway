@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/nickstrad/mini-gateway/internal/admission"
+	"github.com/nickstrad/mini-gateway/internal/coalesce"
 	"github.com/nickstrad/mini-gateway/internal/config"
 	"github.com/nickstrad/mini-gateway/internal/obs"
 	"github.com/nickstrad/mini-gateway/internal/obs/enginesrc"
@@ -17,6 +18,7 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/sim"
 	"github.com/nickstrad/mini-gateway/internal/sim/fakepg"
 	"github.com/nickstrad/mini-gateway/internal/sim/workload"
+	"github.com/nickstrad/mini-gateway/internal/work"
 )
 
 const (
@@ -52,10 +54,18 @@ const (
 	LimitCalmPerS        = 400
 	LimitCalmThreshold   = 60 * time.Millisecond
 	LimitShortStall      = 50 * time.Millisecond
-	LimitReplyGrace      = time.Millisecond
 	LimitDefaultsIdle    = 5 * time.Second
 	LimitDefaultsStartup = 512
 )
+
+var LimitReplyGrace = oneWayLatencyBound()
+
+func oneWayLatencyBound() time.Duration {
+	l := proxysim.NetOptions().Down.Latency
+	return l.Base + l.Jitter
+}
+
+func LimitStallFlush() time.Duration { return LimitStallFrom + LimitReplyGrace + time.Nanosecond }
 
 type LimitArm struct {
 	Name       string
@@ -67,6 +77,7 @@ type LimitArm struct {
 	ProxyPlant proxy.Plant
 	FloodPerS  int
 	Threshold  time.Duration
+	Coalesce   bool
 }
 
 var (
@@ -77,6 +88,7 @@ var (
 	LimitArmLawAlone = LimitArm{Name: "alone-control-law", Rule: admission.RuleControlLaw}
 	LimitArmGateOn   = LimitArm{Name: "gate-on", Rule: admission.RuleTimeout, Flood: true, Gate: true}
 	LimitArmGateOff  = LimitArm{Name: "gate-off", Rule: admission.RuleTimeout, Flood: true}
+	LimitArmGateCoal = LimitArm{Name: "gate-on-coalesce", Rule: admission.RuleTimeout, Flood: true, Gate: true, Coalesce: true}
 	LimitArmCalm     = LimitArm{Name: "calm", Rule: admission.RuleTimeout, Flood: true, FloodPerS: LimitCalmPerS, Threshold: LimitCalmThreshold}
 )
 
@@ -124,6 +136,9 @@ func (s LimitSpec) Fingerprint() string {
 	if s.Defaults || s.StallLen != 0 {
 		f += fmt.Sprintf("-defaults%v-stall%d", s.Defaults, s.StallLen)
 	}
+	if s.Arm.Coalesce {
+		f += "-coalesce"
+	}
 	if s.Arm.FloodPerS != 0 || s.Arm.Threshold != 0 {
 		f += fmt.Sprintf("-fr%d-th%d", s.Arm.FloodPerS, s.Arm.Threshold)
 	}
@@ -151,6 +166,10 @@ func (s LimitSpec) engine() (proxy.Config, error) {
 	}
 	if s.Arm.Gate {
 		c.Rate = admission.GateConfig{Rate: LimitGateRate, Burst: LimitGateBurst}
+	}
+	c.Coalesce, c.KeyScope = coalesce.Config{Mode: coalesce.ModeOff}, work.ScopeGlobal
+	if s.Arm.Coalesce {
+		c.Coalesce.Mode, c.Coalesce.Join = coalesce.ModeAuto, coalesce.JoinStrict
 	}
 	return c, nil
 }
@@ -204,10 +223,17 @@ func (s LimitSpec) workload(addr string) workload.Config {
 }
 
 func (s LimitSpec) flushAt() []sim.Time {
-	if !s.Stall {
+	if !s.Stall || s.Defaults {
 		return nil
 	}
-	return []sim.Time{sim.Time(LimitStallFrom + LimitReplyGrace)}
+	return []sim.Time{sim.Time(LimitStallFlush())}
+}
+
+func (s LimitSpec) flushInterval() time.Duration {
+	if s.Defaults {
+		return LimitDuration + LimitSettle
+	}
+	return LimitFlush
 }
 
 func (s LimitSpec) service() fakepg.Service {
@@ -352,7 +378,7 @@ func RunLimit(spec LimitSpec, seed int64, dir, replay string) (*LimitRun, error)
 				}
 				return wl.Snapshot()
 			}, simsrc.MapWorkload))
-		r.Flush, err = simrun.Custom(spec.Scenario, seed, spec.Fingerprint(), simrun.Options{Dir: dir, Arm: spec.Arm.Name, Replay: replay, Interval: LimitFlush,
+		r.Flush, err = simrun.Custom(spec.Scenario, seed, spec.Fingerprint(), simrun.Options{Dir: dir, Arm: spec.Arm.Name, Replay: replay, Interval: spec.flushInterval(),
 			FlushAt: spec.flushAt()},
 			w.S, srcs, run)
 	}
@@ -374,7 +400,7 @@ func LimitScenarios() []string {
 
 func limitBaselineSpecs() []LimitSpec {
 	specs := []LimitSpec{StallSpec(LimitArmAdaptive), StallSpec(LimitArmAlone), StallSpec(LimitArmStatic), StallSpec(LimitArmLawAdapt),
-		StallSpec(LimitArmLawAlone), StallSpec(LimitArmCalm), GateSpec(LimitArmGateOn), GateSpec(LimitArmGateOff)}
+		StallSpec(LimitArmLawAlone), StallSpec(LimitArmCalm), GateSpec(LimitArmGateOn), GateSpec(LimitArmGateOff), GateSpec(LimitArmGateCoal)}
 	return append(specs, DefaultsSpecs()...)
 }
 
@@ -414,7 +440,8 @@ func BinaryDefaults() (proxy.Config, error) {
 	}
 	return proxy.Config{Connections: full.Connections, QueueCap: full.QueueCap, MaxClients: full.MaxClients, MaxStartup: full.MaxStartup,
 		ReplyBufferCap: full.ReplyBufferCap, Timeouts: full.Timeouts, Reset: full.Reset, Reseed: full.Reseed, Pool: full.Pool,
-		Admission: full.Admission, Fairness: full.Fairness, Limit: full.Limit, Rate: full.Rate}, nil
+		Admission: full.Admission, Fairness: full.Fairness, Limit: full.Limit, Rate: full.Rate, Coalesce: full.Coalesce, KeyScope: full.KeyScope,
+		Retry: full.Retry}, nil
 }
 
 func (s LimitSpec) defaultsEngine() (proxy.Config, error) {
