@@ -297,3 +297,23 @@ func TestGatePlantsAreCaughtByTheReferenceModel(t *testing.T) {
 		})
 	}
 }
+
+func TestGateExpiredStatesAreGoneAfterAtMostACeilingOfAQuarterOfThemArrivals(t *testing.T) {
+	for _, n := range []int{1, 3, 4, 5, 16, 39, 40, 41, 64} {
+		g := gate(t, GateConfig{Rate: 1, Burst: 1, MaxStates: 128})
+		for i := range n {
+			g.Allow(0, "old"+strconv.Itoa(i))
+		}
+		bound := (n + GateEvictPerOp - 1) / GateEvictPerOp
+		for k := 1; k <= bound; k++ {
+			g.Allow(Second, "new"+strconv.Itoa(k))
+			old := g.States() - k
+			if want := max(0, n-GateEvictPerOp*k); old != want {
+				t.Fatalf("n %d: after %d arrivals %d expired states remain, want %d (at most %d evicted per arrival)", n, k, old, want, GateEvictPerOp)
+			}
+		}
+		if old := g.States() - bound; old != 0 {
+			t.Fatalf("n %d: %d expired states remain after ceil(n/%d) = %d arrivals", n, old, GateEvictPerOp, bound)
+		}
+	}
+}
