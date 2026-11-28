@@ -22,4 +22,8 @@ SELECT run_id || ' flush ' || flush_seq || ' at ' || t_ns || 'ns: limit ' || lim
 FROM s
 WHERE (prev_t >= 400000000 AND t_ns <= 600000000 AND lim > prev) OR lim < floor OR lim > ceiling OR lowest > prev_lowest OR lowest > lim)
 UNION ALL
-SELECT 'no adaptive run of limit-noisy-stall' WHERE NOT EXISTS (SELECT 1 FROM runs WHERE scenario = 'limit-noisy-stall' AND arm = 'adaptive');
+SELECT 'no adaptive run of limit-noisy-stall' WHERE NOT EXISTS (SELECT 1 FROM runs WHERE scenario = 'limit-noisy-stall' AND arm = 'adaptive')
+UNION ALL
+SELECT 'seed ' || s.seed || ': no ' || a.arm || ' run of limit-noisy-stall'
+FROM (SELECT DISTINCT seed FROM runs WHERE scenario = 'limit-noisy-stall') s CROSS JOIN (VALUES ('adaptive'), ('adaptive-control-law'), ('calm')) a(arm)
+WHERE NOT EXISTS (SELECT 1 FROM runs r WHERE r.scenario = 'limit-noisy-stall' AND r.seed = s.seed AND r.arm = a.arm);

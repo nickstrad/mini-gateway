@@ -1,5 +1,5 @@
 -- requires: workload.requests workload.intended workload.latency
--- claim: limit-noisy-stall: a join of the arms of one seed: B (tenant1) completes every request it intended in the adaptive arm, as alone under the same stall, and its median latency is at most 4 x alone (upper bucket bounds); with a static limit (arm static) its median is above 4 x alone: the ablation fails B's bound.
+-- claim: limit-noisy-stall: a join of the arms of one seed: B (tenant1) completes every request it intended in the adaptive arm, as alone under the same stall, and its median latency is at most 4 x alone (upper bucket bounds); with a static limit (arm static) its median is above 4 x alone: the ablation fails B's bound. Every seed must have its alone, adaptive and static runs; a missing arm is a violation.
 SELECT run_id || ': schema_version ' || schema_version AS violation FROM runs WHERE schema_version <> 1
 UNION ALL
 (WITH q AS (
@@ -29,6 +29,10 @@ LEFT JOIN q f ON f.seed = a.seed AND f.arm = 'adaptive' LEFT JOIN p pf ON pf.see
 LEFT JOIN p ps ON ps.seed = a.seed AND ps.arm = 'static'
 WHERE a.arm = 'alone'
   AND (a.ok < 1 OR a.ok <> a.intended OR a.failed <> 0 OR f.ok IS NULL OR f.ok <> a.ok OR f.failed <> 0 OR pf.p50 > 4 * pa.p50
-       OR (ps.p50 IS NOT NULL AND ps.p50 <= 4 * pa.p50)))
+       OR ps.p50 IS NULL OR ps.p50 <= 4 * pa.p50))
 UNION ALL
-SELECT 'no alone run of limit-noisy-stall' WHERE NOT EXISTS (SELECT 1 FROM runs WHERE scenario = 'limit-noisy-stall' AND arm = 'alone');
+SELECT 'no alone run of limit-noisy-stall' WHERE NOT EXISTS (SELECT 1 FROM runs WHERE scenario = 'limit-noisy-stall' AND arm = 'alone')
+UNION ALL
+SELECT 'seed ' || s.seed || ': no ' || a.arm || ' run of limit-noisy-stall'
+FROM (SELECT DISTINCT seed FROM runs WHERE scenario = 'limit-noisy-stall') s CROSS JOIN (VALUES ('alone'), ('adaptive'), ('static')) a(arm)
+WHERE NOT EXISTS (SELECT 1 FROM runs r WHERE r.scenario = 'limit-noisy-stall' AND r.seed = s.seed AND r.arm = a.arm);

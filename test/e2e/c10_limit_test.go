@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	limitSweepSeeds   = 3
+	limitSweepSeeds   = 10
 	limitP50Factor    = 4
 	limitP99Slack     = 15 * time.Millisecond
 	limitRecoverMax   = 200
@@ -100,12 +100,6 @@ func checkLimitBehaviour(r *LimitRun) error {
 	if tr.RoseInStall {
 		return failf("the limit rose during the stall: %+v", tr)
 	}
-	if tr.FellAt == 0 || tr.FallMin >= tr.AtStallStart {
-		return failf("the limit did not fall after the stall began: %+v", tr)
-	}
-	if tr.RecoveredAt == 0 || tr.RecoverAfter > limitRecoverMax {
-		return failf("the limit did not return to its pre-stall low %d within %d completions after its minimum: %+v", tr.PreMin, limitRecoverMax, tr)
-	}
 	if most := int64(LimitDuration/LimitMinInterval) + 1; l.DecreasesTotal() > most {
 		return failf("%d decreases in %v: at most one per %v allows %d", l.DecreasesTotal(), LimitDuration, LimitMinInterval, most)
 	}
@@ -113,6 +107,24 @@ func checkLimitBehaviour(r *LimitRun) error {
 		return failf("direction changes %d above the bound %d (decreases %d)", l.Reversals, bound, l.DecreasesTotal())
 	}
 	return nil
+}
+
+func checkFallAndRecovery(r *LimitRun) error {
+	tr, l := r.Trace, r.Adm.Limit
+	if !l.On || tr.PreOver != 0 || tr.PreDecreases != 0 || tr.PreMin != l.Ceiling {
+		return failf("before the stall: %d samples over the threshold, %d decreases, lowest %d of %d: the limit did not rest at its ceiling: %+v",
+			tr.PreOver, tr.PreDecreases, tr.PreMin, l.Ceiling, tr)
+	}
+	if tr.RoseInStall {
+		return failf("the limit rose during the stall: %+v", tr)
+	}
+	if tr.FellAt < LimitStallFrom+LimitStall || 4*tr.FallMin > 3*tr.PreMin || l.Decreases[admission.CauseLatency] == 0 {
+		return failf("the stall did not lower the limit to three quarters of its pre-stall minimum %d or below: %+v", tr.PreMin, tr)
+	}
+	if tr.RecoveredAt <= tr.MinAt || tr.RecoverAfter == 0 || tr.RecoverAfter > limitRecoverMax {
+		return failf("the limit did not return to its pre-stall minimum %d within %d completions after its minimum: %+v", tr.PreMin, limitRecoverMax, tr)
+	}
+	return checkGoodput(r)
 }
 
 func checkGoodput(r *LimitRun) error {
@@ -174,6 +186,27 @@ func TestScenarioLimitNoisyNeighbourBackendStall(t *testing.T) {
 			t.Fatalf("%v\n%s", err, limitReplay(r.Spec.Scenario, r.Spec.Arm.Name, seed))
 		}
 		logStall(t, seed, r, alone)
+		static := runLimit(t, StallSpec(LimitArmStatic), seed)
+		if err := checkQuietUnderStall(TenantStats(static.Final, QuietTenant(0)), TenantStats(alone.Final, QuietTenant(0))); err == nil {
+			t.Fatalf("ablation: with a static limit B kept its bound\n%s", limitReplay(static.Spec.Scenario, "static", seed))
+		}
+		logStall(t, seed, static, alone)
+	}
+}
+
+func TestScenarioLimitFallsOnTheStallAndRecoversAfterIt(t *testing.T) {
+	if testing.Short() {
+		t.Skip("limit scenarios run in the full suite and the sweep")
+	}
+	t.Parallel()
+	for _, seed := range limitSeeds(t) {
+		r := runLimit(t, StallSpec(LimitArmCalm), seed)
+		if err := checkFallAndRecovery(r); err != nil {
+			t.Fatalf("%v\n%s", err, limitReplay(r.Spec.Scenario, r.Spec.Arm.Name, seed))
+		}
+		if testing.Verbose() {
+			t.Logf("seed %d calm: limit %+v; trace %+v", seed, r.Adm.Limit, r.Trace)
+		}
 	}
 }
 
@@ -192,21 +225,45 @@ func TestScenarioLimitAndTheControlLawDoNotFight(t *testing.T) {
 	}
 }
 
-func TestScenarioLimitStaticAblationFailsTheQuietBound(t *testing.T) {
+func checkDefaults(r *LimitRun) error {
+	b := TenantStats(r.Final, QuietTenant(0))
+	shed := codeCount(b, "53M01")
+	if r.Spec.StallLen < LimitStall {
+		if b.OK != b.Intended || shed != 0 {
+			return failf("binary defaults, %v stall (under queue.interval): B %d ok of %d, %d shed 53M01", r.Spec.StallLen, b.OK, b.Intended, shed)
+		}
+		return nil
+	}
+	if shed == 0 || b.OK == b.Intended {
+		return failf("binary defaults, %v stall (over queue.interval): B %d ok of %d and no 53M01: the queue rule did not shed it", r.Spec.StallLen, b.OK, b.Intended)
+	}
+	return nil
+}
+
+func TestScenarioLimitUnderTheBinaryDefaultsProtectsBOnlyThroughAStallShorterThanTheQueueInterval(t *testing.T) {
 	if testing.Short() {
 		t.Skip("limit scenarios run in the full suite and the sweep")
 	}
 	t.Parallel()
+	d, err := BinaryDefaults()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if time.Duration(d.Admission.Interval) != 2*LimitShortStall || time.Duration(d.Admission.Interval) >= LimitStall {
+		t.Fatalf("premise: the binary's queue.interval is %v, the scenario's stalls are %v and %v", time.Duration(d.Admission.Interval), LimitShortStall, LimitStall)
+	}
 	for _, seed := range limitSeeds(t) {
-		static := runLimit(t, StallSpec(LimitArmStatic), seed)
-		alone, err := RunLimit(StallSpec(LimitArmAlone), seed, "", "")
-		if err != nil {
-			t.Fatal(err)
+		for _, sp := range DefaultsSpecs() {
+			r := runLimit(t, sp, seed)
+			if err := checkDefaults(r); err != nil {
+				t.Fatalf("%v\n%s", err, limitReplay(sp.Scenario, sp.Arm.Name, seed))
+			}
+			if testing.Verbose() {
+				b := TenantStats(r.Final, QuietTenant(0))
+				t.Logf("seed %d %s: B %d ok of %d, 53M01 %d, p99 %v; limit %d lowest %d", seed, sp.Arm.Name, b.OK, b.Intended, codeCount(b, "53M01"),
+					time.Duration(waitQuantile(b.Latency, 99)), r.Adm.Limit.Limit, r.Adm.Limit.Lowest)
+			}
 		}
-		if err := checkQuietUnderStall(TenantStats(static.Final, QuietTenant(0)), TenantStats(alone.Final, QuietTenant(0))); err == nil {
-			t.Fatalf("ablation: with a static limit B kept its bound\n%s", limitReplay(static.Spec.Scenario, "static", seed))
-		}
-		logStall(t, seed, static, alone)
 	}
 }
 
@@ -255,26 +312,6 @@ func TestScenarioLimitRateGateRefusesWith53M02AndNeverWhenOff(t *testing.T) {
 	}
 }
 
-func TestCanaryLimitFedQueueWaitFailsTheStallScenario(t *testing.T) {
-	if testing.Short() {
-		t.Skip("limit scenarios run in the full suite and the sweep")
-	}
-	t.Parallel()
-	arm := LimitArmAdaptive
-	arm.Name, arm.ProxyPlant = "planted-queue-wait", proxy.PlantLimitFeedsQueueWait
-	r, err := RunLimit(StallSpec(arm), 1, "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	alone, err := RunLimit(StallSpec(LimitArmAlone), 1, "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := checkStall(r, alone); err == nil {
-		t.Fatal("with queue wait as its signal the stall scenario still passed")
-	}
-}
-
 func TestCanaryLimitPlantsFailTheStallScenario(t *testing.T) {
 	if testing.Short() {
 		t.Skip("limit scenarios run in the full suite and the sweep")
@@ -284,15 +321,23 @@ func TestCanaryLimitPlantsFailTheStallScenario(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, p := range map[string]admission.LimitPlant{"interval": admission.LimitPlantNoInterval} {
+	plants := []struct {
+		name  string
+		plant admission.LimitPlant
+		proxy proxy.Plant
+	}{{"queue-wait", 0, proxy.PlantLimitFeedsQueueWait}, {"interval", admission.LimitPlantNoInterval, 0}}
+	for _, p := range plants {
 		arm := LimitArmAdaptive
-		arm.Name, arm.Plant = "planted-"+name, p
+		arm.Name, arm.Plant, arm.ProxyPlant = "planted-"+p.name, p.plant, p.proxy
 		r, err := RunLimit(StallSpec(arm), 1, "", "")
 		if err == nil {
 			err = checkStall(r, alone)
 		}
 		if err == nil {
-			t.Fatalf("plant %s: the stall scenario passed", name)
+			t.Fatalf("plant %s: the stall scenario passed", p.name)
+		}
+		if testing.Verbose() {
+			t.Logf("plant %s: %v", p.name, err)
 		}
 	}
 }

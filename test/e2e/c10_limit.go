@@ -5,10 +5,12 @@ import (
 	"time"
 
 	"github.com/nickstrad/mini-gateway/internal/admission"
+	"github.com/nickstrad/mini-gateway/internal/config"
 	"github.com/nickstrad/mini-gateway/internal/obs"
 	"github.com/nickstrad/mini-gateway/internal/obs/enginesrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/simrun"
 	"github.com/nickstrad/mini-gateway/internal/obs/simsrc"
+	"github.com/nickstrad/mini-gateway/internal/pgwire"
 	"github.com/nickstrad/mini-gateway/internal/pool"
 	"github.com/nickstrad/mini-gateway/internal/proxy"
 	"github.com/nickstrad/mini-gateway/internal/proxy/proxysim"
@@ -40,13 +42,17 @@ const (
 	LimitTenantCap      = 64
 	LimitTotalCap       = 512
 	LimitFlush          = 200 * time.Millisecond
-	LimitSettle         = 6 * time.Second
+	LimitSettle         = 1 * time.Second
 	LimitGateRate       = 100
 	LimitGateBurst      = 4
 	LimitGateFloodPerS  = 400
 	LimitGateRun        = time.Second
 	LimitGateQuietPerS  = 20
 	LimitGateQuietCount = 2
+	LimitCalmPerS       = 400
+	LimitCalmThreshold  = 60 * time.Millisecond
+	LimitShortStall     = 50 * time.Millisecond
+	LimitDefaultsIdle   = 5 * time.Second
 )
 
 type LimitArm struct {
@@ -57,17 +63,19 @@ type LimitArm struct {
 	Gate       bool
 	Plant      admission.LimitPlant
 	ProxyPlant proxy.Plant
+	FloodPerS  int
+	Threshold  time.Duration
 }
 
 var (
-	LimitArmAdaptive   = LimitArm{Name: "adaptive", Rule: admission.RuleTimeout, Flood: true}
-	LimitArmAlone      = LimitArm{Name: "alone", Rule: admission.RuleTimeout}
-	LimitArmStatic     = LimitArm{Name: "static", Rule: admission.RuleTimeout, Flood: true, Static: true}
-	LimitArmLawAdapt   = LimitArm{Name: "adaptive-control-law", Rule: admission.RuleControlLaw, Flood: true}
-	LimitArmLawAlone   = LimitArm{Name: "alone-control-law", Rule: admission.RuleControlLaw}
-	LimitArmGateOn     = LimitArm{Name: "gate-on", Rule: admission.RuleTimeout, Flood: true, Gate: true}
-	LimitArmGateOff    = LimitArm{Name: "gate-off", Rule: admission.RuleTimeout, Flood: true}
-	LimitArmFIFOStatic = LimitArm{Name: "fifo", Flood: true, Static: true}
+	LimitArmAdaptive = LimitArm{Name: "adaptive", Rule: admission.RuleTimeout, Flood: true}
+	LimitArmAlone    = LimitArm{Name: "alone", Rule: admission.RuleTimeout}
+	LimitArmStatic   = LimitArm{Name: "static", Rule: admission.RuleTimeout, Flood: true, Static: true}
+	LimitArmLawAdapt = LimitArm{Name: "adaptive-control-law", Rule: admission.RuleControlLaw, Flood: true}
+	LimitArmLawAlone = LimitArm{Name: "alone-control-law", Rule: admission.RuleControlLaw}
+	LimitArmGateOn   = LimitArm{Name: "gate-on", Rule: admission.RuleTimeout, Flood: true, Gate: true}
+	LimitArmGateOff  = LimitArm{Name: "gate-off", Rule: admission.RuleTimeout, Flood: true}
+	LimitArmCalm     = LimitArm{Name: "calm", Rule: admission.RuleTimeout, Flood: true, FloodPerS: LimitCalmPerS, Threshold: LimitCalmThreshold}
 )
 
 type LimitKind uint8
@@ -82,10 +90,26 @@ type LimitSpec struct {
 	Kind     LimitKind
 	Arm      LimitArm
 	Stall    bool
+	Defaults bool
+	StallLen time.Duration
 }
 
 func StallSpec(arm LimitArm) LimitSpec {
 	return LimitSpec{Scenario: "limit-noisy-stall", Kind: LimitStallKind, Arm: arm, Stall: true}
+}
+
+func DefaultsSpec(arm LimitArm, stall time.Duration) LimitSpec {
+	length := "long"
+	if stall < LimitStall {
+		length = "short"
+	}
+	arm.Name = length + "-" + arm.Name
+	return LimitSpec{Scenario: "limit-defaults-stall", Kind: LimitStallKind, Arm: arm, Stall: true, Defaults: true, StallLen: stall}
+}
+
+func DefaultsSpecs() []LimitSpec {
+	return []LimitSpec{DefaultsSpec(LimitArmAdaptive, LimitShortStall), DefaultsSpec(LimitArmAlone, LimitShortStall), DefaultsSpec(LimitArmAdaptive, LimitStall),
+		DefaultsSpec(LimitArmStatic, LimitStall), DefaultsSpec(LimitArmAlone, LimitStall)}
 }
 
 func GateSpec(arm LimitArm) LimitSpec {
@@ -93,15 +117,28 @@ func GateSpec(arm LimitArm) LimitSpec {
 }
 
 func (s LimitSpec) Fingerprint() string {
-	return fmt.Sprintf("%s-%s-r%d-f%v-s%v-g%v-p%d-x%d-st%v", s.Scenario, s.Arm.Name, s.Arm.Rule, s.Arm.Flood, s.Arm.Static, s.Arm.Gate, s.Arm.Plant,
+	f := fmt.Sprintf("%s-%s-r%d-f%v-s%v-g%v-p%d-x%d-st%v", s.Scenario, s.Arm.Name, s.Arm.Rule, s.Arm.Flood, s.Arm.Static, s.Arm.Gate, s.Arm.Plant,
 		s.Arm.ProxyPlant, s.Stall)
+	if s.Defaults || s.StallLen != 0 {
+		f += fmt.Sprintf("-defaults%v-stall%d", s.Defaults, s.StallLen)
+	}
+	if s.Arm.FloodPerS != 0 || s.Arm.Threshold != 0 {
+		f += fmt.Sprintf("-fr%d-th%d", s.Arm.FloodPerS, s.Arm.Threshold)
+	}
+	return f
 }
 
-func (s LimitSpec) engine() proxy.Config {
+func (s LimitSpec) engine() (proxy.Config, error) {
+	if s.Defaults {
+		return s.defaultsEngine()
+	}
 	c := proxy.Config{Connections: LimitConns, QueueCap: LimitTotalCap, MaxClients: 1024, MaxStartup: 512, Plant: s.Arm.ProxyPlant,
-		Pool: &pool.Config{RatePerSec: LimitDialRate, MaxConnecting: 4, IdleTimeout: 20 * time.Second, MaxLifetime: 30 * time.Minute,
+		Pool: &pool.Config{RatePerSec: LimitDialRate, MaxConnecting: 4, IdleTimeout: 5 * time.Second, MaxLifetime: 30 * time.Minute,
 			CheckAfterIdle: 2 * time.Second, BreakerFailures: 3, BreakerOpenFor: time.Second, Seed: 7}}
 	c.Timeouts.LimitThreshold = LimitThreshold
+	if s.Arm.Threshold != 0 {
+		c.Timeouts.LimitThreshold = s.Arm.Threshold
+	}
 	if s.Arm.Rule != 0 {
 		c.Admission = admission.Config{Rule: s.Arm.Rule, Target: admission.Time(LimitQueueTarget), Interval: admission.Time(LimitQueueInterval),
 			TenantCapacity: LimitTenantCap, Detail: true}
@@ -113,7 +150,7 @@ func (s LimitSpec) engine() proxy.Config {
 	if s.Arm.Gate {
 		c.Rate = admission.GateConfig{Rate: LimitGateRate, Burst: LimitGateBurst}
 	}
-	return c
+	return c, nil
 }
 
 func (s LimitSpec) duration() time.Duration {
@@ -126,6 +163,9 @@ func (s LimitSpec) duration() time.Duration {
 func (s LimitSpec) floodPerS() int {
 	if s.Kind == LimitGateKind {
 		return LimitGateFloodPerS
+	}
+	if s.Arm.FloodPerS != 0 {
+		return s.Arm.FloodPerS
 	}
 	return LimitFloodPerS
 }
@@ -164,13 +204,19 @@ func (s LimitSpec) workload(addr string) workload.Config {
 func (s LimitSpec) service() fakepg.Service {
 	sv := fakepg.Service{PerKind: []fakepg.KindTime{{Kind: fakepg.KindRead, Time: LimitService}, {Kind: fakepg.KindUpdate, Time: LimitService}}}
 	if s.Stall {
-		sv.Stalls = []fakepg.Stall{{From: sim.Time(LimitStallFrom), To: sim.Time(LimitStallFrom + LimitStall), Extra: LimitStallExtra}}
+		stall, extra := LimitStall, LimitStallExtra
+		if s.StallLen != 0 {
+			stall, extra = s.StallLen, s.StallLen
+		}
+		sv.Stalls = []fakepg.Stall{{From: sim.Time(LimitStallFrom), To: sim.Time(LimitStallFrom + stall), Extra: extra}}
 	}
 	return sv
 }
 
 type LimitTrace struct {
 	AtStallStart int64
+	PreOver      int64
+	PreDecreases int64
 	PreMin       int64
 	PreMax       int64
 	RoseInStall  bool
@@ -218,7 +264,7 @@ func (r *LimitRun) watchLimit() error {
 			if now >= from-LimitWindow {
 				tr.PreMin, tr.PreMax = min(tr.PreMin, v), max(tr.PreMax, v)
 			}
-			tr.AtStallStart = v
+			tr.AtStallStart, tr.PreOver, tr.PreDecreases = v, s.SamplesOver, s.DecreasesTotal()
 		} else {
 			if now <= to && tr.seen && v > tr.last {
 				tr.RoseInStall = true
@@ -239,8 +285,12 @@ func (r *LimitRun) watchLimit() error {
 }
 
 func RunLimit(spec LimitSpec, seed int64, dir, replay string) (*LimitRun, error) {
+	ec, err := spec.engine()
+	if err != nil {
+		return nil, err
+	}
 	w, err := proxysim.BuildWorld(proxysim.WorldConfig{Seed: seed, Scenario: spec.Scenario, Replay: replay, Tenants: 2,
-		Fake: fakepg.Config{Rows: fairRows(), Service: spec.service(), MaxConnections: 64, Capacity: LimitDBCapacity}, Engine: spec.engine()})
+		Fake: fakepg.Config{Rows: fairRows(), Service: spec.service(), MaxConnections: 64, Capacity: LimitDBCapacity}, Engine: ec})
 	if err != nil {
 		return nil, err
 	}
@@ -308,12 +358,13 @@ func RunLimit(spec LimitSpec, seed int64, dir, replay string) (*LimitRun, error)
 }
 
 func LimitScenarios() []string {
-	return []string{StallSpec(LimitArmAdaptive).Scenario, GateSpec(LimitArmGateOn).Scenario}
+	return []string{StallSpec(LimitArmAdaptive).Scenario, GateSpec(LimitArmGateOn).Scenario, DefaultsSpec(LimitArmAdaptive, LimitStall).Scenario}
 }
 
 func limitBaselineSpecs() []LimitSpec {
-	return []LimitSpec{StallSpec(LimitArmAdaptive), StallSpec(LimitArmAlone), StallSpec(LimitArmStatic), StallSpec(LimitArmLawAdapt),
-		StallSpec(LimitArmLawAlone), GateSpec(LimitArmGateOn), GateSpec(LimitArmGateOff)}
+	specs := []LimitSpec{StallSpec(LimitArmAdaptive), StallSpec(LimitArmAlone), StallSpec(LimitArmStatic), StallSpec(LimitArmLawAdapt),
+		StallSpec(LimitArmLawAlone), StallSpec(LimitArmCalm), GateSpec(LimitArmGateOn), GateSpec(LimitArmGateOff)}
+	return append(specs, DefaultsSpecs()...)
 }
 
 func LimitBaseline(dir string, run bool) ([]obs.InstanceSnapshot, error) {
@@ -332,6 +383,41 @@ func LimitBaseline(dir string, run bool) ([]obs.InstanceSnapshot, error) {
 		out = append(out, r.Flush.Final)
 	}
 	return out, nil
+}
+
+const limitDefaultsFile = `{"database": {"address": "db:5432", "name": "app", "user": "gateway", "password": "pw"},
+  "tenants": [{"user": "alice", "verifier": "SCRAM-SHA-256$4096:YWxpY2Utc2FsdC0xNmJ5dA==$wFsWRjw4CdurXhNfUCJ5TYgWLpm7VaVe1BnlT3YMkHQ=:kigZ7dHs129bcEpWRXAE1OULr7tdMHWVvgKrM5fmcQU="}]}`
+
+type fixedRandom struct{}
+
+func (fixedRandom) Uint64() uint64 { return 7 }
+
+func BinaryDefaults() (proxy.Config, error) {
+	f, err := config.Parse([]byte(limitDefaultsFile))
+	if err != nil {
+		return proxy.Config{}, err
+	}
+	full, err := f.Proxy(fixedRandom{}, pgwire.NewKeyIssuer(fixedRandom{}))
+	if err != nil {
+		return proxy.Config{}, err
+	}
+	return proxy.Config{Connections: full.Connections, QueueCap: full.QueueCap, MaxClients: full.MaxClients, MaxStartup: full.MaxStartup,
+		ReplyBufferCap: full.ReplyBufferCap, Timeouts: full.Timeouts, Reset: full.Reset, Reseed: full.Reseed, Pool: full.Pool,
+		Admission: full.Admission, Fairness: full.Fairness, Limit: full.Limit, Rate: full.Rate}, nil
+}
+
+func (s LimitSpec) defaultsEngine() (proxy.Config, error) {
+	c, err := BinaryDefaults()
+	if c.Pool != nil {
+		p := *c.Pool
+		p.IdleTimeout = min(p.IdleTimeout, LimitDefaultsIdle)
+		c.Pool = &p
+	}
+	c.Plant = s.Arm.ProxyPlant
+	if s.Arm.Static {
+		c.Limit = admission.LimitConfig{}
+	}
+	return c, err
 }
 
 func fullStack(c *proxy.Config) {

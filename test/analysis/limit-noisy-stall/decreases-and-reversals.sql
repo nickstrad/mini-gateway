@@ -24,4 +24,8 @@ SELECT run_id || ': decreases latency ' || latency || ' other ' || other || ', r
 FROM f
 WHERE latency < 1 OR other <> 0 OR reversals > 483 OR reversals > 2 * decreases + 1 OR incs - dec_steps <> lim - ceiling OR sent <> ended + outstanding OR outstanding <> 0)
 UNION ALL
-SELECT 'no adaptive-control-law run of limit-noisy-stall' WHERE NOT EXISTS (SELECT 1 FROM runs WHERE scenario = 'limit-noisy-stall' AND arm = 'adaptive-control-law');
+SELECT 'no adaptive-control-law run of limit-noisy-stall' WHERE NOT EXISTS (SELECT 1 FROM runs WHERE scenario = 'limit-noisy-stall' AND arm = 'adaptive-control-law')
+UNION ALL
+SELECT 'seed ' || s.seed || ': no ' || a.arm || ' run of limit-noisy-stall'
+FROM (SELECT DISTINCT seed FROM runs WHERE scenario = 'limit-noisy-stall') s CROSS JOIN (VALUES ('adaptive'), ('adaptive-control-law')) a(arm)
+WHERE NOT EXISTS (SELECT 1 FROM runs r WHERE r.scenario = 'limit-noisy-stall' AND r.seed = s.seed AND r.arm = a.arm);

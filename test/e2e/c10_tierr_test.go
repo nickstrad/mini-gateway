@@ -26,6 +26,7 @@ const (
 	tierRLimitWarmUp       = 300 * time.Millisecond
 	tierRLimitP99Ratio     = 2
 	tierRHeadlineMargin    = 2
+	tierRLimitConns        = 8
 )
 
 type tierRLimitResult struct {
@@ -142,11 +143,12 @@ func tierRLimitOpts(scenario, rule string, conns int) GatewayOpts {
 func TestTierRLimitNoisyNeighbourBackendStall(t *testing.T) {
 	env := tierR(t)
 	tierRLimitPrepare(t, env)
-	alone := tierRLimitRun(t, env, gateway(t, env, tierRLimitOpts(tierRLimitScenario+"-alone", "timeout", 8)), tierRLimitScenario+"-alone", false, true)
-	r := tierRLimitRun(t, env, gateway(t, env, tierRLimitOpts(tierRLimitScenario, "timeout", 8)), tierRLimitScenario, true, true)
-	t.Logf("B under the stall: %d ok of %d, p99 %v (alone %v); A: %d ok, %d shed; limit decreases by latency %d, lowest %d",
+	alone := tierRLimitRun(t, env, gateway(t, env, tierRLimitOpts(tierRLimitScenario+"-alone", "timeout", tierRLimitConns)), tierRLimitScenario+"-alone", false, true)
+	r := tierRLimitRun(t, env, gateway(t, env, tierRLimitOpts(tierRLimitScenario, "timeout", tierRLimitConns)), tierRLimitScenario, true, true)
+	t.Logf("B under the stall: %d ok of %d, p99 %v (alone %v); A: %d ok, %d shed; limit decreases by latency %d, lowest %d, final %d, increases %d",
 		r.quietOK, tierRLimitQuietSteps, r.p99(), alone.p99(), r.floodOK, r.floodShed,
-		ev2(r.final, "limit_decreases", obs.Labels{Reason: "latency"}), ev2(r.final, "limit_lowest", obs.Labels{}))
+		ev2(r.final, "limit_decreases", obs.Labels{Reason: "latency"}), ev2(r.final, "limit_lowest", obs.Labels{}), ev2(r.final, "limit", obs.Labels{}),
+		ev2(r.final, "limit_increases", obs.Labels{}))
 	if alone.quietOK != tierRLimitQuietSteps || 100*r.quietOK <= 99*tierRLimitQuietSteps {
 		t.Fatalf("B: %d ok alone, %d ok with the flood, of %d", alone.quietOK, r.quietOK, tierRLimitQuietSteps)
 	}
@@ -154,8 +156,12 @@ func TestTierRLimitNoisyNeighbourBackendStall(t *testing.T) {
 		t.Fatalf("B's p99 %v is more than %d times its p99 alone under the same stall (%v)", r.p99(), tierRLimitP99Ratio, alone.p99())
 	}
 	if ev2(r.final, "limit_decreases", obs.Labels{Reason: "latency"}) == 0 || ev2(r.final, "limit_adaptive", obs.Labels{}) != 1 ||
-		ev2(r.final, "limit_lowest", obs.Labels{}) >= 8 {
+		ev2(r.final, "limit_lowest", obs.Labels{}) >= tierRLimitConns {
 		t.Fatal("the adaptive limit did not fall under the stall")
+	}
+	if lim, lowest := ev2(r.final, "limit", obs.Labels{}), ev2(r.final, "limit_lowest", obs.Labels{}); lim <= lowest || lim != tierRLimitConns ||
+		ev2(r.final, "limit_increases", obs.Labels{}) < lim-lowest {
+		t.Fatalf("the adaptive limit did not recover after the lock was released: it ended at %d of %d, its lowest was %d", lim, tierRLimitConns, lowest)
 	}
 	if r.floodOK == 0 {
 		t.Fatal("the flooder was never served")

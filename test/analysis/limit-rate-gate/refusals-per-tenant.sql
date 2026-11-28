@@ -27,4 +27,8 @@ UNION ALL
 SELECT run_id || ': gate refused ' || refused || ' of ' || arrivals || ' (allowed ' || allows || '), stage ' || stage || ', replies ' || replies || ', clients ' || clients
 FROM g WHERE refused <> stage OR stage <> replies OR replies <> clients OR arrivals <> allows + refused OR (arm = 'gate-off' AND (refused <> 0 OR arrivals <> 0)))
 UNION ALL
-SELECT 'no gate-off run of limit-rate-gate' WHERE NOT EXISTS (SELECT 1 FROM runs WHERE scenario = 'limit-rate-gate' AND arm = 'gate-off');
+SELECT 'no gate-off run of limit-rate-gate' WHERE NOT EXISTS (SELECT 1 FROM runs WHERE scenario = 'limit-rate-gate' AND arm = 'gate-off')
+UNION ALL
+SELECT 'seed ' || s.seed || ': no ' || a.arm || ' run of limit-rate-gate'
+FROM (SELECT DISTINCT seed FROM runs WHERE scenario = 'limit-rate-gate') s CROSS JOIN (VALUES ('gate-on'), ('gate-off')) a(arm)
+WHERE NOT EXISTS (SELECT 1 FROM runs r WHERE r.scenario = 'limit-rate-gate' AND r.seed = s.seed AND r.arm = a.arm);
