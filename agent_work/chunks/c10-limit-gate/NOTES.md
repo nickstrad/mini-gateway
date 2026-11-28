@@ -10,9 +10,352 @@ rate gate.
 Repair round 1 (Opus, 2026-11-28, same worktree) answers Neon's review 1 and the one broken attack. Its
 record is the section "Repair round" at the end; the claims, limits and sweeps below are updated to match.
 
+The join with chunks 11 and 12 (Opus, 2026-11-28, same worktree, after review 2: NITS) is the section
+"Join with chunks 11 and 12" below. It also closes review 2's three findings. Where it changes a number
+or a scenario of the sections after it, the join section is current.
+
 There is no SPLIT-REQUEST: every deliverable in the brief is built. Product Go (non-test files, including
 the non-test e2e world `test/e2e/c10_limit.go`) adds about 1,800 lines, about 1,460 of them in
 `internal/`. Test Go adds about 2,900 lines.
+
+## Join with chunks 11 and 12
+
+Join builder: Opus (`claude-opus-5-5`), 2026-11-28, branch `work/c10-limit-gate`, worktree
+`/root/Software/mini-gateway-work/c10`. `git merge --no-ff main` (main at `e9a66a9`: chunk 12 and chunk 11
+landed, each with its own join, prose and C4 work) on top of `85aa7ae` (review 2: NITS). One conflict
+resolution in merge commit `4bce0a6`, then one product change and the join tests (`ddfd135`, `17e7fd6`),
+the scenario changes for review 2 (`1d0eb16`), the documentation fixes (`602a8d6`) and these records. No
+helper agents. Mutations ran in scratch copies under `/tmp/zgw-c10-join/mut` (taken from `git archive
+HEAD`, deleted after each run), never in this tree.
+
+The four chunks compose in D1's stage order (classify, gate, coalesce, queue, lease, forward, release).
+The rate gate is part of `Engine.gates` (draining, breaker, rate), which `startRequest` runs before
+`coalJoin`. Only a flight's owner, or an unshared request, enters its tenant queue. Chunk 9's dispatcher
+chooses inside the queue stage under the adaptive limit. Chunk 12 re-enters a granted retry at the queue
+stage (`rerun` → `enqueue`). It does not go through classify or the gates again. **No defect was found**
+in the composed behaviour. **No behaviour of any chunk was dropped or weakened, and no two behaviours
+conflict.** One check was strengthened: `Quiesce` now checks the gate's books (below, (e)).
+
+### Conflicts and how each was resolved
+
+| File | Resolution |
+| --- | --- |
+| `internal/proxy/engine.go` | Imports `admission` and `coalesce`. Fields: chunk 10's `gate` and chunk 11's flight table fields. `Shutdown`: `closeAdmission`, `coalShutdown`, `gateShutdown`. `Quiesce`: every earlier check, the pending-retry check, `admissionQuiet`, `gateQuiet`, `coalQuiet`. `Invariants`: snapshot, lease pairing, queue and wire checks, `admissionCheck`, `fairnessCheck`, `limitAndGateCheck`, `retryCheck`, `coalCheck`, then the pool core's agreement and its own invariants |
+| `internal/proxy/lease.go` | `forward`: `limitSent` (the limit is told of every forward, retries included), then chunk 12's `attempted` (first attempts only), then the write, the clamped statement timer and `coalSent`. Error reply: chunk 10's `noteErrorReply` (error reply = not a signal) and chunk 11's `coalSawError` (shared error), both. `leaseFailed` keeps `limitLost` before `statementLost`, which offers the retry |
+| `internal/proxy/client.go` | `request` carries chunk 10's `paused` and `errored`, chunk 11's flight fields and chunk 12's `attempt`, `retryOver` and `tenant`. `activeGone`: `limitClientGone` (not a signal), then `retryEnded(gone)` |
+| `internal/proxy/config.go` | `WithDefaults` sets the limit threshold default and the coalescer defaults; `Validate` appends `validateLimit`, `coalesceErrors` and the retry config's error |
+| `internal/proxy/contracts.go` | Timeout rows: earlier, admission, limit, coalescer, retry. Capacity rows: earlier, `retryCapacityRow`, fairness, limit, coalescer |
+| `internal/proxy/fairness.go` | The "Leases in flight across tenants" row keeps chunk 10's "at most N (pool.connections); with the adaptive limit (the binary) it moves between limit.floor and pool.connections" and keys `pool.connections, limit.floor`, and chunk 11's text on followers that ride another tenant's lease and on handoffs |
+| `internal/config/validate.go` | `proxyCaps` passes `Coalesce`, `KeyScope`, `Fairness`, `Retry`, `Limit`, `Rate`; `validate` runs `validateRateGate`, `validateCoalesce`, `validateRetry` |
+| `internal/config/limit.go` (no textual conflict; a build error) | Both chunks added `File.instances()`: chunk 10's returned `int64(max(n, 1))`, chunk 12's returns `int` (`DefaultFleetInstances`, 1, when unset), the same value. Chunk 12's is kept; chunk 10's callers convert to `int64` |
+| `internal/obs/simrun/engine_test.go` | `shortSkipped` lists the coalescer scenarios not run here, the heavy pool scenarios, the retry, fairness and limit scenarios; the baseline jobs of all four chunks run outside `-short` |
+| `test/e2e/spec.go`, `simtier.go`, `realtier.go` | `Spec` carries `Limit` and chunk 11's `Coalesce`, `KeyScope`, `Retry`, `Fairness`, `Relay`; `engineConfig` passes all; tier R `GatewayOpts` carries `Limit`, `RateGate`, `Coalesce`, `Retry`; `TierRScenarios` lists `tierr-retry-storm` and `tierr-limit-stall` |
+| `docs/capacity-table.md`, `docs/timeout-budget.md` (generated) | Regenerated with `scripts/gen-docs.sh`, never hand-merged; `--check` passes |
+| `docs/c4/`, `book/`, `README.md` | Main's side entirely (`git checkout main -- docs/c4 book README.md`) |
+| `agent_work/INDEX.md`, `scripts/fuzz-plant.sh`, the obs sources, `tools/lint-rules/*` | Auto-merged with every side's rows |
+
+Directly after the merge commit, before any join change, `go test -count=1 ./internal/...` passed in full
+(every package, without `-short`), so no earlier test had to change to build or pass.
+
+### Where the chunks assumed different things, and what holds now
+
+**(a) The limit's signal and shared reads.** Chunk 10 assumed one statement per request. Chunk 11 sends
+one statement for a whole flight. Both sides tie the limit to the engine's forwards, so the rule is
+structural. `limitSent` sits in `forward`, the only place `InFlight` rises. Each of the three places
+`InFlight` falls ends exactly one outcome first: `replyDone` (a sample, or not a signal for an error
+reply above the threshold), `statementLost` (preceded by `limitLost` in `leaseFailed`, or `limitTimedOut`
+in the core's `statementDeadline`) and `activeGone` (not a signal). Followers are never forwarded, never
+leased and never counted. `Queues.InFlight()` counts leases, so followers do not count toward
+"2 x in flight >= limit". A handoff moves the request, with its `sent`, `paused` and `errored`, to the
+new owner without touching `InFlight`, so the flight still ends in exactly one outcome. Every flight
+exit ends its one statement in exactly one outcome:
+
+| Flight exit | The statement's outcome |
+| --- | --- |
+| shared reply, under or over the threshold | `under` / `over` |
+| shared SQL error over the threshold | not a signal (`error-reply`) |
+| flight deadline (`coalExpireOwner` → `statementDeadline`) | `timeout` |
+| the statement deadline of a flight still live (`coalesce.deadline` 2 x statement) | `timeout` |
+| the last waiter leaves and the read is cancelled (`LeftLast` → `activeGone`) | not a signal (`client`) |
+| handoff, then reply; handoff twice, then the last leaves | `under`; `client` |
+| zero-byte refusal, retried for the whole flight (decision (b)) | `connection`, and the retry is a second statement |
+| connection lost after the write | `connection` (no retry: reached) |
+| held flight promoted at an open breaker (`refusePromoted`) | none: it is never forwarded, so it is never told to the limit |
+
+A flight deadline is counted as a timeout, as chunk 10 counts every statement deadline. The flight
+deadline is the flight's statement deadline, and its default is `timeouts.statement`. It can be
+configured shorter than the statement timeout, and then a flight ended by it lowers the limit as a
+timeout (stated limit 1 of the join).
+
+Held by `TestJoinLimitOneFlightIsOneStatementAndItsFollowersAreNotInFlight` (both modes, limit 4, one
+read with five waiters: 1 statement, 1 lease, outstanding 1; the fast reply is one sample, held by
+the in-flight rule, with no increase; strict sends the held flight as the second statement) and
+`TestJoinLimitEveryFlightExitEndsItsOneStatementInExactlyOneOutcome` (every row above, in each mode
+where the exit exists: exactly one outcome of the named kind at the exit; after the drain, statements
+= outcomes). Every join test checks the limit's books (`limitBooks`): statements told = the engine's
+forwards = outcomes + outstanding, outstanding = in flight, floor <= limit <= ceiling, and forwards minus
+the policy's first attempts <= granted retries.
+
+**(b) The limit's signal and retries. Decision: a zero-byte refusal is a connection-class decrease
+cause, and the retried statement is a second statement for the signal accounting.** The plan's words
+decide it. Chunk 10: "multiplicative decrease on ... a connection-class error". Chunk 12: a retry
+"only for failures the engine marks nothing reached the database". "Nothing reached" is the retry rule's
+condition. It is not a statement about the connection. A write the database socket refused is a
+connection-class failure whatever happens next: the path to the database broke, which is the
+condition the limit backs off from. So `leaseFailed` reports `connection` before `statementLost` offers
+the retry, exactly as for any lost lease. The limit counts statements forwarded (chunk 10's
+conservation line is about forwards), and the retry is forwarded again, so it is a second statement
+with its own outcome. Chunk 12's budget counts it as a retry, not a first attempt. So the limit's
+statements = first attempts + retries forwarded. The governor bounds a storm by construction: at most
+one decrease per `limit.min_interval`, never below `limit.floor`, and a retry's own loss is one more
+connection outcome inside the same governor. Held by
+`TestJoinLimitAZeroByteRefusalIsAConnectionDecreaseAndItsRetryASecondStatement` (one connection loss,
+one connection decrease, 2 statements, then one sample; books exact with the retry policy on) and
+`TestJoinLimitARetryStormMovesTheLimitAtMostOncePerIntervalAndNeverBelowItsFloor` (60 writes, each
+refused with zero bytes, and every granted retry refused again, 5 ms apart: with a 100 ms interval at
+most `elapsed / interval + 1` connection decreases and losses held by the interval; with 1 ms the
+limit reaches its floor 2 and stays there, held at the floor; connection outcomes = refusals in both).
+
+**(c) A lowered limit and waiting work.** A granted retry and a flight's owner wait in their tenant
+queue like any request, so the dispatcher's limit holds them. Chunk 9's `Releasable`, which the pool
+reads as demand, already counts what the dispatcher would release under `Fair.Limit`. Chunk 10
+installs the adaptive limit there inside the same operation. A held retry or owner is therefore no
+demand while in flight >= limit. At the event that raises the limit, `fairRedispatch` lends it. Each
+ends at its own deadline: the retry at arrival + `timeouts.statement` (chunk 12's clamp, `53M01`, retry
+end `shed`), the owner at the flight deadline (`53M01` to every waiter). Held by
+`TestJoinLimitARetryHeldBackByALoweredLimitIsNoDemandAndIsLentAtTheRaise` (a held transaction and a write
+at limit 2; the write is refused and the connection decrease takes the limit to 1; the retry waits
+with releasable 0 and no dial over 100 ms; a fast statement in the held transaction raises the limit to 2
+and the retry is forwarded at that event), `TestJoinLimitARetryHeldBackByALoweredLimitEndsAtItsRequestDeadline`
+(unanswered 1 ns before, `53M01` at the deadline),
+`TestJoinLimitAFlightOwnerHeldBackByALoweredLimitEndsAtItsFlightDeadlineOrIsLentAtTheRaise` (two held
+transactions at limit 2, a queued flight with two followers: one queue entry, releasable 0, no dial;
+arm 1: three `53M01` at the flight deadline and nothing sent; arm 2: the raise sends the read once and
+all three get it) and `TestJoinLimitAHeldFlightPromotedWithTheLimitAtItsFloorWaitsForALeaseAndIsSentOnce`
+(floor 2, limit 3, two held transactions and a running read with a held flight behind it; the slow reply
+takes the limit to its floor 2. The promoted flight is one queue entry with its follower, no demand and
+no dial. A lease end lends it, and it is sent once).
+
+**(d) The rate gate and shared reads.** The gate stands before the coalesce stage (D1), as built in both
+chunks: `startRequest` runs `gates` before `coalJoin`. A request refused `53M02` never reaches the flight
+table. It is never a follower, never an owner and never a retry. A follower was gated as its own request
+before it joined. `rerun` re-enters at `enqueue`, so a retry is the same request and is not gated again.
+Held by `TestJoinGateStandsBeforeTheCoalesceStageSoARefusedRequestNeverJoinsAFlight` (both modes, rate
+10/s, burst 1, six readers of three tenants on one key: each allowed one enters the coalesce stage once,
+each refused one changes neither the waiters nor the coalesce counters; coalesce stage entries = gate
+allows; per tenant, gate refusals = the `53M02` replies its clients got; the allowed ones get the
+shared row), `TestJoinGateARetryIsTheSameRequestAndIsNotGatedASecondTime` (rate 1/s: a write and a
+flight, each refused with zero bytes and retried, leave the gate's arrivals unchanged; a new request
+of that tenant at that instant is refused `53M02`), the randomized test below (per tenant, refusals =
+`53M02` replies after every operation) and, in tier S, the arm `gate-on-coalesce` of `limit-rate-gate`
+(the binary's coalescer behind the gate: `checkGate`, and every allowed request, and only those, entered
+the coalesce stage; SQL `refusals-per-tenant.sql` now reads this arm too). That arm's allowed reads seldom
+overlap (seed 1: 103 flights, no follower), so followers behind the gate are shown by the engine tests.
+
+**(e) `Engine.Invariants`, `Quiesce`, `Shutdown`.** Every check of all four chunks runs. Each block returns
+early only when it fails, so on a passing engine all of them run. **Strengthened:** `gateQuiet` checked
+only the gate's own heap and counters (`Gate.Quiesce` = `Gate.Check`), so `Quiesce` without it failed no
+test. It now also checks the engine's gate books (`gateAgrees`, shared with `limitAndGateCheck`: total
+refusals = `StageRefuse[rate]` = rate-gate replies, gate allows = `StagePassed[rate]`). The pool-core
+agreement block of `Invariants` (`coreAgrees`) had no test that failed without it either. The join adds
+`TestJoinInvariantsCatchAPoolCoreThatDisagreesWithTheEngine`: an injected `CorePool` lends a connection
+behind the engine's back. The health rule `limit` (`degraded` at the floor below the ceiling) runs in
+`enginesrc.HealthRules()` beside `database`, `breaker`, `admission` and `coalescer`. Retries add no
+rule (chunk 12). Held by `TestJoinTheLimitHealthRuleRunsBesideEveryOtherChunksRule` (each rule present
+once; above the floor every rule OK; at the floor only `limit` is degraded and none fails).
+
+Each block removed in turn (scratch copy, `go test ./internal/proxy/`, whole package):
+
+| Mutation | Killed by |
+| --- | --- |
+| `Invariants` without `admissionCheck` | `TestJoinInvariantsRunTheAdmissionChecksOnAnEngineWithThePoolCore` |
+| without `fairnessCheck` | `TestFairEngineInvariantsCatchInFlightThatSkipsHeldTransactions` |
+| without `limitAndGateCheck` | `TestGateEngineInvariantsCatchAnArrivalTheStageDidNotCount`, `TestLimitEngineInvariantsCatchAStatementTheLimitWasNotTold` |
+| without `retryCheck` | `TestInvariantsCatchABrokenBudget`, `…APendingRetryNoRequestHolds`, `…TheEngineAndThePolicyDisagreeing` |
+| without `coalCheck` | `TestInvariantsCoverFlightsAndWaiters` |
+| without `coreAgrees` | first SURVIVED; now `TestJoinInvariantsCatchAPoolCoreThatDisagreesWithTheEngine` |
+| `Quiesce` without `admissionQuiet` | `TestJoinQuiesceWaitsForTheQuietTenantQueueThenPasses` |
+| without `gateQuiet` | `TestJoinQuiesceChecksTheGateBooksAndShutdownEmptiesTheGate` (with the strengthened `gateQuiet`) |
+| without `coalQuiet` | `TestEngineQuiescesWithAnEmptyFlightTableAndNoTimer`, `TestJoinShutdownEmptiesTheFlightTableEvenOfAFlightNoClientHolds` |
+| without the pending-retry check | `TestQuiesceRefusesAPendingRetry` |
+| `Shutdown` without `closeAdmission` | eight tests, among them `TestAdmissionShutdownInTheQuietWindowCancelsTheTimer`, `TestJoinShutdownWithARetryPendingAndFlightsHeldSendsNothingNewToTheDatabase` |
+| without `coalShutdown` | `TestJoinShutdownEmptiesTheFlightTableEvenOfAFlightNoClientHolds` |
+| without `gateShutdown` | `TestLimitAndGateConserveOnEveryExitPath`, `TestJoinQuiesceChecksTheGateBooksAndShutdownEmptiesTheGate` |
+
+**(f) Defaults, keys, tests that changed.** The binary's default: the adaptive limit on (floor
+`min(2, pool.connections)`, ceiling `pool.connections`), the rate gate off, `coalesce.mode auto`,
+`join strict`, `key_scope all-tenants`, the fair dispatcher on, `retry.policy off`, the pool core behind
+the timeout rule. With every chunk switched on (`retry.policy pre-forward-once`, `coalesce.join relaxed`,
+`rate_gate.rate_per_s 50`, `limit.floor 1`, `fairness.default_weight 2`) the engine builds and runs all of
+them: `TestJoinTheBinaryDefaultRunsTheAdaptiveLimitNoGateTheCoalescerTheFairDispatcherAndNoRetries`. Keys of
+all chunks are validated in one pass and the joined error names each:
+`TestJoinLimitGateCoalesceRetryAndFairnessKeysAreValidatedTogether` (`limit.floor`, `limit.max_step`,
+`rate_gate.burst`, `coalesce.mode`, `retry.policy`, `fairness.default_weight`, `queue.rule`). A bad
+duration (`limit.min_interval "-1s"`) is refused at parse time on its own, before validation, so it is not
+in the joined list.
+
+**No test of chunks 6 to 12 had to change because of another chunk**: every package passed unchanged
+after the merge. Chunk 10's own scenarios changed for two reasons. Review 2 asked for the changes below,
+and chunk 11 made the coalescer part of the binary's defaults:
+
+- **The chunk 10 scenarios and the coalescer.** Every flood read of chunk 10's worlds
+  (`SELECT v FROM kv WHERE k = 'kN'`, 64 keys) fits the safe shape, so under the binary's default it is
+  shared. B's writes never are.
+  - `limit-defaults-stall` claims the binary's defaults, so it now runs them in full. `BinaryDefaults`
+    copies `Coalesce`, `KeyScope` and `Retry` from `internal/config` too, so the scenario runs the coalescer
+    auto and strict with retries off. A's reads are shared: on seed 1, `long-adaptive` offered 6,000
+    reads in 4,237 flights with 1,763 hits, and 552 reads reached the database. B's outcomes are the same
+    as before on seed 1: through the 200 ms stall 8, 8 and 1 of 60 were shed (adaptive, static, alone);
+    through 50 ms none were. What the scenario proves is unchanged, and it now holds for the real
+    defaults.
+  - `limit-noisy-stall` (the stall, ablation and control-law arms), `limit-calm-stall` and `limit-rate-gate` state
+    `coalesce.mode off` (`LimitSpec.engine`, which already had it off through the zero value). The
+    reason, measured in a scratch copy with the coalescer at the default on seed 1: the heavy arms fail
+    their own goodput-after-the-stall check (131 and 196 ok in [800, 1000) ms against 445 and 497
+    before the stall). With sharing, A's reads ride flights, and one shed or shared error answers every
+    follower. The 5,000/s flood is then no longer 5,000 statements a second on the database. Spec suite
+    3's noisy neighbour is defined by its database load, so these scenarios run the coalescer off on
+    purpose. The calm arm passed with it on (limit 32 → 11 → 32, as off). The gate scenario keeps its
+    shape and adds the arm `gate-on-coalesce` for (d).
+- Review 2's changes: the sweep cap split (3 seeds for the heavy scenarios), coarser flushes for
+  `limit-defaults-stall` and the derived reply grace (below).
+
+### Join tests and the mutations that fail them
+
+`internal/proxy/join_limit_test.go`, `join_limit_ops_test.go`, `internal/config/join_limit_test.go`,
+`internal/obs/admsrc/join_health_test.go`. Mutations in a scratch copy, one source edit at a time, the
+whole `internal/proxy` package run; the killing tests are listed:
+
+| # | Mutation | Killed by |
+| --- | --- | --- |
+| Ma1 | a flight's forward told to the limit twice | 11 join tests, among them `TestJoinLimitOneFlight…`, `TestJoinLimitEveryFlightExit…`, the randomized test |
+| Ma2 | the flight's waiters counted as leases at the sample | `TestJoinLimitOneFlightIsOneStatementAndItsFollowersAreNotInFlight`, the two (c) flight tests, the randomized test |
+| Ma3 | a flight's deadline reported as not a signal instead of a timeout | `TestJoinLimitEveryFlightExit…/flight-deadline`, the randomized test |
+| Ma4 | a handoff ends the statement for the limit and starts another | `TestJoinLimitEveryFlightExit…/handoff-*`, the randomized test |
+| Mb1 | a zero-byte refusal not told to the limit | 7 tests, among them `TestJoinLimitAZeroByteRefusal…`, the storm test, the randomized test |
+| Mb2 | a zero-byte refusal counted as not a signal | `TestJoinLimitAZeroByteRefusal…`, the storm test, `TestJoinLimitEveryFlightExit…`, the two (c) retry tests (the randomized test does not catch it: its books stay balanced) |
+| Mb3 | a retry's forward not told to the limit | 6 tests, among them `TestJoinLimitAZeroByteRefusal…`, `TestJoinGateARetry…`, the randomized test |
+| Mb4 | no minimum interval between decreases | the storm test, the randomized test |
+| Mc1 | no redispatch at the event that raises the limit (`finish` without `fairRedispatch`) | `TestJoinLimitAFlightOwnerHeldBack…`, chunk 10's `TestLimitAHeldBackRequestIsLentAtTheEventThatRaisesTheLimit`, chunk 9's `TestFairAHeldBackRequestIsLentAtTheEventThatMakesItEligible`, chunk 12's `TestJoinTheBreakerReCheckRunsWhenAnotherTenantsLeaseIsLostWhileARetryIsHeldBack` (the retry raise test still passes: there the retry is lent by the dispatch of the event's own completion) |
+| Mc2 | `Releasable` one above the limit | 33 tests: chunk 9's held-back demand tests, chunks 11 and 12's join tests, all four (c) tests |
+| Md1 | coalesced requests skip the gate | `TestJoinGateStandsBeforeTheCoalesceStage…`, `TestJoinGateARetry…`, `TestJoinQuiesceChecksTheGateBooks…`, the randomized test |
+| Md2 | a retry gated again | `TestJoinGateARetryIsTheSameRequestAndIsNotGatedASecondTime`, chunk 12's `TestCanaryEveryRetryMechanismHasAnEngineTestThatFailsWhenRemoved`, the randomized test |
+| Me01–Me13 | each block of `Invariants`, `Quiesce`, `Shutdown` removed | table under (e) |
+
+### The randomized engine test
+
+`TestJoinLimitRandomFlightsRetriesGateArrivalsAndBreakerTransitionsKeepTheInvariantsAndTheLimitsBooks`
+(`internal/proxy/join_limit_ops_test.go`) extends chunk 11's `opsRig` (`join_repair_ops_test.go`) with
+the adaptive limit and the gate. Per sequence the config is drawn from a seeded stream: strict joins
+(relaxed in a quarter), `coalesce.deadline` statement / 2, = or 2 x, the retry policy
+`pre-forward-once`, the pool core (3 connections, breaker after 3 failures) with a custom breaker seam,
+the fair dispatcher, the adaptive limit (floor 1 or 2, max step 1 to 8, minimum interval 1, 10 or
+100 ms, threshold 50 ms) and the gate (5 to 44/s, burst 1 to 3) over three tenants. The operations are
+chunk 11's (a client sends one of two shared reads; a waiting client leaves and a new one logs in;
+zero-byte write refusals with the close at once or later; lost connections; replies; server replies to
+startup, resets and checks; dials open or fail; time steps of 1 to 150 ms with a timer; the custom
+breaker opens or closes; cancels complete), plus an SQL error reply, a slow reply (51 to 150 ms
+after the threshold) and a burst of up to three gate arrivals at one instant. `Engine.Invariants` runs
+after every event, and chunk 11's oracles still hold: a promotion at an open breaker is refused, and no
+retried reply arrives at or past the client's arrival + `timeouts.statement`. After every operation
+the test checks the agreement of engine, admission and pool, and the limit's books. Statements told
+must equal forwards, outcomes plus outstanding, and in flight. The limit must stay inside floor and
+ceiling. A decrease must come at most once per operation and never inside the minimum interval after the
+previous one. Per tenant, gate refusals must equal the `53M02` replies. Each sequence ends with chunk 11's
+drain and `Quiesce`; then nothing is outstanding and statements = outcomes. The test fails if any of
+these never happened over the run: retries granted, flights expired, promotions, promotions refused
+at an open breaker, pool breaker flushes, handoffs, decreases of each cause (latency, timeout,
+connection), increases, decreases held at the floor and by the interval, error replies, statements
+ended by their client, gate refusals and allows.
+
+It runs **300 sequences of 160 operations in the gate's unit stage (no `-short`)**, 40 under `-short`.
+One run took 9 s and reached: 259 retries granted, 800 flights expired, 399 promotions, 77 refused at an
+open breaker, 56 flushes, 140 handoffs; decreases 278 latency, 117 timeout, 217 connection; 311 increases;
+528 held at the floor, 52 by the interval; 28 error replies, 99 client ends; 1,916 gate refusals and
+5,811 allows. **What it found: nothing on the joined tree.** It fails under mutations Ma1 to Ma4, Mb1 to
+Mb1, Mb3, Mb4, Md1 and Md2 above, not under Mb2, Mc1 or Mc2, which keep the books balanced and are caught by the deterministic tests.
+
+### Review 2's three findings
+
+- **Finding 1 (gate time) — fixed** (`1d0eb16`). `limitSweepSeeds` stays 10 for the light scenarios
+  (calm, rate gate, the section 14 re-runs). The heavy 5,000/s scenarios (noisy neighbour with its
+  static arm, the control-law arm, the binary defaults) use `limitHeavySeeds` = 3. `limit-defaults-stall`
+  flushes once per `LimitDuration + LimitSettle` (2.2 s) and has no `FlushAt`, because its SQL reads only
+  the final flush. Seed 1 now writes 5 flushes and 5.7 MB per seed for its five arms, against 36 flushes
+  and 36 MB. **The calm arm moved to its own scenario, `limit-calm-stall`** (`StallSpec` names it,
+  `LimitScenarios` lists it). This is a consequence of the split. Every SQL file fails closed per seed,
+  and requires each arm it reads for every seed of its scenario. With the calm arm at 10 seeds and the
+  heavy arms at 3, seeds 4 to 10 of `limit-noisy-stall` would have had a calm run and no heavy run. The
+  first 5-seed sweep after the split showed it: `quiet-against-alone.sql`, `decreases-and-reversals.sql`
+  and `limit-in-stall.sql` reported "seed 4: no adaptive run" and the like, the fail-closed rule firing as
+  built, and the gate's CSV stage would have failed the same way. `fall-and-recovery.sql` moved with
+  the arm (`test/analysis/limit-calm-stall/`). `limit-in-stall.sql` now exists in both directories: the
+  noisy one reads `adaptive` and `adaptive-control-law`, the calm one reads `calm`. The arm, its seed
+  and its checks are unchanged. The gate's sweep and CSV stage times after the join: see "Results"
+  (against 2,639 s and 2,521 s).
+- **Finding 2 — fixed** (`1d0eb16`). `limit-in-stall.sql` fails closed: an adaptive run (`adaptive`,
+  `adaptive-control-law`; `calm` in `limit-calm-stall`) with no pair of flushes inside the stall is a
+  violation. The reply
+  grace is derived from the simulated network: `LimitReplyGrace` = `proxysim.NetOptions().Down.Latency`
+  `Base + Jitter` = 150 us (it was a fixed 1 ms). The in-stall flush is at
+  `LimitStallFlush()` = stall start + grace + 1 ns (400.150001 ms). The 1 ns puts the flush after
+  every reply that can arrive at exactly the bound, whatever the order of events at one instant. The Go
+  check (`watchLimit`, rises strictly after stall start + grace) and the SQL window
+  (`prev_t >= 400150001`) agree. The reviewer's mutation now fails the SQL: with the 400.150001 ms flush
+  deleted from seed 1's `adaptive` run, the result is "limit-noisy-stall/1/adaptive: no two flushes inside
+  the stall (400150001ns to 600000000ns), so the no-rise check did not run". Seed 198
+  and seeds 1 to 30: see "Results".
+- **Finding 3 — fixed** (`602a8d6`). NOTES.md now states the eviction as at most 4 paid-off states per
+  arrival plus at most one more for a newcomer at the cap, and the latency as 100 us base plus up to
+  50 us jitter. `docs/knowledge/adaptive-limit.md` and the header of `quiet-shed-by-queue-rule.sql` now
+  name the two harness overrides of `limit-defaults-stall`.
+
+### Stated limits added by the join
+
+1. A flight ended by its flight deadline is a `timeout` for the limit. With `coalesce.deadline` set
+   below `limit.threshold`, a flight's read that is not slow by the threshold can still lower the
+   limit when its flight deadline ends it. By default the flight deadline is `timeouts.statement`,
+   above the threshold.
+2. A zero-byte refusal lowers the limit (at most once per interval) even though the retry policy will
+   resend the statement. A burst of doomed idle connections (chunk 12's storm) therefore moves the limit
+   down one step per `limit.min_interval` while it lasts.
+3. A flight counts as one lease and one statement whatever its number of waiters. With many followers
+   the limit sees less load than the clients send, which is chunk 11's purpose. It also means the
+   in-flight rule for increases sees only leases.
+4. The tier S noisy-neighbour stall scenarios run the coalescer off on purpose (above). The
+   binary's defaults are exercised by `limit-defaults-stall`.
+
+### Results
+
+All on vm-1, 2026-11-28, with other sessions sharing the 4 cores (load average 3 to 10).
+
+| Check | Result |
+| --- | --- |
+| `gofmt -l`, `go build ./... && go vet ./...` | pass, nothing listed |
+| Directly after the merge commit `4bce0a6`, `go test -count=1 ./internal/...` | every package passes, without `-short` |
+| `go test -count=1 -timeout 60m ./internal/... ./scripts/ ./cmd/...` at `d57ed12` | all pass (`internal/proxy` 52 s, `internal/obs/simrun` 561 s, `scripts` 100 s). After the calm split (`6c598cf`), `internal/obs/simrun` again: pass (326 s) |
+| `go test -count=1 -timeout 120m ./test/...` at `d57ed12` | all pass (`test/e2e` 954 s) |
+| `./agent_work/adversarial/c09-fairness/...`, `.../c10-limit-gate/...`, `.../c11-coalescer/...`, `.../c12-retry/...` | all four pass unchanged (19 s, 87 s, 8 s, 1 s); no file under `agent_work/adversarial/` edited, no tracked log rewritten |
+| `scripts/gen-docs.sh --check` | pass (all generators current) |
+| Gate extras `agent_work/chunks/{c09-fairness,c10-limit-gate,c11-coalescer,c12-retry}/gate/extra.sh` | c09 pass (37 s), c11 pass (99 s), c12 pass (26 s). c10 failed once: `FuzzRateGateOps` found the planted heap bug through the sweep claim ("after a sweep 2 states, 1 tenants carry debt") and `scripts/fuzz-plant.sh` accepted only the model or order messages. The pattern now takes that symptom of the same plant (`e7ab0c1`). Then c10 passed (34 s, the join tests included) |
+| Finding 2: seed 198 and seeds 1 to 30 of `TestScenarioLimitNoisyNeighbourBackendStall`, `TestScenarioLimitFallsOnTheStallAndRecoversAfterIt`, `TestScenarioLimitAndTheControlLawDoNotFight` (one compiled binary, `-seed=N` per process, two at a time), each seed's `limit-noisy-stall` runs through its four SQL files | **31 of 31 pass in Go and SQL** (at `1d0eb16`, before the calm split, so all four files ran over one directory). Go 31 to 61 s per seed (1,335 s summed), SQL 71 to 96 s per seed (2,240 s summed) |
+| 5-seed sweep: `DST_SEEDS=5 RUN_DIR=<dir> MG_C11_FULL_SWEEP=1 go test -run '^(TestScenarioCoalesce\|TestScenarioRetry\|TestScenarioRetryStormTwoTenantsOfUnequalWeight\|TestScenarioFairNoisyNeighbour\|TestScenarioFairNoisyNeighbourAblation\|TestScenarioFairManyTenants\|TestScenarioFairHeldTransactions\|TestScenarioFairResultsEqualDirect\|TestScenarioLimit.*)$' ./test/e2e/` | Go pass (515 s). `scripts/csv-assert.sh` per scenario: 0 failures in every coalescer, fairness and retry scenario and in `limit-rate-gate` and `limit-defaults-stall`. `limit-noisy-stall` failed closed ("seed 4: no adaptive run", ...): the seed split left calm-only seeds there, which led to the calm split (`6c598cf`, finding 1 above) |
+| The limit part again after the split: `DST_SEEDS=5 go test -run '^TestScenarioLimit' ./test/e2e/` (91 s), plus seeds 4 and 5 of the three heavy tests by `-seed=N`. `DST_SEEDS` gives the pinned seeds 1 to 3 first, so the heavy cap of 3 never reaches 4 and 5 that way. Then the SQL per scenario | pass. `limit-noisy-stall` (3 SQL), `limit-calm-stall` (2), `limit-rate-gate` (1), `limit-defaults-stall` (1), each over seeds 1 to 5: 0 failures |
+| `GATE_ONLY=G0,G1,G2,G3 scripts/gate.sh c10-limit-gate` | GATE-PLACEHOLDER |
+| The gate's sweep and CSV stages after the join (`scripts/sweep.sh` at `SWEEP_SEEDS=200`, then `scripts/csv-assert.sh` over its runs, as G4 and G7 run them) | G4G7-PLACEHOLDER |
+
+No scenario's required behaviour is pinned to a seed. The new arm `gate-on-coalesce` checks only
+what holds by construction: the gate refuses before the coalesce stage, and the per-tenant equality
+holds. The join tests in `internal/proxy` are deterministic.
+
+Commands:
+
+```
+go test -count=1 -run 'TestJoinLimit|TestJoinGate|TestJoinQuiesceChecksTheGateBooks|TestJoinInvariantsCatchAPoolCore' ./internal/proxy/
+go test -count=1 -short -run 'TestJoinLimitRandom' -v ./internal/proxy/      # 40 sequences
+go test -count=1 -run '^TestJoin' ./internal/config ./internal/obs/admsrc
+go test -count=1 -run 'TestScenarioLimitRateGate' -v ./test/e2e -seed=1      # includes gate-on-coalesce
+```
 
 ## Simulator change requests
 
@@ -144,7 +487,7 @@ times and `Service.Stalls`.
 | 10 | The ablation fails: with a static limit, B's median is about 7.5x alone and its p99 is alone + 23 ms | `TestScenarioLimitNoisyNeighbourBackendStall` (the static arm, against the same seed's alone run; this replaces `TestScenarioLimitStaticAblationFailsTheQuietBound`, so alone runs once per seed); SQL `quiet-against-alone.sql` (the static arm's p50 must be above 4x alone, and a seed without its static arm fails) |
 | 11 | GCRA: over any window W a tenant is allowed at most floor(W / emission) + burst <= rate x W + burst; a quiet hour banks no more than the burst; the reference model agrees at every arrival | `TestGateAgreesWithTheReferenceModelAtEveryArrival` (window bound checked after every arrival), `TestGateWindowBoundHoldsForDenseArrivals`, `TestGateBurstAfterAQuietHourIsStillTheBurst`, `TestGateArrivalExactlyAtItsTheoreticalArrivalTime`; `FuzzRateGateOps`; plant `GatePlantNoBurstBound` caught |
 | 12 | Off means off: with no rate configured no `Gate` exists, nothing is refused and no state is kept | `TestGateOffNeverRefusesAndKeepsNoState`, `TestTheBinaryLimitIsAdaptiveAndItsGateIsOffByDefault`; the gate-off arm of `TestScenarioLimitRateGateRefusesWith53M02AndNeverWhenOff` (zero 53M02, and it fails the gate's product check); SQL `refusals-per-tenant.sql` |
-| 13 | `53M02` is pre-forward: a refused request is never queued, never coalesced (no coalescer on this base) and never reaches the database; the connection stays usable; refusals per tenant equal the replies | `TestGateRefusesWith53M02BeforeTheQueueAndTheConnectionStaysUsable` (pushes unchanged, no write to the database, the next query after 100 ms is forwarded); `checkGate`; SQL `refusals-per-tenant.sql` |
+| 13 | `53M02` is pre-forward: a refused request is never queued, never coalesced (since the join: the gate stands before the coalesce stage, and a retry is not gated again) and never reaches the database; the connection stays usable; refusals per tenant equal the replies | `TestGateRefusesWith53M02BeforeTheQueueAndTheConnectionStaysUsable` (pushes unchanged, no write to the database, the next query after 100 ms is forwarded); `checkGate`; SQL `refusals-per-tenant.sql`; join: `TestJoinGateStandsBeforeTheCoalesceStageSoARefusedRequestNeverJoinsAFlight`, `TestJoinGateARetryIsTheSameRequestAndIsNotGatedASecondTime`, arm `gate-on-coalesce` |
 | 14 | Gate state is bounded (narrowed in the repair round): a state exists for a tenant with debt; each arrival evicts at most 4 paid-off states (`GateEvictPerOp`), so n states whose debt is paid are gone after at most ceil(n/4) later arrivals, or at `Sweep` or `Close`; state is never more than the cap `rate_gate.max_tenants`, at which newcomers are refused while every state carries debt; one tenant cannot evict another's debt | `TestGateExpiredStatesAreGoneAfterAtMostACeilingOfAQuarterOfThemArrivals` (n = 1 to 64: after k arrivals exactly max(0, n - 4k) remain), `TestGateQuietTenantStateIsRemovedAndRecreatedWithNoExtraCredit`, `TestGateCapRefusesNewcomersWhileEveryStateCarriesDebt` (with `GatePlantEvictDebt` the attack works), `TestGateTenantCannotEvictAnothersDebtToGainCredit`, `TestGateBoundedWorkPerArrival` |
 | 15 | Fleet: the rate is divided by N, validation names the key, a remainder is reported | `TestRateGateFleetRateIsDividedByTheInstances` |
 | 16 | Saturation: no instant or duration wraps near the largest instant | `TestLimitSaturatesNearTheLargestInstant` (decrease at `MaxInt64-1` and `MaxInt64` inside the interval held; time at floor to `MaxInt64`), `TestGateSaturatesNearTheLargestInstant`, the models' `to-end` operations |
