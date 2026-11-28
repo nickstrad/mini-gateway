@@ -235,10 +235,18 @@ func limitCapacityRows(c Config) []CapacityRow {
 	}
 }
 
+func limitThresholdDefault(def, statement time.Duration) time.Duration {
+	return min(def, max(statement/2, 1))
+}
+
+func limitThresholdDefaultRule() string {
+	return "when omitted it defaults to min(" + DefaultLimitThreshold.String() + ", timeouts.statement / 2)"
+}
+
 func limitTimeoutRows(t Timeouts) []TimeoutRow {
 	l := admission.LimitConfig{}.WithDefaults()
 	return []TimeoutRow{
-		{"Adaptive limit's latency threshold: a statement round trip (send to ReadyForQuery, less time paused for a slow client) above it lowers the limit", "admission, adaptive limit (at each completion)", "limit.threshold", t.LimitThreshold, "Not a timer: the limit decreases (at most once per limit.min_interval); the statement itself runs on to timeouts.statement"},
+		{"Adaptive limit's latency threshold: a statement round trip (send to ReadyForQuery, less time paused for a slow client) above it lowers the limit", "admission, adaptive limit (at each completion)", "limit.threshold", t.LimitThreshold, "Not a timer: the limit decreases (at most once per limit.min_interval); the statement itself runs on to timeouts.statement; " + limitThresholdDefaultRule()},
 		{"Minimum interval between two decreases of the adaptive limit", "admission, adaptive limit", "limit.min_interval", durationOf(l.MinInterval), "Not a timer: a decrease cause inside the interval is counted and ignored"},
 	}
 }

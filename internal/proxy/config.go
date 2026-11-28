@@ -285,7 +285,7 @@ func (c Config) WithDefaults() Config {
 		}
 	}
 	if t.LimitThreshold == 0 {
-		t.LimitThreshold = min(d.LimitThreshold, max(t.Statement/2, 1))
+		t.LimitThreshold = limitThresholdDefault(d.LimitThreshold, t.Statement)
 	}
 	return c
 }

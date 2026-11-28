@@ -577,6 +577,20 @@ func TestLimitThresholdDefaultNestsBelowAShortStatementDeadline(t *testing.T) {
 	if d := (proxy.Config{}).WithDefaults().Timeouts.LimitThreshold; d != proxy.DefaultLimitThreshold {
 		t.Fatalf("default threshold %v", d)
 	}
+	for _, st := range []time.Duration{40 * time.Millisecond, 200 * time.Millisecond, time.Second} {
+		got := proxy.Config{Timeouts: proxy.Timeouts{Statement: st, CheckTimeout: 10 * time.Millisecond}}.WithDefaults().Timeouts.LimitThreshold
+		if want := min(proxy.DefaultLimitThreshold, st/2); got != want {
+			t.Fatalf("statement %v: default threshold %v, want min(%v, statement / 2) = %v", st, got, proxy.DefaultLimitThreshold, want)
+		}
+	}
+	rule := "defaults to min(" + proxy.DefaultLimitThreshold.String() + ", timeouts.statement / 2)"
+	stated := false
+	for _, row := range proxy.TimeoutRows(proxy.Config{}.WithDefaults().Timeouts) {
+		stated = stated || (row.Key == "limit.threshold" && strings.Contains(row.Ends, rule))
+	}
+	if !stated {
+		t.Fatalf("the timeout budget's limit.threshold row does not state %q", rule)
+	}
 	c = proxy.Config{Timeouts: proxy.Timeouts{Statement: 100 * time.Millisecond, CheckTimeout: 50 * time.Millisecond, LimitThreshold: 100 * time.Millisecond}}.WithDefaults()
 	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "limit.threshold") {
 		t.Fatalf("an explicit threshold at the statement deadline: %v", err)
