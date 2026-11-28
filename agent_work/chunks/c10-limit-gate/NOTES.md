@@ -7,6 +7,9 @@ not on the base (`internal/coalesce` and `internal/retry` are absent), so the sh
 admission queues, the pool core, the fair dispatcher, the adaptive limit and, when configured, the
 rate gate.
 
+Repair round 1 (Opus, 2026-11-28, same worktree) answers Neon's review 1 and the one broken attack. Its
+record is the section "Repair round" at the end; the claims, limits and sweeps below are updated to match.
+
 There is no SPLIT-REQUEST: every deliverable in the brief is built. Product Go (non-test files, including
 the non-test e2e world `test/e2e/c10_limit.go`) adds about 1,800 lines, about 1,460 of them in
 `internal/`. Test Go adds about 2,900 lines.
@@ -26,8 +29,8 @@ times and `Service.Stalls`.
 | `internal/proxy/limit.go` (new), one-line hooks in `lease.go`, `client.go`, `corepool.go`, `dbconn.go`, `engine.go`, `admission.go`, `config.go`, `contracts.go`, `fairness.go` | `Config.Limit`, `Config.Rate`, `Timeouts.LimitThreshold` (key `limit.threshold`, in `Nesting()` below `timeouts.statement`); the signal points (below); `CoreRate` (the `RateGate` seam backed by the core, installed when a rate is set and `Seams.Rate` is nil); the `limit:` / `rate gate:` block of `Engine.Invariants`; the gate in `Quiesce` and `Shutdown` (`Close`); capacity and timeout rows; read-only `AdaptiveLimit()`, `RateGate()`, `Admission()`; plants `PlantLimitFeedsQueueWait` (bit 14), `PlantLimitCountsPause` (13), `PlantLimitSkipsSent` (12) |
 | `internal/config/limit.go` (new), one line each in `config.go`, `validate.go`, `pool.go` | Sections `limit` (`floor`, `threshold`, `max_step`, `min_interval`) and `rate_gate` (`rate_per_s`, `burst`, `max_tenants`), with defaults and the fleet division. Warnings report the remainder. The limit is always adaptive and the gate is off unless a rate is set. `testdata/example.json` gains both sections |
 | `internal/obs/admsrc/limit.go` (new), two hooks in `admsrc.go`, help text in `fair.go` | Metrics (below), the bounded tenant label for the per-tenant gate rows (detail only, as for chunk 8's rows), and the health rule `limit` |
-| `test/e2e/c10_limit.go`, `c10_limit_test.go`, `c10_rerun_test.go`, `c10_tierr_test.go` | `RunLimit` (the spec-suite-3 world), the stall, control-law, ablation and gate scenarios, the canaries, the section 14 re-runs, tier R stall and headline 3 |
-| `test/analysis/limit-noisy-stall/`, `limit-rate-gate/`, `tierr-limit-stall/` | SQL assertions |
+| `test/e2e/c10_limit.go`, `c10_limit_test.go`, `c10_rerun_test.go`, `c10_tierr_test.go` | `RunLimit` (the spec-suite-3 world), the stall, control-law, ablation, calm (fall and recovery), binary-defaults and gate scenarios, the canaries, the section 14 re-runs, tier R stall and headline 3 |
+| `test/analysis/limit-noisy-stall/`, `limit-rate-gate/`, `limit-defaults-stall/`, `tierr-limit-stall/` | SQL assertions |
 | `scripts/fuzz-plant.sh` (appended) | `FuzzLimitOps` and `FuzzRateGateOps` plants |
 | `agent_work/chunks/c10-limit-gate/gate/extra.sh` | G10 |
 
@@ -87,7 +90,13 @@ times and `Service.Stalls`.
    latency is at most 4x alone, and B's p99 is at most alone + 15 ms. The static arm fails both latency
    parts. The queue interval of 300 ms is a scenario condition, not a property of the binary. With the
    binary's 100 ms interval, B's requests waiting out the 200 ms stall in the proxy are shed in every arm,
-   because the queue rule acts and not the limit.
+   because the queue rule acts and not the limit (now measured: scenario `limit-defaults-stall`, claim 22).
+   Under this flood the limit oscillates (about 150 decreases in 1.2 s), so the stall hardly moves it. The
+   fall and the recovery are therefore proven in a second arm of the same scenario, **`calm`**: A sends
+   400/s (below the database's 666/s), the threshold is 60 ms (above the post-stall backlog's round trips
+   of up to about 50 ms, below 100 ms), everything else as above. Before the stall no sample is over the
+   threshold and the limit rests at its ceiling, 32. Only the stall's own samples (200 ms and more) are
+   over it, so they alone lower the limit; it then returns to 32 by one per completion.
 10. **Bound on direction changes.** Every change of direction includes a decrease, so reversals are at most
     `2 x decreases + 1`. Decreases are at most `T / min_interval + 1`. For the scenario (T = 1.2 s,
     interval 5 ms) that is 241 decreases and 483 reversals. Measured: 92 to 106 reversals and 147 to 162
@@ -128,20 +137,22 @@ times and `Service.Stalls`.
 | 3 | Two signals: the limit moves only on statement round trip, statement timeout and connection-class loss; queue wait, depth and sheds never move it; SQL errors and leases ended by the client never lower it | `TestLimitEachDecreaseCauseThroughTheEngineOnBothPools` (core and fixed set: latency over, exactly at the threshold, timeout, connection lost, server FATAL, slow SQL error, fast SQL error, client gone mid-statement, shutdown mid-statement); `TestLimitIsTheSameWhetherOrNotTheQueueSheds`; `TestCanaryLimitFedQueueWaitIsCaughtByItsSignalSource` and `TestCanaryLimitFedQueueWaitFailsTheStallScenario` (`PlantLimitFeedsQueueWait`); the property test's `signals` checks |
 | 4 | The limit bounds **new lends**: no lease starts while leases in flight >= limit; a decrease preempts nothing; a held transaction counts | `TestLimitALoweredLimitPreemptsNothing` (3 held at limit 1: none ended, the queued request waits until in flight < 1); `TestLimitNoDialPastTheLimitAfterADecrease` (limit 1, 6 queued, no dial); chunk 9's `claim limit` in its model; `TestQueuesApplyTheAdaptiveLimitInsideTheSameOperation` |
 | 5 | Latency step: after service steps from 50 ms to 200 ms (threshold 100 ms) the limit does not increase while samples are at 200 ms; it falls one decrease per interval to the floor, then rises by exactly one per completion once samples are back at 50 ms (30 completions from 2 to 32) | `TestLimitLatencyStepFrom50To200MillisecondsHoldsTheLimitUntilRecovery`; the stall scenario's `RoseInStall` check and SQL `limit-in-stall.sql` (no rise between flushes inside the stall) |
-| 6 | Recovery. (a) After a low period in which `pool.idle_timeout` closed connections (limit 1, ceiling 4, dial rate 10/s), the limit is back at 4 before four leases are in flight again, and four leases are in flight between 200 ms and 400 ms after load returns (three dials at 10/s). (b) In the stall scenario the limit returns to its pre-stall low within 200 completions of its post-stall minimum (measured: 0, because the stall does not push it below the flood's own oscillation low of 3), and A's goodput in [800, 1000) ms is at least 80% of [200, 400) ms. (c) After a breaker open-and-close the limit restarts where it is (decision 8) and rises one per completion | (a) `TestLimitRecoversAfterIdleTimeoutClosedConnectionsInALowPeriod`; (b) `checkLimitBehaviour`, `checkGoodput` in `TestScenarioLimitNoisyNeighbourBackendStall`; (c) `TestLimitLatencyStepFrom50To200MillisecondsHoldsTheLimitUntilRecovery` (the increase rule) and `TestLimitAndGateConserveOnEveryExitPath/breaker-flush` (conservation through the flush). Stated limit 6 |
-| 7 | Spec suite 3, tier S, for the shape of decision 9: B's outcomes equal B alone under the same stall and seed (all ok), B's median <= 4x alone, B's p99 <= alone + 15 ms, A takes > 95% of the sheds, the limit falls and recovers | `TestScenarioLimitNoisyNeighbourBackendStall` (seed 1: B p50 9.6 ms, p99 206.6 ms; alone 3.5 ms, 204.5 ms); SQL `quiet-against-alone.sql`, `limit-in-stall.sql`, `decreases-and-reversals.sql` |
-| 8 | Spec suite 3, tier R, as ratios between arms run back to back: B > 99% ok and B's p99 <= 2x its p99 alone under the same 200 ms lock; the limit decreased by latency | `TestTierRLimitNoisyNeighbourBackendStall` (2026-11-28, load about 13: 60 of 60 ok, p99 188.7 ms against 370.2 ms alone; 11 latency decreases, lowest 7); SQL `tierr-limit-stall/limit.sql` |
-| 9 | No fight: with either queue rule, direction changes <= 2 x decreases + 1 <= 483 over the scenario; given the same completions, the limit is the same whether or not the queue sheds | `TestScenarioLimitAndTheControlLawDoNotFight` and `TestScenarioLimitNoisyNeighbourBackendStall` (`checkLimitBehaviour`); SQL `decreases-and-reversals.sql` (both arms); `TestLimitIsTheSameWhetherOrNotTheQueueSheds` (400 completions, 1,600 pushes shed beside them) |
-| 10 | The ablation fails: with a static limit, B's median is about 7.5x alone and its p99 is alone + 23 ms | `TestScenarioLimitStaticAblationFailsTheQuietBound` (Go); SQL `quiet-against-alone.sql` (the static arm's p50 must be above 4x alone) |
+| 6 | Recovery. (a) After a low period in which `pool.idle_timeout` closed connections (limit 1, ceiling 4, dial rate 10/s), the limit is back at 4 before four leases are in flight again, and four leases are in flight between 200 ms and 400 ms after load returns (three dials at 10/s). (b) In the stall scenario's arm `calm` (decision 9): before the stall no sample is over the threshold, there is no decrease and the limit rests at its ceiling 32; it does not rise during the stall; the stall lowers it to at most three quarters of its pre-stall minimum (measured: 11 of 32, 8 latency decreases, every seed swept); it returns to 32 after its minimum within 200 completions and over at least one (measured: 24); A's goodput in [800, 1000) ms is at least 80% of [200, 400) ms. A limit that ignores samples at or over 100 ms fails this in Go and in SQL. In tier R the limit is back at its ceiling 8 after the lock is released. (c) After a breaker open, half-open trial and close the limit restarts where it is (decision 8), did not move while the breaker was open, and rises by exactly one per completion back to its ceiling | (a) `TestLimitRecoversAfterIdleTimeoutClosedConnectionsInALowPeriod`; (b) `checkFallAndRecovery` in `TestScenarioLimitFallsOnTheStallAndRecoversAfterIt`, SQL `fall-and-recovery.sql`; tier R `TestTierRLimitNoisyNeighbourBackendStall`; (c) `TestLimitRestartsWhereItIsAfterABreakerOpenAndCloseAndRisesOnePerCompletion` (limit 1 after four lost statements, breaker open with the limit unchanged, trial closes it, 3 completions take it 1 to 4); conservation through the flush: `TestLimitAndGateConserveOnEveryExitPath/breaker-flush`. Stated limit 6 |
+| 7 | Spec suite 3, tier S, **for the shape of decision 9 only** (queue.interval 300 ms, threshold 6 ms, interval 5 ms, dial rate 200/s; not the binary's defaults, see claim 22 and stated limit 12): B's outcomes equal B alone under the same stall and seed (all ok), B's median <= 4x alone, B's p99 <= alone + 15 ms, A takes > 95% of the sheds, the limit is exercised (decreases by latency, increases) and does not rise during the stall after its first millisecond (`LimitReplyGrace`: a reply already on the wire when the stall began may still raise it, as on seed 198). The limit's fall and recovery is claim 6(b) (arm `calm`) | `TestScenarioLimitNoisyNeighbourBackendStall` (seed 1: B p50 9.6 ms, p99 206.6 ms; alone 3.5 ms, 204.5 ms); SQL `quiet-against-alone.sql`, `limit-in-stall.sql`, `decreases-and-reversals.sql` |
+| 8 | Spec suite 3, tier R, as ratios between arms run back to back, **with queue.interval 500 ms, limit.threshold 50 ms and limit.min_interval 20 ms** (not the defaults): B > 99% ok and B's p99 <= 2x its p99 alone under the same 200 ms lock; the limit decreased by latency; after the lock is released it is back at its ceiling (8), with at least as many increases as it fell | `TestTierRLimitNoisyNeighbourBackendStall` (repair run, 2026-11-28, load about 5: 60 of 60 ok, p99 212.0 ms against 218.9 ms alone; 1 latency decrease, lowest 7, final 8, 1 increase); SQL `tierr-limit-stall/limit.sql` |
+| 9 | No fight: with either queue rule, under the heavy flood that does move the limit (about 150 decreases and 140 increases per run), direction changes <= 2 x decreases + 1 <= 483 over the scenario; given the same completions, the limit is the same whether or not the queue sheds | `TestScenarioLimitAndTheControlLawDoNotFight` and `TestScenarioLimitNoisyNeighbourBackendStall` (`checkLimitBehaviour`, which requires decreases and increases); SQL `decreases-and-reversals.sql` (both arms); `TestLimitIsTheSameWhetherOrNotTheQueueSheds` (400 completions, 1,600 pushes shed beside them) |
+| 10 | The ablation fails: with a static limit, B's median is about 7.5x alone and its p99 is alone + 23 ms | `TestScenarioLimitNoisyNeighbourBackendStall` (the static arm, against the same seed's alone run; this replaces `TestScenarioLimitStaticAblationFailsTheQuietBound`, so alone runs once per seed); SQL `quiet-against-alone.sql` (the static arm's p50 must be above 4x alone, and a seed without its static arm fails) |
 | 11 | GCRA: over any window W a tenant is allowed at most floor(W / emission) + burst <= rate x W + burst; a quiet hour banks no more than the burst; the reference model agrees at every arrival | `TestGateAgreesWithTheReferenceModelAtEveryArrival` (window bound checked after every arrival), `TestGateWindowBoundHoldsForDenseArrivals`, `TestGateBurstAfterAQuietHourIsStillTheBurst`, `TestGateArrivalExactlyAtItsTheoreticalArrivalTime`; `FuzzRateGateOps`; plant `GatePlantNoBurstBound` caught |
 | 12 | Off means off: with no rate configured no `Gate` exists, nothing is refused and no state is kept | `TestGateOffNeverRefusesAndKeepsNoState`, `TestTheBinaryLimitIsAdaptiveAndItsGateIsOffByDefault`; the gate-off arm of `TestScenarioLimitRateGateRefusesWith53M02AndNeverWhenOff` (zero 53M02, and it fails the gate's product check); SQL `refusals-per-tenant.sql` |
 | 13 | `53M02` is pre-forward: a refused request is never queued, never coalesced (no coalescer on this base) and never reaches the database; the connection stays usable; refusals per tenant equal the replies | `TestGateRefusesWith53M02BeforeTheQueueAndTheConnectionStaysUsable` (pushes unchanged, no write to the database, the next query after 100 ms is forwarded); `checkGate`; SQL `refusals-per-tenant.sql` |
-| 14 | Gate state is bounded: a state exists for a tenant with debt and is evicted at most 4 arrivals after its debt is paid, or at `Sweep` or `Close`; the cap is `rate_gate.max_tenants`, at which newcomers are refused while every state carries debt; one tenant cannot evict another's debt | `TestGateQuietTenantStateIsRemovedAndRecreatedWithNoExtraCredit`, `TestGateCapRefusesNewcomersWhileEveryStateCarriesDebt` (with `GatePlantEvictDebt` the attack works), `TestGateTenantCannotEvictAnothersDebtToGainCredit`, `TestGateBoundedWorkPerArrival` |
+| 14 | Gate state is bounded (narrowed in the repair round): a state exists for a tenant with debt; each arrival evicts at most 4 paid-off states (`GateEvictPerOp`), so n states whose debt is paid are gone after at most ceil(n/4) later arrivals, or at `Sweep` or `Close`; state is never more than the cap `rate_gate.max_tenants`, at which newcomers are refused while every state carries debt; one tenant cannot evict another's debt | `TestGateExpiredStatesAreGoneAfterAtMostACeilingOfAQuarterOfThemArrivals` (n = 1 to 64: after k arrivals exactly max(0, n - 4k) remain), `TestGateQuietTenantStateIsRemovedAndRecreatedWithNoExtraCredit`, `TestGateCapRefusesNewcomersWhileEveryStateCarriesDebt` (with `GatePlantEvictDebt` the attack works), `TestGateTenantCannotEvictAnothersDebtToGainCredit`, `TestGateBoundedWorkPerArrival` |
 | 15 | Fleet: the rate is divided by N, validation names the key, a remainder is reported | `TestRateGateFleetRateIsDividedByTheInstances` |
 | 16 | Saturation: no instant or duration wraps near the largest instant | `TestLimitSaturatesNearTheLargestInstant` (decrease at `MaxInt64-1` and `MaxInt64` inside the interval held; time at floor to `MaxInt64`), `TestGateSaturatesNearTheLargestInstant`, the models' `to-end` operations |
-| 17 | The join decisions hold: one waiting place; table (a) plus the gate exit; after `Shutdown` conservation holds and `Quiesce` passes; no timer of this chunk | `TestLimitAndGateConserveOnEveryExitPath` (rule shed, cancel while queued, gone while queued, breaker flush, a lease ended by its client, gate refusals; then `Shutdown`, `Invariants`, `Quiesce`, zero gate states); every earlier engine and join test passes with both on where they build an admission queue |
+| 17 | The join decisions hold: one waiting place; table (a) plus the gate exit; after `Shutdown` conservation holds and `Quiesce` passes; no timer of this chunk | `TestLimitAndGateConserveOnEveryExitPath` (rule shed, cancel while queued, gone while queued, breaker flush, a lease ended by its client, gate refusals; each subtest first asserts that its named exit occurred, e.g. `breaker-flush` requires `BreakerFlushed > 0`, a `breaker` shed and no `rule` shed; then `Shutdown`, `Invariants`, `Quiesce`, zero gate states); every earlier engine and join test passes with both on where they build an admission queue |
 | 18 | `Engine.Invariants` covers the limit and the gate, and a test fails if that block is removed | `TestLimitEngineInvariantsCatchAStatementTheLimitWasNotTold`, `TestLimitEngineInvariantsCatchALimitSetBehindTheAdaptiveState`, `TestGateEngineInvariantsCatchAnArrivalTheStageDidNotCount` (mutation M8) |
 | 19 | Replay and flush: every scenario replays bit-identically per seed, and the flushed files agree with the snapshots | `runLimit` (two runs, equal digests, byte-identical files, `Flush.Check`); `runFairTwice` and `runAdmTwice` in the re-runs |
+| 21 | Time at floor is complete: `limit_time_at_floor` counts every nanosecond the limit spends at its floor below its ceiling, including quiet periods, outages with the breaker open, `Sweep`, `Close` and `Shutdown`, not only the time up to the last statement event. `Queues.advance` accounts the limit before any state changes, and the engine accounts it at every event | `TestLimitTimeAtFloorAdvancesWithTheQueuesWithoutStatements` (core: `Sweep`, `Push`, `Close` at 10 s give 10 s - 2 ms), `TestLimitTimeAtFloorCountsQuietTimeAndShutdownWithNoStatements` (engine: 5 s of timer events, then `Shutdown` 3 s later); both failed before the fix |
+| 22 | Under the binary's default configuration (`internal/config` with no section set: `pool.connections` 4, dial rate 10/s, `queue.interval` 100 ms, `queue.target` 5 ms, `limit.threshold` 100 ms, `limit.min_interval` 100 ms; only `pool.idle_timeout` is cut to 5 s, which acts after the run, and `limits.max_startup` is raised from 128 to the main scenario's 512, which acts only at connect) and the stall scenario's flood and database: through a 50 ms stall (shorter than `queue.interval`) B completes all 60 requests and none is shed, with the flood and alone; through the 200 ms stall the queue rule sheds B (53M01) in every arm, adaptive, static and alone (seed 1: 8, 8 and 1 of 60). Under the defaults neither stall moves the limit by more than one step | `TestScenarioLimitUnderTheBinaryDefaultsProtectsBOnlyThroughAStallShorterThanTheQueueInterval` (it also asserts that the binary's `queue.interval` is 100 ms, between the two stalls); SQL `limit-defaults-stall/quiet-shed-by-queue-rule.sql` |
 | 20 | The fuzz targets: decoding is total and bounded, no seed comes from a hash of the input, each finds its planted bug | `TestLimitAndGateFuzzDecodingIsTotalBoundedAndLocal`, `TestLimitAndGateFuzzExecutionCostIsBounded`, `TestPlantedOrderingBugsAreCaughtByTheModelsAndNoSeedFindsThemAlone`, `TestShrunkLimitAccountAfterReplays`, `TestShrunkGateHeapFixReplays`; `scripts/fuzz-plant.sh` |
 
 ### Why the tier S scenario checks hold on every seed by construction
@@ -161,7 +172,18 @@ times and `Service.Stalls`.
   database. The static limit adds the drain of about 30 queued statements at 666/s (about 23 ms). The 15 ms
   slack sits between the adaptive arm's +2 to +10 ms and the static arm's +23 ms.
 - **No rise during the stall.** Every statement in service at 400 ms is stalled, and those queued in the
-  database begin after 600 ms. No completion arrives inside (400, 600) ms, so no increase can happen there.
+  database begin after 600 ms. No completion of a stalled statement arrives inside (400, 600) ms. Replies of
+  statements that finished just before 400 ms can still arrive up to the network's one-way latency (at most
+  150 us) later, so the check starts at 401 ms.
+- **Calm arm (claim 6b).** A at 400/s uses 60% of the database (2 slots of 3 ms), so before the stall the
+  round trip is 3 to about 9 ms, far under the 60 ms threshold: no sample is over it and the limit stays at
+  its ceiling. During the stall about 80 A requests pile up behind 32 leases; the leased ones complete from
+  603 ms with round trips of 200 ms and more, the only samples over the threshold, and one decrease per 5 ms
+  takes the limit to 11. The backlog lent after that sees at most about 30 statements ahead in the database
+  (about 50 ms), under the threshold, so the limit rises by one per completion while in flight is at least
+  half of it, back to 32 within about 25 completions.
+- **Binary defaults (claim 22).** With `queue.interval` 100 ms a request that waits through a 200 ms stall
+  is past its allowed wait and the queue rule sheds it; a request that waits through a 50 ms stall is not.
 - **Gate scenario.** A has 8 clients at 400/s against a rate of 100/s and burst 4, giving
   `allowed <= 100 x 1 s + 4` plus at most 20 in flight beyond the run's end. B runs at 20/s, below the rate, with
   gaps of at least 50 ms against a 10 ms emission interval, so it is never refused.
@@ -172,19 +194,20 @@ times and `Service.Stalls`.
 | --- | --- | --- | --- |
 | `LimitPlantNoFloor` | floor | the property test (`claim bounds`) | `TestLimitPlantsAreCaughtByTheModelAndTheClaims/floor` |
 | `LimitPlantNoCeiling` | ceiling | the same (`claim bounds`) | `.../ceiling` |
-| `LimitPlantNoInterval` | minimum interval | the same (`claim governor`); the stall scenario (decreases above T/interval + 1) | `.../interval`, `TestCanaryLimitPlantsFailTheStallScenario` |
+| `LimitPlantNoInterval` | minimum interval | the same (`claim governor`); the stall scenario (283 decreases above T/interval + 1 = 241) | `.../interval`, `TestCanaryLimitPlantsFailTheStallScenario` |
 | `LimitPlantNoMaxStep` | maximum step | the property test (`claim governor: decrease of N above the max step`) | `.../max-step` |
 | `LimitPlantNoInFlightRule` | the in-flight condition on increase | the property test (`claim governor: increase with N in flight`) | `.../in-flight` |
 | `LimitPlantAccountAfter` | time passes before the event | the model (time at floor); found by `FuzzLimitOps` | `.../account-after`, `TestShrunkLimitAccountAfterReplays`, `scripts/fuzz-plant.sh` |
-| `proxy.PlantLimitFeedsQueueWait` | the signal's source | the engine test and the stall scenario | `TestCanaryLimitFedQueueWaitIsCaughtByItsSignalSource`, `TestCanaryLimitFedQueueWaitFailsTheStallScenario` |
+| `proxy.PlantLimitFeedsQueueWait` | the signal's source | the engine test and the stall scenario (B's median 26.5 ms against 3.5 ms alone) | `TestCanaryLimitFedQueueWaitIsCaughtByItsSignalSource`, `TestCanaryLimitPlantsFailTheStallScenario` (plant `queue-wait`; it replaces `TestCanaryLimitFedQueueWaitFailsTheStallScenario` so both scenario canaries share one alone run) |
 | `proxy.PlantLimitCountsPause` | the slow-client pause | the engine test | `TestLimitASlowReadingClientDoesNotLowerTheLimit/planted-counts-the-pause` |
 | `proxy.PlantLimitSkipsSent` | statement accounting | `Engine.Invariants` | `TestLimitEngineInvariantsCatchAStatementTheLimitWasNotTold` |
 | `GatePlantNoBurstBound` | the GCRA burst bound | the reference model | `TestGatePlantsAreCaughtByTheReferenceModel/burst` |
 | `GatePlantEvictDebt` | debt cannot be evicted | the reference model; the cap test | `.../evict-debt`, `TestGateCapRefusesNewcomersWhileEveryStateCarriesDebt` |
 | `GatePlantNoHeapFix` | eviction order | the reference model; found by `FuzzRateGateOps` | `.../heap-fix`, `TestShrunkGateHeapFixReplays`, `scripts/fuzz-plant.sh` |
-| arm `static` | the adaptive limit | B's bound | `TestScenarioLimitStaticAblationFailsTheQuietBound`, `quiet-against-alone.sql` |
+| arm `static` | the adaptive limit | B's bound | `TestScenarioLimitNoisyNeighbourBackendStall` (static arm), `quiet-against-alone.sql` |
+| mutation: latency decreases skipped for samples at or over 100 ms (scratch, not a switch) | the limit's reaction to the stall | the calm arm's fall | `TestScenarioLimitFallsOnTheStallAndRecoversAfterIt` and `fall-and-recovery.sql` fail ("latency decreases 0, lowest 32 against pre-stall minimum 32"); before the repair it survived every scenario and SQL file |
 | arm `gate-off` | the gate | zero 53M02, and it fails `checkGate` | `TestScenarioLimitRateGateRefusesWith53M02AndNeverWhenOff`, `refusals-per-tenant.sql` |
-| arm `fifo` (tier R, in process) | the full stack | the FIFO arm's quiet p99 is >= 2x the full stack's | `TestTierRHeadline3QuietP99FIFOAgainstTheFullStack` |
+| arm `fifo` (tier R, in process; the unused tier S `LimitArmFIFOStatic` was removed) | the full stack | the FIFO arm's quiet p99 is >= 2x the full stack's | `TestTierRHeadline3QuietP99FIFOAgainstTheFullStack` |
 
 The floor and in-flight plants do not fail the stall scenario: its limit never reaches 2, and the in-flight
 condition is met throughout. Their regression tests are the core property tests above, which run without
@@ -224,15 +247,26 @@ files are listed with their results under "Sweeps".
 
 ## Sweeps
 
-**Deviation: 15 of the required 200 distinct seeds, not 200.**
+**Repair round: the real 200-seed sweep, seeds 1 to 200, every tier S scenario of this chunk.**
 
-| Scenario | How | Result |
+| What | How | Result |
 | --- | --- | --- |
-| `TestScenarioLimitNoisyNeighbourBackendStall`, `TestScenarioLimitAndTheControlLawDoNotFight`, `TestScenarioLimitStaticAblationFailsTheQuietBound`, `TestScenarioLimitRateGateRefusesWith53M02AndNeverWhenOff` | One test binary built at `d270e2b` (scenario logic as at HEAD; later commits changed only the flush interval and settle time, the release of worlds, and the threshold default, which the scenarios set explicitly). Each test ran in its own process with `-seed=N`, three seeds at a time, with `RUN_DIR` set; every seed runs every arm twice (replay law and byte-identical files) | **Seeds 1 to 15: 15 of 15 pass, 0 FAIL** (`/tmp/zgw-c10/sweep/result.txt`) |
-| the same, through the gate's G4 (`DST_SEEDS=200`, capped at 3 seeds per call by `limitSweepSeeds`) | the gate | pass |
-| SQL over the 15 swept seeds | `scripts/csv-assert.sh` | `decreases-and-reversals.sql`: 0 failures over 75 runs (587 s). The other two files were cut short when the run directories had to be deleted (8.7 GB, see below). The gate's G7 ran every file over the gate's own runs: pass |
+| Every test matching `^TestScenarioLimit` (noisy neighbour with its static ablation, calm fall and recovery, control law, rate gate, binary defaults, the three section 14 re-runs), at commit `0b49e63` | one compiled test binary, each seed in its own process with `-seed=N` (so `limitSweepSeeds` does not cap it) and `GOMEMLIMIT=1GiB`, two seeds at a time; every arm runs twice per seed (replay law, byte-identical files) | **199 of 200 seeds pass.** Seed 198 failed the heavy arms' "the limit rose during the stall" check, see below; re-run with the fix |
+| SQL over every seed's runs | `scripts/csv-assert.sh` for `limit-noisy-stall`, `limit-rate-gate` and `limit-defaults-stall`, in ten batches of 20 seeds (each batch's run directories, 1.6 GB, deleted once its SQL passed) | **0 failures in every batch except batch 9 (seeds 181 to 200)**, where `quiet-against-alone.sql` reported seed 198's missing static run: the Go test had stopped before it, so the fail-closed rule of finding 4 fired as intended |
+| Seed 198 and spot checks after the fix | seeds 198, 199, 200, 1, 2, 3, 4 at the fixed commit, the same binary procedure, then the same SQL | at `ed2652e`: **7 of 7 pass** (30 to 38 s per seed, host quiet); SQL over their runs: 0 failures in all three scenarios |
+| Time | 2026-11-28 12:40 to 16:19 UTC, host load 3 to 17 (other agents) | Go 10,416 s wall over the ten batches (20,451 s summed over seed processes, 51 to 323 s per seed); SQL 2,713 s; total 3 h 39 min |
 
-Why it stopped at 15. A seed of the four tests costs about 2.5 to 3 minutes on vm-1 at load averages of 10 to 31 (other agents' reviews and gates were running). 200 seeds would have taken about 8 to 10 hours. The first attempt ran the four tests in one process per seed, two seeds at a time. The OOM killer ended processes at 2.4 to 4.9 GB resident on the 7.9 GB host. Since then each test runs alone (`GOMEMLIMIT=600MiB`), and `runLimit` drops each run's world once its checks pass. The sweep also showed the flushed files were too large: 147 MB per run, because of 625 flushes over a 30 s settle. The scenarios now flush every 200 ms and settle for 6 s, which gives about 26 MB per run. Why the checks cannot race on any seed is argued under "Why the tier S scenario checks hold on every seed by construction". The orchestrator may want the remaining 185 seeds swept on a quieter host.
+**Seed 198.** In the adaptive and control-law arms the limit rose at 400.11 ms, 0.11 ms after the stall began.
+The sample was the reply of a statement that had finished in the database just before 400 ms and was still on
+the simulated network (one-way latency 100 +- 50 us). So the behaviour is right (a fast sample raised the limit)
+and the check was too strict: its window started at the stall's first instant. The window now starts 1 ms
+after the stall begins (`LimitReplyGrace`), in Go (`watchLimit`) and in SQL (`limit-in-stall.sql`, with a flush
+added at 401 ms for it). The new window is a subset of the old, so seeds 1 to 197, which passed the old check,
+pass the new one. That this was found only now is because the build's sweep stopped at seed 15.
+
+The build round's partial sweep (seeds 1 to 15 at 2.5 to 3 minutes per seed under load 10 to 31, and the OOM
+kills at 2.4 to 4.9 GB per process) is superseded. Trimming the idle drain (34 flushes instead of 114, about
+6 MB per run instead of 26 MB) is what made the full sweep affordable.
 
 ## Measured gate times
 
@@ -361,7 +395,7 @@ because `proxy.Config`'s zero value keeps them (decision 3).
 
 ## Deviations
 
-- **The 200-seed sweep covered 15 seeds** (1 to 15, all pass), plus seeds 1 to 3 through the gate. Reasons and cost are under "Sweeps".
+- The 200-seed sweep ran in full in the repair round (see "Sweeps"); the build round had covered 15 seeds.
 - Tests were written beside the code rather than strictly first. Every mechanism has a test that fails with it
   removed (mutation and canary tables). M12 and M18 first survived and were fixed.
 - The stall scenario's queue interval is 300 ms, not the binary's 100 ms (decision 9). The tier R test uses
@@ -372,9 +406,13 @@ because `proxy.Config`'s zero value keeps them (decision 3).
 - Re-run of chunk 8's head-to-head with the full stack: there `pool.connections` is 1, so floor = ceiling = 1
   and the limit cannot move. The re-run shows that the stack does not disturb chunk 8's claims. It does not
   exercise the limit.
-- The recovery claim in the stall scenario is weak as measured: the stall never pushes the limit below the low
-  of its own flood oscillation (3), so "recovered" is immediate. The strong recovery claim is in the engine
-  test (6a).
+- The fall-and-recovery claim is proven in the arm `calm`, not under the heavy flood of claim 7: under that
+  flood the limit's own oscillation (low of 3) hides the stall, so the heavy arms no longer claim it.
+- `limit-defaults-stall` cuts `pool.idle_timeout` from the binary's 3 minutes to 5 s. Nothing idles that long
+  during the 1.2 s run, so the outcomes are the same (checked on seed 1: identical B and limit results); it
+  only shortens the drain after the run from 199 s to 6.7 s of virtual time. It also raises `limits.max_startup`
+  from 128 to 512: the scenario connects 204 clients at t = 0, and at 128 a B client was refused 53300 at
+  connect on some seeds (seeds 4, 6, 8, 9, 11, 14 of the first sweep attempt), which says nothing about the stall.
 
 ## Stated limits
 
@@ -394,8 +432,8 @@ because `proxy.Config`'s zero value keeps them (decision 3).
 6. After a breaker open-and-close the limit restarts where it is, possibly at its floor, and rises one step per
    completion under the threshold. Capacity returns at the slower of that and the pool's dial rate.
 7. The gate's eviction is lazy. A state whose debt is paid is removed at the next arrivals (at most 4 per
-   arrival), at the cap, at `Sweep` or at `Close`, so `gate_states` can include paid states between arrivals.
-   It is never more than `rate_gate.max_tenants`.
+   arrival, so n paid states need up to ceil(n/4) arrivals), at the cap, at `Sweep` or at `Close`, so
+   `gate_states` can include paid states between arrivals. It is never more than `rate_gate.max_tenants`.
 8. At the cap the gate refuses new tenants (`53M02`, reason `cap`) while every state carries debt. This is
    fail-closed for tenants never seen before, and it means a flood of distinct tenant names can lock new
    tenants out for up to `burst / rate` seconds.
@@ -404,6 +442,18 @@ because `proxy.Config`'s zero value keeps them (decision 3).
 10. One rate and one burst for all tenants. There are no per-tenant overrides.
 11. The adaptive limit adapts only on the pool core or the fixed set with admission queues; with
     `Admission.Rule == 0` it is refused at load.
+12. **The shipped defaults do not protect a quiet tenant through a stall longer than `queue.interval`.** With
+    the binary's `queue.interval` of 100 ms, a request that waits out a 200 ms stall in the proxy is shed
+    (53M01) by the queue rule in every arm, with or without the adaptive limit, and even with no flood
+    (claim 22). What the defaults do protect against is a slowdown shorter than the queue interval: through a
+    50 ms stall B lost none of its 60 requests, flood or no flood. To protect quiet traffic through a stall of
+    length S, configure `queue.interval` above S, and tune `limit.threshold` and `limit.min_interval` to the
+    workload's own round trips and the stall (the tier S scenario uses 300 ms, 6 ms and 5 ms; tier R uses
+    500 ms, 50 ms and 20 ms). Under the defaults a 50 ms or 200 ms stall moves the limit by at most one step,
+    because the 100 ms threshold and interval are coarse against 3 ms statements.
+13. The limit's fall on a stall shows only when the normal round trips stay under the threshold. Under a flood
+    that keeps the database saturated (claim 7's shape) the limit oscillates on the flood itself, and a stall
+    adds little to that.
 
 ## Fuzz targets
 
@@ -419,10 +469,11 @@ Neither imports `internal/sim`, so the pinned simulator-target inventory
 
 ```
 go test ./internal/admission/... ./internal/proxy/... ./internal/config/... ./internal/obs/admsrc
-go test -count=1 -run 'TestScenarioLimit|TestCanaryLimit' ./test/e2e            # tier S, seeds 1-3
+go test -count=1 -run 'TestScenarioLimit|TestCanaryLimit' ./test/e2e            # tier S, seeds 1-10 (limitSweepSeeds)
 RUN_DIR=/tmp/r go test -count=1 -run '^TestScenarioLimit' ./test/e2e
 scripts/csv-assert.sh /tmp/r/limit-noisy-stall test/analysis/limit-noisy-stall/*.sql
 scripts/csv-assert.sh /tmp/r/limit-rate-gate test/analysis/limit-rate-gate/*.sql
+scripts/csv-assert.sh /tmp/r/limit-defaults-stall test/analysis/limit-defaults-stall/*.sql
 go test -count=1 -run '^TestScenarioLimitNoisyNeighbourBackendStall$' -seed=42 ./test/e2e   # one seed
 go test -count=1 -run 'TestScenarioLimitReRun' -v ./test/e2e                     # section 14 re-runs
 MG_TIER_R=1 RUN_DIR=/tmp/t go test -run 'TestTierRLimit|TestTierRHeadline3' -v ./test/e2e   # tier R (Docker)
@@ -462,3 +513,43 @@ Everything else passed:
 | G10 extra | pass (`FuzzLimitOps` plant after 0 s, `FuzzRateGateOps` after 1 s) |
 
 **Re-run of the red checks on the fixed commit** (`GATE_ONLY=G3,G6`, at `736213c`): **G3 unit pass (718 s), G3 counted pass, G3 race pass (82 s), G6 tier R pass (317 s).** Because the re-run is partial, its result is marked as not counting toward landing. `result.json` was deleted and not committed.
+
+## Narrowed claims
+
+For the orchestrator to accept or refuse. In each case the behaviour is unchanged and the earlier wording was too
+broad.
+
+1. **Claim 14 (gate eviction deadline).** Was: "a state ... is evicted at most 4 arrivals after its debt is paid".
+   Now: each arrival evicts at most four paid-off states (`GateEvictPerOp`), so n states whose debt is paid are
+   gone after at most ceil(n/4) later arrivals (or at `Sweep`, `Close`, or for a newcomer at the cap); state is
+   still bounded by `rate_gate.max_tenants`. Held by
+   `TestGateExpiredStatesAreGoneAfterAtMostACeilingOfAQuarterOfThemArrivals`, which shows the bound is exact:
+   after k arrivals exactly max(0, n - 4k) of n paid states remain. The adversary's
+   `TestAdv_14_LazyEvictionFourArrivalPromise` asserts the old wording (40 paid states gone after 4 arrivals),
+   which no claim now makes; it stays failing by design and was not edited.
+2. **Claims 7 and 8 (B protected through a 200 ms stall).** They hold only for the scenario configurations
+   named in them (queue.interval 300 ms in tier S, 500 ms in tier R, with a threshold and interval tuned to the
+   workload). Under the binary's defaults B is shed through a 200 ms stall in every arm (claim 22, stated
+   limit 12). The defaults were not changed (orchestrator decision 5e).
+3. **Claim 6(b) (the limit falls on the stall and recovers).** No longer claimed for the heavy flood of claim 7,
+   where the flood's own oscillation hides the stall (seed 1 before the repair: pre-stall low 3, stall minimum 3,
+   "recovered" at the same event, 0 completions). It is claimed and proven for the arm `calm`.
+
+## Repair round
+
+Review 1 (Neon, FAIL: 6 major, 2 minor) and adversarial results (59 held, 1 broken). Commits on
+`work/c10-limit-gate`, oldest first: `f7d5cbd`, `428e9f3`, `0547a54`, `9945d77`, `488c53f`, `0b49e63`, `ed2652e`,
+and the NOTES commit after them.
+
+| Finding | Reproduced | Outcome |
+| --- | --- | --- |
+| 1 MAJOR: no e2e test fails if the limit ignores the stall | yes: seed 1 heavy arm trace `PreMin 3, FallMin 3, FellAt = MinAt = RecoveredAt = 600.4 ms, RecoverAfter 0` | **fixed** in `9945d77`: arm `calm` with `checkFallAndRecovery` (`TestScenarioLimitFallsOnTheStallAndRecoversAfterIt`) and SQL `fall-and-recovery.sql`; the reviewer's mutation (decreases skipped at or over 100 ms) now fails both (Go: "the stall did not lower the limit ... FallMin 32"; SQL: "latency decreases 0, lowest 32 against pre-stall minimum 32"); tier R asserts the limit back at 8 after the lock; the no-fight claim stays on the heavy flood (about 150 decreases per run) |
+| 2 MAJOR: breaker-flush subtest never flushes; claim 6(c) untested | yes: with the old 200 ms ticks the new premise fails ("the exit breaker-flush did not occur") | **fixed** in `f7d5cbd`: a premise per subtest of `TestLimitAndGateConserveOnEveryExitPath` (5 ms ticks make `breaker-flush` flush); `TestLimitRestartsWhereItIsAfterABreakerOpenAndCloseAndRisesOnePerCompletion` for 6(c) |
+| 3 MAJOR: time at floor not accounted without a statement event | yes: both new tests failed with time at floor 0 | **fixed** in `f7d5cbd`: `Queues.advance` calls `LimitAccount` first, `Engine.begin` accounts at every event; `TestLimitTimeAtFloorAdvancesWithTheQueuesWithoutStatements`, `TestLimitTimeAtFloorCountsQuietTimeAndShutdownWithNoStatements` (claim 21) |
+| 4 MAJOR: `quiet-against-alone.sql` passes without the static arm | yes (by reading; `ps.p50 IS NOT NULL AND ...`) | **fixed** in `9945d77`: `ps.p50 IS NULL` is a violation; every SQL file of the chunk now lists, per seed, each arm it reads and fails when one is missing. Shown by deleting each arm in turn from seed 1's runs: every file that reads the arm fails (static, alone, adaptive, adaptive-control-law, calm; gate-on for `refusals-per-tenant.sql`, which before passed without it; long-static for the new defaults file) |
+| 5 MAJOR: shipped defaults shed B through a 200 ms stall | yes: measured, B shed 8, 8 and 1 of 60 in the adaptive, static and alone arms | **narrowed**, defaults unchanged (decision 5e): claims 7, 8 and 22, stated limit 12, `docs/knowledge/adaptive-limit.md`; new scenario `limit-defaults-stall` asserts both halves (50 ms stall: B whole; 200 ms: shed in every arm) in Go and SQL, in `9945d77` |
+| 6 MAJOR: 15 of 200 seeds; idle-time bloat | yes: 114 flushes and 22.45 s virtual time per run at `IdleTimeout` 20 s | **fixed** in `9945d77`: `pool.idle_timeout` 5 s and settle 1 s give bit-identical results (B, A and limit snapshots and trace compared on seed 1) with 34 flushes; the static ablation and the scenario canaries share one alone run; `limitSweepSeeds` 3 -> 10. Seeds 1 to 3 of every limit scenario: 572 s wall before (loaded host), 87 s now. 200-seed sweep: see "Sweeps" |
+| 7 MINOR: default threshold rule not in the timeout document | yes | **fixed** in `428e9f3`: `limitThresholdDefault` is the one source, `limitThresholdDefaultRule` puts "when omitted it defaults to min(100ms, timeouts.statement / 2)" in the generated row; held in `TestLimitThresholdDefaultNestsBelowAShortStatementDeadline` |
+| 8 MINOR: dead arm and factual slips | yes | **fixed**: `LimitArmFIFOStatic` removed (`9945d77`); `adaptive-limit.md` now says `Shutdown` calls `Gate.Close()` and 7.5x, not 9x; `extra.sh` names only the interval plant (`488c53f`). (e), `limitConfig()` overriding `Limit.Threshold` for Go callers: declined, it is the decided single source (open point 6) and is documented |
+| Found by the 200-seed sweep: seed 198, the limit rose at 400.11 ms in the heavy arms | yes, replayed alone | **fixed (the check)** in `ed2652e`: a reply already on the wire when the stall began; the no-rise window now starts 1 ms in, Go and SQL; seeds 198 to 200 and 1 to 4 re-run green |
+| Attack `TestAdv_14_LazyEvictionFourArrivalPromise` (BROKEN) | yes: 24 old states left after 4 arrivals | **narrowed**: claim 14 (see "Narrowed claims" 1); the attack asserts the old wording and is left failing |
