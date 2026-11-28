@@ -35,15 +35,16 @@ from pathlib import Path
 #           landing, so the pages say "chunks 0–6a". A chunk number in BUILT and REL_BUILT is then
 #           a whole number or such a name in quotes ("6a"). Set it back to "" when LANDED moves on.
 # ALSO_LANDED  whole-numbered chunks that landed out of order, ahead of LANDED: [12] while chunk 12 (the
-#           retry policy) had landed and chunks 10 and 11 had not; [11, 12] now that chunk 11 (the
-#           coalescer) has landed too and chunk 10 has not. LANDED stays the end of the unbroken
-#           run, so the pages say "chunks 0–9 and chunks 11 and 12" and claim nothing of chunk 10. A later
+#           retry policy) had landed and chunks 10 and 11 had not; [11, 12] once chunk 11 (the
+#           coalescer) had landed too. LANDED stays the end of the unbroken run, so the pages then
+#           said "chunks 0–9 and chunks 11 and 12" and claimed nothing of chunk 10. A later
 #           chunk that lands ahead of the run adds itself here. When the run reaches
-#           the list (chunk 10 lands with 11 and 12 already in), move LANDED on past it and empty the list.
+#           the list, move LANDED on past it and empty the list: chunk 10 landed with 11 and 12
+#           already in, so LANDED is 12 and the list is empty.
 #           The device first served chunk 8, which landed before chunk 7.
-LANDED = 9
+LANDED = 12
 LANDED_LETTER = ""
-ALSO_LANDED = [11, 12]
+ALSO_LANDED = []
 
 BUILT = {
     # chunk 1 — simulator kernel (diagram 11)
@@ -84,9 +85,9 @@ BUILT = {
     "o-csv": 3,       # internal/obs/csvflush (schema.go, writer.go, reader.go)
     "o-log": 3,       # internal/obs/logline
     "o-simsrc": 3,    # internal/obs/simsrc (chunk 4 added the fake's authentication counters and the clients' startup counters)
-    "o-catalog": 3,   # internal/obs/catalog; scripts/gen-docs.sh, scripts/gen-docs.d/c03-csv-schema.sh; docs/csv-schema.md (chunk 5 added the classifier source, chunk 6 the engine and shell metrics, chunk 6a the load generator's metrics, chunk 7 the pool metrics, chunk 8 the admission metrics, chunk 9 the fairness metrics of component admission, chunk 12 component retry and the engine's retry metrics, chunk 11 component coalescer and the engine's coalesce metrics)
-    "o-simrun": 6,    # internal/obs/simrun (chunk 3); chunk 4 added wire.go (the wire scenarios), chunk 5 classifier.go (the classifier scenarios), chunk 6 custom.go (a run handed its sources); chunk 7: its tests run the scenarios and their SQL on 4 workers and skip the four heavy pool scenarios under -short; chunk 8: its baseline test also runs the admission scenarios (e2e.AdmissionBaseline in engine_test.go); chunk 9: and the fairness scenarios (e2e.FairBaseline), skipped under -short; chunk 12: and the retry scenarios (e2e.RetryBaselineJobs), skipped under -short; chunk 11: and coalesce-caps-strict, with coalesce-hot-key-strict and its ablation arm outside -short
-    "o-assert": 6,    # scripts/csv-assert.sh, test/analysis (views.sql, guard.sql, 280 assertion files: 5 of chunk 3, 57 of chunk 4, 3 of chunk 5, 130 of chunk 6, 27 of chunk 7, 15 of chunk 8, 8 of chunk 9, 8 of chunk 12, 27 of chunk 11); make csv-assert; scripts/chaos.sh (chunk 6a: one line per scenario, a failure's rows and REPLAY line under it)
+    "o-catalog": 3,   # internal/obs/catalog; scripts/gen-docs.sh, scripts/gen-docs.d/c03-csv-schema.sh; docs/csv-schema.md (chunk 5 added the classifier source, chunk 6 the engine and shell metrics, chunk 6a the load generator's metrics, chunk 7 the pool metrics, chunk 8 the admission metrics, chunk 9 the fairness metrics of component admission, chunk 12 component retry and the engine's retry metrics, chunk 11 component coalescer and the engine's coalesce metrics, chunk 10 the limit and gate metrics of component admission)
+    "o-simrun": 6,    # internal/obs/simrun (chunk 3); chunk 4 added wire.go (the wire scenarios), chunk 5 classifier.go (the classifier scenarios), chunk 6 custom.go (a run handed its sources); chunk 7: its tests run the scenarios and their SQL on 4 workers and skip the four heavy pool scenarios under -short; chunk 8: its baseline test also runs the admission scenarios (e2e.AdmissionBaseline in engine_test.go); chunk 9: and the fairness scenarios (e2e.FairBaseline), skipped under -short; chunk 12: and the retry scenarios (e2e.RetryBaselineJobs), skipped under -short; chunk 11: and coalesce-caps-strict, with coalesce-hot-key-strict and its ablation arm outside -short; chunk 10: and the limit scenarios (e2e.LimitBaseline), skipped under -short
+    "o-assert": 6,    # scripts/csv-assert.sh, test/analysis (views.sql, guard.sql, 288 assertion files: 5 of chunk 3, 57 of chunk 4, 3 of chunk 5, 130 of chunk 6, 27 of chunk 7, 15 of chunk 8, 8 of chunk 9, 8 of chunk 12, 27 of chunk 11, 8 of chunk 10); make csv-assert; scripts/chaos.sh (chunk 6a: one line per scenario, a failure's rows and REPLAY line under it)
     "o-wiresrc": 4,   # internal/obs/wiresrc
     "o-clssrc": 5,    # internal/obs/clssrc
     "csvfiles": 3,    # written by internal/obs/csvflush; described in docs/csv-schema.md
@@ -117,14 +118,14 @@ BUILT = {
     "pg": 6,          # the proxy now stands in front of it: tier R of test/e2e runs the binary against Postgres 17
     "c-shell": 6,     # cmd/mini-gateway (main.go); internal/shell (shell.go, engine.go, conn.go, io.go, admin.go, stats.go); chunk 7: cancel.go, keepAliveDialer in shell.go, the write deadline in conn.abort
     "e-transport": 6, # internal/proxy: api.go (events, actions, the read constants; chunk 7 added ActDBCancel and EvDBCancelDone)
-    "e-sessions": 6,  # internal/proxy: client.go (chunk 7: the key map e.keys, the timer tClientIdleTx; chunk 11: the phase cpCoalesced, the flight fields of client and request, request.tenant and request.arrived)
-    "e-backends": 6,  # internal/proxy: dbconn.go (chunk 7: the phases dpChecking and dpCleaning, the core path)
-    "e-pipeline": 6,  # internal/proxy: startRequest, gates, enqueue, dispatch, lend, forward in lease.go (chunk 7: the breaker seam now refuses with 53M03, one checkout per enqueue; chunk 8: the queueTouched calls, Expire and Unpop; chunk 9: lend reports the lease start, fairRedispatch at the top of finish in engine.go; chunk 12: forward reports each first attempt, the retry clamps in enqueue and forward, the breaker re-check at the top of dispatch; chunk 11: coalJoin in startRequest, coalSent in forward, the queue push, checkout and lease start under request.tenant)
-    "e-seams": 6,     # internal/proxy: seams.go (chunk 8 added ShedQueue, chunk 7's join its Refuse; chunk 12 the fields Attempt, BreakerOpen, Draining and Deadline of Failure; chunk 11: the extension FlightTable is in coalesce.go)
-    "e-reset": 6,     # internal/proxy: replyDone, release, startReset, resetJudge, judgeReset in lease.go (chunk 7: coreRelease in corepool.go, the re-seed in the judge; chunk 9: release reports the lease end; chunk 11: every lease end is reported for d.lastTenant)
-    "e-fail": 6,      # internal/proxy: leaseFailed, statementLost, reachedFor, lostRow in lease.go; reply in client.go (chunk 7: the row for a loss mid-statement inside a transaction; chunk 12: statementLost offers the failure before counting it, matrix.go and docs/fault-matrix.md; chunk 11: flightGone, coalRetried and coalFailed in statementLost, the flight rows of matrix.go)
+    "e-sessions": 6,  # internal/proxy: client.go (chunk 7: the key map e.keys, the timer tClientIdleTx; chunk 11: the phase cpCoalesced, the flight fields of client and request, request.tenant and request.arrived; chunk 10: request.paused and request.errored, limitClientGone in activeGone)
+    "e-backends": 6,  # internal/proxy: dbconn.go (chunk 7: the phases dpChecking and dpCleaning, the core path; chunk 10: pausedAt)
+    "e-pipeline": 6,  # internal/proxy: startRequest, gates, enqueue, dispatch, lend, forward in lease.go (chunk 7: the breaker seam now refuses with 53M03, one checkout per enqueue; chunk 8: the queueTouched calls, Expire and Unpop; chunk 9: lend reports the lease start, fairRedispatch at the top of finish in engine.go; chunk 12: forward reports each first attempt, the retry clamps in enqueue and forward, the breaker re-check at the top of dispatch; chunk 11: coalJoin in startRequest, coalSent in forward, the queue push, checkout and lease start under request.tenant; chunk 10: the rate gate's core behind the rate stage of gates, limitSent in forward, which also clears the per-attempt paused and errored)
+    "e-seams": 6,     # internal/proxy: seams.go (chunk 8 added ShedQueue, chunk 7's join its Refuse; chunk 12 the fields Attempt, BreakerOpen, Draining and Deadline of Failure; chunk 11: the extension FlightTable is in coalesce.go; chunk 10: CoreRate in limit.go implements RateGate)
+    "e-reset": 6,     # internal/proxy: replyDone, release, startReset, resetJudge, judgeReset in lease.go (chunk 7: coreRelease in corepool.go, the re-seed in the judge; chunk 9: release reports the lease end; chunk 11: every lease end is reported for d.lastTenant; chunk 10: replyDone reports the round trip, limitReplied)
+    "e-fail": 6,      # internal/proxy: leaseFailed, statementLost, reachedFor, lostRow in lease.go; reply in client.go (chunk 7: the row for a loss mid-statement inside a transaction; chunk 12: statementLost offers the failure before counting it, matrix.go and docs/fault-matrix.md; chunk 11: flightGone, coalRetried and coalFailed in statementLost, the flight rows of matrix.go; chunk 10: leaseFailed calls limitLost before statementLost)
     "e-clock": 6,     # internal/proxy: timers.go; fireTimers in engine.go (chunk 7 added the timer kinds tPool and tClientIdleTx, chunk 8 tAdmission, chunk 11 tCoalesce)
-    "e-publish": 6,   # internal/proxy: snapshot.go; Snapshot and the EvPublish case in engine.go; chunk 7: PoolSnapshot in corepool.go; chunk 8: AdmissionSnapshot in admission.go; chunk 12: RetrySnapshot in retry.go and the retry counters; chunk 11: CoalesceSnapshot in coalesce.go, the gauge Coalesced and the Coalesce counters
+    "e-publish": 6,   # internal/proxy: snapshot.go; Snapshot and the EvPublish case in engine.go; chunk 7: PoolSnapshot in corepool.go; chunk 8: AdmissionSnapshot in admission.go; chunk 12: RetrySnapshot in retry.go and the retry counters; chunk 11: CoalesceSnapshot in coalesce.go, the gauge Coalesced and the Coalesce counters; chunk 10: AdmissionSnapshot carries the limit's and the gate's snapshots
     "e-proxysim": 6,  # internal/proxy/proxysim (proxysim.go, world.go; chunk 7: the cancel connection)
     "o-enginesrc": 6, # internal/obs/enginesrc (chunk 7: mapPoolPath, the pool source and the breaker rule; chunk 8: the admission source and rule; chunk 12: the retry source and the engine's retry metrics; chunk 11: the coalescer source and rule, mapCoalesce)
     # chunk 6a — operator tools (diagrams 3 and 12)
@@ -142,20 +143,27 @@ BUILT = {
     "p-reaper": 7,    # internal/pool: expire, expireOne and jitter in pool.go
     "p-cancel": 7,    # internal/pool: cancel, ClientCancel, CancelDone and cancelCleared in pool.go
     "p-snap": 7,      # internal/pool: snapshot.go
-    "e-corepool": 7,  # internal/proxy: corepool.go; the Pool field in config.go; the tPool case in engine.go (chunk 9: corePump passes the releasable demand, Checkout refreshes it below the pool size, coreRelease and coreDirty report the lease end; chunk 11: coalCancel in clientCancel, coalRefused in refuseWaiting)
+    "e-corepool": 7,  # internal/proxy: corepool.go; the Pool field in config.go; the tPool case in engine.go (chunk 9: corePump passes the releasable demand, Checkout refreshes it below the pool size, coreRelease and coreDirty report the lease end; chunk 11: coalCancel in clientCancel, coalRefused in refuseWaiting; chunk 10: limitTimedOut in statementDeadline)
     "o-poolsrc": 7,   # internal/obs/poolsrc
     # chunk 8 — admission queues (diagrams 5, 7 and 12)
     "a-queues": 8,    # internal/admission: queues.go, ring.go; observeLIFO and loadGauge in tenant.go (chunk 7's join: Refuse and the shed reason breaker)
+    "a-tenants": 9,   # internal/admission: tenantFor, dropQuiet, evictEmpty and statsFor in queues.go; tenant.go (chunk 8); chunk 9: the turn field. The rate gate keeps its own state (chunk 10), so none is here
     "a-rule": 8,      # internal/admission: QueueRule in rule.go; ParseProductRule in config.go; queue.rule in internal/config/queue.go
     "a-rule-timeout": 8,  # internal/admission: TimeoutRule in rule.go
     "a-rule-law": 8,  # internal/admission: ControlLaw, Law and IntervalOverSqrt in rule.go
     "a-arms": 8,      # internal/admission: fifoRule and FollyRule in rule.go; RuleKind.ComparisonArm in config.go
-    "e-admq": 9,      # internal/proxy: admission.go; the Admission field in config.go; the tAdmission case and Shutdown in engine.go (chunk 7's join: Refuse); chunk 9: fairness.go (installFair, fairStarted, fairEnded, fairRedispatch, releasable, checkoutDemand, fairnessCheck), the Fairness field in config.go
-    "o-admsrc": 9,    # internal/obs/admsrc (chunk 8: admsrc.go); chunk 9 added fair.go: the fairness totals and the per-tenant in flight, share and time at share
+    "e-admq": 9,      # internal/proxy: admission.go; the Admission field in config.go; the tAdmission case and Shutdown in engine.go (chunk 7's join: Refuse); chunk 9: fairness.go (installFair, fairStarted, fairEnded, fairRedispatch, releasable, checkoutDemand, fairnessCheck), the Fairness field in config.go; chunk 10: the dispatcher's limit is the adaptive limit's (limit.go)
+    "o-admsrc": 10,   # internal/obs/admsrc (chunk 8: admsrc.go); chunk 9 added fair.go: the fairness totals and the per-tenant in flight, share and time at share; chunk 10 limit.go: the limit and gate metrics and the health rule limit
     "o-h2h": 8,       # scripts/admission-head-to-head.sh; test/analysis/admission-head-to-head (head-to-head.query, head-to-head.md)
     # chunk 9 — fairness between tenants (diagrams 5, 7 and 12)
     "a-dispatch": 9,  # internal/admission: Fair, FairConfig, Pick, LeaseStart, LeaseEnd, SetLimit and Releasable in fair.go; takeTurn and untakeTurn there, the turn in queues.go; Dispatcher, OldestFirst and SetDispatcher in queues.go (chunk 8); the reference model and FuzzFairnessOps in its tests
-    # chunk 12 — retry policy (diagrams 2, 3, 5, 10 and 12). Landed before chunks 10 and 11: see ALSO_LANDED.
+    # chunk 10 — adaptive limit and rate gate (diagrams 2, 3, 5, 7 and 12). Landed after chunks 11 and 12.
+    "c-adm": 10,      # internal/admission: every component of diagram 7 (chunks 8, 9 and 10); the reference models and FuzzLimitOps and FuzzRateGateOps in its tests
+    "a-gate": 10,     # internal/admission: Gate, GateConfig, Allow, evict, evictOne, Sweep and Close in gate.go; the rate divided in internal/config/limit.go
+    "a-limit": 10,    # internal/admission: Limit, LimitConfig, Sent, Sample, Timeout, ConnectionLost, Ignore, DecreaseStep in limit.go; Queues.SetAdaptive and the Queues.Limit* operations there (chunk 9: SetLimit and Limit in fair.go)
+    "a-snap": 10,     # internal/admission: snapshot.go (chunk 8); FairSnapshot in fair.go (chunk 9); LimitSnapshot in limit.go and GateSnapshot in gate.go, each with its Check
+    "e-limit": 10,    # internal/proxy: limit.go; the Limit and Rate fields and Timeouts.LimitThreshold in config.go; initGate, initLimit and limitAndGateCheck in engine.go; the hooks in lease.go, client.go, corepool.go
+    # chunk 12 — retry policy (diagrams 2, 3, 5, 10 and 12). Landed before chunks 10 and 11.
     "c-retry": 12,    # internal/retry (retry.go, config.go; the reference model and FuzzRetryOps in its tests); internal/retry/retrytest
     "r-policy": 12,   # internal/retry: Policy, Failure, Reason and Decision in retry.go; New
     "r-off": 12,      # internal/retry: Off in retry.go; KindOff, the zero Config, in config.go
@@ -165,7 +173,7 @@ BUILT = {
     "r-everything": 12,  # internal/retry/retrytest: Everything in everything.go; the Plant bits in config.go
     "e-retry": 12,    # internal/proxy: retry.go; the Retry field in config.go; initRetry in engine.go; the retryEnded calls in lease.go, client.go and corepool.go
     "o-retrysrc": 12, # internal/obs/retrysrc
-    # chunk 11 — coalescer (diagrams 2, 3, 5, 9 and 12). Landed before chunk 10: see ALSO_LANDED.
+    # chunk 11 — coalescer (diagrams 2, 3, 5, 9 and 12). Landed before chunk 10.
     "c-coal": 11,     # internal/coalesce (table.go, lists.go, config.go, snapshot.go; the reference model in ref_test.go, FuzzCoalesceOps and FuzzShareKeyIsUnambiguous in its tests)
     "f-join": 11,     # internal/coalesce: Join, eligible and joinTarget in table.go; Mode and JoinMode in config.go
     "f-table": 11,    # internal/coalesce: Table, entry, flight, keyOf, newEntry, newFlight, Started and endFlight in table.go
@@ -181,28 +189,27 @@ BUILT = {
 }
 
 PARTIAL = {
-    "gw": "Built in chunk 6: a working proxy, the walking skeleton — cmd/mini-gateway terminates client TLS, logs "
-          "clients in with SCRAM-SHA-256, lends a database connection per transaction, resets it "
-          "after every lease, queues waiting requests, and serves health, stats and "
-          "metrics from snapshots. Chunk 6a built the operator tools around it: the client mgctl, the load "
-          "generator, the dev stack with its run targets, and the story report. Chunk 8 built the admission "
-          "queues: one bounded queue per tenant with the two CoDel modes (the config file selects one), adaptive "
-          "LIFO, and every shed request answered at once with 53M01. Chunk 7 built the pool: connections opened on "
-          "demand under a hard cap and a creation limit, checked before reuse, cleaned up or closed when a lease "
-          "ends badly, reset by one of two release policies, client cancels forwarded, one breaker that answers "
-          "53M03 while the database is down, TCP keepalive on the database sockets, and the connection and "
-          "creation-rate budgets taken from the fleet block. Chunk 9 built fairness between tenants: each active "
-          "tenant has a share of the database connections by its weight, a tenant below its share is served "
-          "first, and a transaction held open counts against its tenant. The limit the shares divide is the "
-          "pool size, fixed. Chunk 12 built the retry policy: off by default; switched on, the proxy runs a "
-          "request again at most once, only when nothing of it reached the database, outside a transaction, "
-          "within a token budget, and the client still gets one reply. Chunk 11 built read coalescing, on by "
-          "default (auto, strict joins, keys shared across tenants): identical reads that fit the safe shape "
-          "share one database read, each waiter gets the same reply bytes with its own end marker, and a "
-          "request never gets a read that was already running when it arrived unless relaxed joins are "
-          "selected. Not built: the adaptive "
-          "limit and the rate gate, the OTLP push, and the rest of the fleet "
-          "configuration and the drain of N instances.",
+    "gw": "Built in chunk 6: a working proxy, the walking skeleton — cmd/mini-gateway terminates client TLS, "
+          "logs clients in with SCRAM-SHA-256, lends a database connection per transaction, resets it after "
+          "every lease, queues waiting requests, and serves health, stats and metrics from snapshots. Chunk 6a: "
+          "the operator tools — the client mgctl, the load generator, the dev stack with its run targets, and "
+          "the story report. Chunk 8: the admission queues — one bounded queue per tenant with the two CoDel "
+          "modes, adaptive LIFO, and every shed request answered at once with 53M01. Chunk 7: the pool — "
+          "connections opened on demand under a hard cap and a creation limit, checked before reuse, cleaned up "
+          "or closed when a lease ends badly, reset by one of two release policies, client cancels forwarded, "
+          "one breaker that answers 53M03 while the database is down, and the connection and creation-rate "
+          "budgets taken from the fleet block. Chunk 9: fairness between tenants — each active tenant has a "
+          "share of the database connections by its weight, a tenant below its share is served first, and a "
+          "transaction held open counts against its tenant. Chunk 12: the retry policy — off by default; "
+          "switched on, the proxy runs a request again at most once, only when nothing of it reached the "
+          "database, outside a transaction, within a token budget. Chunk 11: read coalescing, on by default "
+          "(auto, strict joins, keys shared across tenants) — identical reads that fit the safe shape share one "
+          "database read, and each waiter gets the same reply bytes with its own end marker. Chunk 10: the "
+          "adaptive limit and the rate gate — the limit on concurrent database work, which the tenants' shares "
+          "divide, falls by a tenth when statements slow past a threshold, time out or lose their connection, "
+          "and rises by one per fast completion up to the pool size; a per-tenant rate gate, off unless "
+          "configured, refuses with 53M02. Not built: the OTLP push, and the rest of the fleet configuration "
+          "and the drain of N instances.",
     "c-engine": "Built in chunk 6 (internal/proxy, internal/proxy/proxysim): every component drawn here except one "
                 "part — the drain sequence (chunk 13). "
                 "Chunk 7 put the pool core behind the pool, breaker and release seams (corepool.go) and chunk 8 the "
@@ -212,8 +219,12 @@ PARTIAL = {
                 "flight table behind the coalescer seam (coalesce.go): the coalesce stage, the stored reply "
                 "written to every waiter, and the join with chunks 9 and 12 (a flight is charged to the tenant "
                 "its owner was queued under; a flight lost with nothing reached is retried once for the whole "
-                "flight; a held flight promoted while the breaker is open is refused). The one stage whose core "
-                "is not built yet runs its stand-in: a rate gate that always allows (chunk 10).",
+                "flight; a held flight promoted while the breaker is open is refused). Chunk 10 put the rate "
+                "gate's core behind the rate gate seam and reports every forwarded statement, with its one "
+                "outcome, to the adaptive limit (limit.go), and joined them with chunks 11 and 12 (a shared "
+                "read is one statement and one latency sample; a retried refused write is a lost connection "
+                "and then a second statement; a retry or a flight's owner held back by a lowered limit asks "
+                "for no connection; a retry is not gated twice).",
     "e-drain": "Built in chunk 6 (internal/proxy: the EvDraining input, gates in lease.go, Shutdown in engine.go): "
                "while the draining input is on, new work from a client outside a transaction is refused with 53M05 "
                "and that client is closed after the reply (unit-tested; nothing in the binary sets it yet); and a plain stop that "
@@ -222,48 +233,45 @@ PARTIAL = {
     "c-config": "Built in chunk 6 (internal/config): the JSON config file with its defaults, validation that fails "
                 "closed and names the key (the timeout nesting too), the client_tls and backend_tls blocks, the "
                 "config fingerprint, and the fleet block parsed and checked (pool.connections must fit "
-                "fleet.backend_connections / fleet.instances, and the fleet total must fit the database's limit "
-                "with a reserve). Built in chunk 7 (pool.go): the pool, lease, breaker, backend and timeout keys, "
-                "all of what is said of them here; an omitted pool.connections takes the fleet's connections "
-                "divided by the instance count and the creation rate is the fleet's rate divided the same way, "
-                "both rounded down and never zero (a total below the instance count is refused, a remainder is a "
-                "warning). Built in chunk 8 (queue.go): the queue keys rule, target, interval, "
-                "tenant_capacity, max_tenants, lifo and lifo_hold, with their defaults; queue.rule accepts only "
-                "timeout and control-law. Built in chunk 9 (fairness.go): the fairness keys default_weight and weights "
-                "(a tenant and a weight each): 1 to 1,000, zero or omitted meaning the default, at most 4,096 "
-                "entries, a tenant named twice refused. Built in chunk 12 (retry.go): the retry keys policy (off or "
-                "pre-forward-once; default off), bucket_cap (tokens per instance, default 100) and floor (tokens "
-                "for the fleet, default 10, divided by fleet.instances): zero or omitted means the default; with "
-                "the policy on, a floor below one token per instance or above the cap is refused and a remainder "
-                "is a warning. Built in chunk 11 (coalesce.go): the coalesce keys mode (auto, off or "
-                "hinted), key_scope (all-tenants or tenant) and join (strict or relaxed), each defaulting to its "
-                "first value, the five caps and hot_keys; a negative value is "
-                "refused, and all-tenants with lease.reset on-switch is refused while coalescing is on. "
-                "Not built: the division of budgets whose cores are not built (the rate "
-                "gate's rates, chunk 10) and the full fleet block (chunk 13).",
-    "c-e2e": "Built in chunk 6 (test/e2e): the scenario harness — a scenario is written once as a Spec and runs in "
-             "both tiers; 21 tier S scenarios, 14 tier R tests, the canaries and ablations, the operation fuzz "
-             "target FuzzEngineOps, and make chaos (scripts/chaos.sh). Built in chunk 6a: the load generator "
-             "(cmd/loadgen, internal/loadgen), all of what is said of it here; the seeded mgctl model test in both "
-             "tiers; and a tier R test of the run targets. Built in chunk 8: the admission world with the "
-             "head-to-head scenarios (four arms, three loads), anti-bufferbloat with recovery for both "
-             "rules, the first burst after idle, two canaries, and a tier R overload "
-             "test. Built in chunk 7: the pool scenarios (22, among them the hard cap under 1,000 "
-             "clients, the reconnection storm, the database restart, silent mass death, cancel, and session "
-             "state under each release policy); a relay that injects the path faults; their canaries and "
-             "ablations; and five tier R pool tests. Built in "
-             "chunk 9: the fairness scenarios — a noisy neighbour at 10× capacity beside a quiet tenant, 41 "
-             "tenants with one flooder, a tenant holding transactions open, their canaries, and a tier R "
-             "noisy-neighbour test. Built in chunk 12: the retry scenarios — the retry storm and a sweep with "
-             "kills at every point of the conversation, each with the policy off, on, and the test-only "
-             "retry-everything policy (the ablation: it applies writes twice); the storm with two tenants of "
-             "unequal weight; and a tier R retry-storm test. Built in chunk 11: the coalescer scenarios (27, "
-             "each with a replay and an ablation arm that must fail) — the hot key with 1,000 identical reads "
-             "in both join modes, writes never shared, cancel 99 of 100, all cancel or vanish, "
-             "read-your-own-write, the caps, a shared error, "
-             "hinted mode, and the hot key under unequal tenant weights and with a retried "
-             "flight; and six tier R coalescer tests (30 tier R tests in all). "
-             "Not built: make bench (scripts/bench.sh answers \"not built yet\"; chunk 14).",
+                "fleet.backend_connections / fleet.instances, and the fleet total must fit the database's limit with "
+                "a reserve). Chunk 7 (pool.go): the pool, lease, breaker, backend and timeout keys; an omitted "
+                "pool.connections and the creation rate are the fleet's figures divided by the instance count, "
+                "rounded down and never zero (a total below the instance count is refused, a remainder is a warning). "
+                "Chunk 8 (queue.go): the queue keys rule (timeout or control-law only), target, interval, "
+                "tenant_capacity, max_tenants, lifo and lifo_hold. Chunk 9 (fairness.go): default_weight and weights, "
+                "1 to 1,000, at most 4,096 entries, a tenant named twice refused. Chunk 12 (retry.go): policy (off or "
+                "pre-forward-once; default off), bucket_cap (per instance, default 100) and floor (for the fleet, "
+                "default 10, divided by fleet.instances; with the policy on, below one token per instance or above "
+                "the cap is refused). Chunk 11 (coalesce.go): mode (auto, off or hinted), key_scope (all-tenants or "
+                "tenant) and join (strict or relaxed), each defaulting to its first value, the five caps and "
+                "hot_keys; all-tenants with lease.reset on-switch is refused while coalescing is on. Chunk 10 "
+                "(limit.go): the limit keys floor (default 2, or pool.connections if less), threshold (default 100 "
+                "ms, or half of timeouts.statement if less; below timeouts.statement), max_step (default 8) and "
+                "min_interval (default 100 ms), with no key that turns the adaptive limit off; the rate_gate keys "
+                "rate_per_s (for the fleet, divided by fleet.instances, rounded down; unset means no gate; less than "
+                "1 per instance is refused, a remainder is a warning), burst (default 1, not divided) and max_tenants "
+                "(default 4,096). Not built: the full fleet block (chunk 13).",
+    "c-e2e": "Built in chunk 6 (test/e2e): the scenario harness — a scenario is written once and runs in both "
+             "tiers; 21 tier S scenarios, 14 tier R tests, the canaries and ablations, the operation fuzz target "
+             "FuzzEngineOps, and make chaos. Chunk 6a: the load generator (cmd/loadgen, internal/loadgen); the "
+             "seeded mgctl model test in both tiers; a tier R test of the run targets. Chunk 8: the admission "
+             "world with the head-to-head scenarios (four arms, three loads), anti-bufferbloat with recovery for "
+             "both rules, the first burst after idle, two canaries, a tier R overload test. Chunk 7: the pool "
+             "scenarios (22, among them the hard cap under 1,000 clients, the reconnection storm, the database "
+             "restart and cancel); a relay that injects the path faults; their canaries and ablations; five tier R "
+             "pool tests. Chunk 9: the fairness scenarios — a noisy neighbour at 10× capacity beside a quiet "
+             "tenant, 41 tenants with one flooder, a tenant holding transactions open, their canaries, a tier R "
+             "noisy-neighbour test. Chunk 12: the retry scenarios — the retry storm and a kill sweep, each with "
+             "the policy off, on and the test-only retry-everything ablation; the storm with unequal tenant "
+             "weights; a tier R retry-storm test. Chunk 11: the coalescer scenarios (27, each with a replay and an "
+             "ablation arm that must fail), among them the hot key with 1,000 identical reads in both join modes, "
+             "writes never shared, cancel 99 of 100, read-your-own-write and the caps; six tier R coalescer tests. "
+             "Chunk 10: the limit scenarios — a noisy neighbour at 5,000/s beside a quiet tenant through a 200 ms "
+             "database stall under both queue rules, with its static-limit ablation; the limit's fall and recovery "
+             "under a calm load; the stall under the binary's defaults; the rate gate on, off and in front of the "
+             "coalescer; re-runs of three earlier scenarios with the full stack; two tier R tests, the stall and "
+             "headline 3 (32 tier R tests in all). Not built: make bench (scripts/bench.sh answers \"not built "
+             "yet\"; chunk 14).",
     "c-sim": "Built in chunks 1, 2 and 4: every component drawn here — the kernel (internal/sim), simnet, simtest, the toy "
              "protocol (simtoy), cmd/mgsim, the fake Postgres, the simulated clients, the test client, the simulated TLS "
              "handshake (simtls), the scenario world with its five direct baselines (clients straight at the fake, no "
@@ -280,8 +288,8 @@ PARTIAL = {
                 "(three startup rows added). Not built: the "
                 "codec boundary (no file in the package imports pgproto3; the reply builders code their messages by "
                 "hand). Nothing produces outcomes yet.",
-    "c-obs": "Built in chunks 1, 3, 4, 5, 6, 7, 8, 9, 11 and 12: everything except the OTLP push adapter (chunk 15) and the health "
-             "rules for the limit's floor and draining. Since chunk 6 the "
+    "c-obs": "Built in chunks 1 and 3 to 12: everything except the OTLP push adapter (chunk 15) and the health "
+             "rule for draining (chunk 13). Since chunk 6 the "
              "shell creates a collector in the real process, with the engine, wire and classifier sources, and "
              "serves the outputs over HTTP. The binary attaches the JSON, Prometheus and CSV adapters; the log-line "
              "adapter is attached only by the scenario flush harness. Chunk 6a: the story report, and the load "
@@ -290,49 +298,19 @@ PARTIAL = {
              "Chunk 9: the fairness metrics in the admission source, totals and per tenant, with no new health rule. "
              "Chunk 12: the retry source and the engine's retry metrics, with no new health rule. "
              "Chunk 11: the coalescer source, the engine's coalesce metrics, and the health rule coalescer, "
-             "which is always ok.",
+             "which is always ok. Chunk 10: the limit and gate metrics in the admission source, gate "
+             "arrivals, allows and refusals per tenant, and the health rule limit.",
     "prom": "Built in chunk 6a (deploy/dev): the dev stack starts a Prometheus v3.9.1 that scrapes the gateway's "
             "/metrics directly, every second. Not built: the production path through the Collector (chunk 15).",
-    "o-health": "Built in chunks 3, 6, 7, 8 and 11. Chunk 3 (internal/obs: health.go): the three states, the rule table "
+    "o-health": "Built in chunks 3, 6, 7, 8, 10 and 11. Chunk 3 (internal/obs: health.go): the three states, the rule table "
                 "(overall state is the worst rule), the collector rule and the JSON body. Chunk 6: the rule database "
                 "(internal/obs/enginesrc: degraded while no database connection is usable and the last connect "
                 "failed) and the rule listener (internal/shell: failed while the client listener is down). Chunk 7: "
                 "the rule breaker (internal/obs/poolsrc: degraded while the breaker is open or half-open). Chunk 8: "
                 "the rule admission (internal/obs/admsrc: degraded while a tenant queue shed within the last "
                 "interval). Chunk 11: the rule coalescer (internal/obs/coalsrc: always ok; its reason states how "
-                "many requests wait on flights). Not built: the rules for the limit's floor and draining.",
-    "c-adm": "Built in chunk 8 (internal/admission): the per-tenant queues, the QueueRule interface, the timeout "
-             "rule, the control-law rule and the two comparison arms, all of what is said of them here; the "
-             "Dispatcher interface; and Snapshot() for the queues. Built in chunk 9 (fair.go): the fair dispatcher, "
-             "all of what is said of it here — shares by weight, a tenant below its share first, round robin, the "
-             "last-lease rule, leases counted per tenant — with the limit it enforces held as a settable integer, "
-             "fixed at the pool size so far. The engine runs the queues behind its queue seam with the fair "
-             "dispatcher installed, and the config file always selects one of the two rules. The core "
-             "does not import internal/work so far: it takes a tenant as a string and a request as an integer id, "
-             "and the engine converts. Chunk 7's join added Refuse and the shed reason breaker, for the queued "
-             "requests an opening breaker refuses. Not built: the adaptive limit and the "
-             "rate gate (chunk 10), with the tenant table's gate state and the snapshot's limit changes and gate "
-             "refusals.",
-    "a-tenants": "Built in chunk 8 (internal/admission: tenantFor, dropQuiet, evictEmpty and statsFor in "
-                 "queues.go; tenant.go): one entry per tenant with a queue (its ring, rule state, LIFO state and "
-                 "load gauge), created on first use and removed after 16 quiet intervals, its ring reused. At most "
-                 "queue.max_tenants entries: at the cap an empty queue is evicted for a new tenant, and if none is "
-                 "empty the arrival is shed. A tenant's counters outlive its entry, for at most 4,096 tenants; "
-                 "later ones are counted as other. Built in chunk 9 (the turn field in tenant.go, set in "
-                 "queues.go and fair.go): the entry's round-robin turn; a new entry joins behind every waiting "
-                 "tenant. Not built: gate state (chunk 10).",
-    "a-limit": "Built in chunk 9 (internal/admission: SetLimit and Limit in fair.go): the limit as one integer "
-               "the fair dispatcher enforces, settable at any instant; the engine sets it once, to "
-               "pool.connections. Not built: everything that changes it — the cuts, the raises and their bounds "
-               "(chunk 10).",
-    "a-snap": "Built in chunk 8 (internal/admission: snapshot.go): per tenant and total — depth, capacity, "
-              "oldest-item age, queue-wait histogram, rule state, LIFO state and switches, sheds by reason, the "
-              "load gauge, shedding — with a conservation check (pushes = served + shed + removed + queued). "
-              "Built in chunk 9 (FairSnapshot and fairSnapshot in fair.go; three fields in snapshot.go): per "
-              "tenant in flight, share and time at share; in total the limit, in flight, active tenants, "
-              "tenants with a lease, rounds, selections held back by reason, lease starts and ends, and "
-              "saturated time; with its check (lease starts - ends = in flight = the sum over tenants). Not "
-              "built: the limit's changes and gate refusals (chunk 10).",
+                "many requests wait on flights). Chunk 10: the rule limit (internal/obs/admsrc: degraded while the "
+                "adaptive limit is at its floor below its ceiling). Not built: the rule for draining (chunk 13).",
 }
 
 REL_BUILT = {
@@ -438,8 +416,14 @@ REL_BUILT = {
     "a12": 9,   # admission/fair.go: before compares TenantView.Turn; waiting and activeWeight read the tenant queues
     # The fair dispatcher (chunk 9) does not import internal/work: it takes a tenant as a string.
     "a15": None,
+    # Nor does any other file of internal/admission (the gate and the limit of chunk 10 take strings and integers too).
+    "s4": None,
+    # Chunk 10. Arrows of the limit and the gate that are wholly true although the engine is only partly built:
+    "c5": 10,   # proxy/limit.go: CoreRate.Allow at the gate; proxy/admission.go: push and pop; the Queues.Limit* reports of every completion
+    "a1": 10,   # proxy/limit.go: CoreRate.Allow calls Gate.Allow, from gates in lease.go
+    "a4": 10,   # proxy/limit.go: limitSent, limitReplied, limitLost, limitTimedOut, limitClientGone call the Queues.Limit* operations
     "o76": 8,   # admsrc/admsrc.go: Map(admission.Snapshot)
-    "o79": 8,   # admsrc/admsrc.go: HealthRules; appended in enginesrc.HealthRules
+    "o79": 10,  # admsrc/admsrc.go: HealthRules (chunk 8), with limitHealthRule of limit.go (chunk 10); appended in enginesrc.HealthRules
     "o82": 8,   # scripts/admission-head-to-head.sh: run() calls go test -run TestScenarioAdmissionHeadToHead ./test/e2e
     # Chunk 7. Arrows of the pool that are wholly true although the engine, observability or health is only partly built:
     "c7": 7,    # proxy/corepool.go: CorePool holds a *pool.Pool; engine.go and dbconn.go call it
@@ -648,7 +632,9 @@ container("c-config", "Configuration",
           "rule and its times, the capacities, adaptive LIFO), the pool keys (connect cap, idle timeout, "
           "lifetime, jitter, the check, the cancel cap), the lease keys (reset: always or on-switch; reseed), the "
           "breaker keys, the backend keys (TCP keepalive, server keepalive, the path's idle limit), the fairness "
-          "block (a default weight and a weight per tenant), the retry block (the policy, the budget's cap and "
+          "block (a default weight and a weight per tenant), the limit block (the adaptive limit's floor, "
+          "latency threshold, maximum step and minimum interval), the rate_gate block (a rate per second for "
+          "the fleet, a burst, a cap on tenant states), the retry block (the policy, the budget's cap and "
           "its floor), the coalesce block (mode, key scope, join mode, the caps on flights, waiters and reply "
           "bytes, the do-not-share time and size, hot keys), the static "
           "fleet block (instance count N; fleet budgets divided by N), load-time validation that fails closed "
@@ -775,7 +761,8 @@ comp(P, "e-backends", "Database connection table",
 comp(P, "e-pipeline", "Request pipeline",
      "The fixed order every request takes: classify, reject list, draining, breaker, rate gate, coalesce, queue, "
      "lease, forward, release. Each stage is counted as passed or refused, and each refusal is answered with its "
-     "error-contract row: while the breaker is open, 53M03 at once and no dial. A queued request has a wait "
+     "error-contract row: while the breaker is open, 53M03 at once and no dial; from the rate gate, when a "
+     "rate is configured, 53M02 for a tenant over its rate. A queued request has a wait "
      "deadline, the outer bound whatever the queue rule; a request the queue sheds is answered at once with "
      "53M01. At the coalesce stage (through the coalescer adapter) a shareable request leads a shared read, "
      "waits on one, passes on unshared, or is refused 53M04; only the request that owns a shared read goes on "
@@ -785,7 +772,8 @@ comp(P, "e-pipeline", "Request pipeline",
      "end of every event. A request is queued, checked out and lent under the tenant it arrived with, which "
      "it keeps when a shared read passes to another client. Statements inside an open transaction skip from "
      "the reject list straight to forward on the connection the client already holds. A request the retry "
-     "policy grants a retry re-enters at the queue stage: the stages before it are not run again.")
+     "policy grants a retry re-enters at the queue stage: the stages before it are not run again, so it is "
+     "not gated twice. Every forward, a retry's too, is reported to the adaptive limit.")
 comp(P, "e-seams", "Stage seams and stand-ins",
      "The small interfaces the pipeline calls: classifier, breaker, rate gate, coalescer, queue, pool, release "
      "policy, retry policy. The queue seam has an extension for a queue that sheds: remove, expire or refuse at an "
@@ -793,7 +781,8 @@ comp(P, "e-seams", "Stage seams and stand-ins",
      "handed each failure with its facts: reached, in a transaction, the attempt, breaker open, draining, the "
      "request's deadline. The coalescer seam has an extension for a flight table: a verdict per request, the "
      "send, the stored bytes, the end, a leave, sweep, next deadline, take the notices. Also the stand-ins: a "
-     "rate gate that always allows, used until its core is built; no coalescing, which an engine "
+     "rate gate that always allows, which an engine with no rate configured uses (the config file's "
+     "default); no coalescing, which an engine "
      "whose config leaves coalescing off uses (the config file's default is auto); a retry policy that "
      "never retries, which no engine uses by default any more (the engine builds the retry core from its "
      "config, and that core's default is Off); and a breaker "
@@ -856,7 +845,8 @@ comp(P, "e-admq", "Admission queue adapter",
      "sweeps first and answers what was due, then removes the rest as client-gone. When the breaker opens it "
      "sweeps, then refuses every queued request in arrival order: each is a shed with reason breaker, answered "
      "53M03. The engine's invariants require the core's shed count to equal the sheds answered. It installs the "
-     "fair dispatcher on the queues it builds (fairness.go), with the limit at the pool size, and the engine "
+     "fair dispatcher on the queues it builds (fairness.go), with the limit starting at the pool size (the "
+     "adaptive limit then moves it: the limit and gate adapter), and the engine "
      "reports to it every lease start (at the lend) and every lease end (a release on either pool, the "
      "dirty-connection table, a lost lease), so a transaction held open stays in flight until its lease ends. "
      "A lease starts and ends on the tenant its request was queued under, also when a shared read has passed "
@@ -907,6 +897,20 @@ comp(P, "e-coal", "Coalescer adapter",
      "is not closed is refused 53M03 with all its waiters, never queued; none is promoted during a stop. The "
      "engine's invariants require every client on a flight to agree with the core and the timer to be armed "
      "at the core's next deadline; its quiesce check requires an empty table and no timer.")
+comp(P, "e-limit", "Limit and gate adapter",
+     "internal/proxy/limit.go. Puts the rate gate behind the rate gate seam when a rate is configured, and "
+     "attaches the adaptive limit to the fair dispatcher (the config file always does; a static limit is a "
+     "test arm). It reports every forwarded statement to the limit, then exactly one outcome for it: at the "
+     "end of the reply its round trip, from the send to ReadyForQuery less the time the database read was "
+     "paused for a slow client; a statement timeout; a lost connection; or not a signal (an error reply over "
+     "the threshold, a client gone, a stop). Dial failures and failed checks are not reported. A shared read "
+     "is one statement and one sample whatever its waiters. A write the database refused with zero bytes is "
+     "a lost connection even when it is retried, and the retry is a second statement. The limit changes "
+     "inside the report, so a raise lends a held-back request at that same event; a request the limit holds "
+     "back asks the pool for no connection. A statement on a connection its client already holds is not "
+     "gated. The engine's invariants require the limit inside its bounds and equal to the one the dispatcher "
+     "enforces, the statements without an outcome to equal those in flight, and the gate's allows and "
+     "refusals to equal the stage's counts and the 53M02 replies. A stop empties the gate.")
 rel("e1", "n-shell", "e-transport", "Implements it with TCP sockets; posts events through one bounded mailbox", "Go", "implementation")
 rel("e2", "e-proxysim", "e-transport", "Implements it with simulated byte streams on the simulator's event loop", "Go", "implementation")
 rel("e22", "e-proxysim", "n-sim", "Runs on the simulator's loop, byte streams and simulated TLS handshake; starts the fake Postgres", "Go, test code")
@@ -917,7 +921,15 @@ rel("e6", "e-backends", "n-pgwire", "Database session machine; query-cycle track
 rel("e7", "e-sessions", "e-pipeline", "One work unit at a time per client", "Go")
 rel("e27", "e-pipeline", "n-pgwire", "Statement classifier: Query text in, work unit out", "Go")
 rel("e23", "e-pipeline", "e-seams", "Calls each stage through its interface", "Go")
-rel("e8", "e-pipeline", "n-adm", "Gate, queue, dispatch, limit", "Go")
+rel("e8", "e-pipeline", "n-adm", "Through the admission queue adapter and the limit and gate adapter: gate, queue, dispatch, limit", "Go")
+rel("e59", "e-limit", "e-seams", "Implements the rate gate seam", "Go", "implementation")
+rel("e60", "e-limit", "n-adm", "Asks the gate; attaches the limit; reports each statement sent and its outcome: round trip, timeout, connection lost, not a signal", "Go")
+rel("e61", "e-pipeline", "e-limit", "The rate gate stage; each statement at the forward", "Go")
+rel("e62", "e-relay", "e-limit", "Each pause and resume of the database read; an error reply seen", "Go")
+rel("e63", "e-reset", "e-limit", "The reply ended: the statement's round trip", "Go")
+rel("e64", "e-fail", "e-limit", "A statement lost with its lease, before the retry is offered: a timeout or a lost connection", "Go")
+rel("e65", "e-corepool", "e-limit", "A statement deadline on the pool core's path: a timeout", "Go")
+rel("e66", "e-sessions", "e-limit", "A client gone mid-statement: not a signal", "Go")
 rel("e31", "e-admq", "e-seams", "Implements the queue seam and its shedding extension", "Go", "implementation")
 rel("e30", "e-admq", "n-adm", "Push, pop, remove, expire, sweep; takes the sheds and the next deadline; installs the fair dispatcher; lease starts and ends; the demand it would release", "Go")
 rel("e32", "e-admq", "e-fail", "Each shed request, answered at once with 53M01", "Go")
@@ -1046,8 +1058,8 @@ comp(P, "w-errors", "Error contract and reply builders",
      "appends the ErrorResponse and the correct end marker for a row and counts replies by row. The "
      "discard-until-Sync rule refuses extended-protocol messages. docs/error-contract.md is generated from the "
      "table. The engine sends the rows of the walking skeleton, the admission shed row and the pool's rows "
-     "(breaker open, cancelled while queued, idle in a transaction), and the client session machine the startup "
-     "rows; the rows of cores not built yet (rate gate and others) are not sent so far.")
+     "(breaker open, cancelled while queued, idle in a transaction), the coalescer's cap row and the rate "
+     "gate's row, and the client session machine the startup rows.")
 comp(P, "w-harness", "Startup-only test proxy and startup fidelity runner",
      "internal/pgwire/pgwiretest. A proxy for tests on simulated streams: the two session machines back to back, "
      "one database connection per client, no pool; after login it relays queries and replies through both trackers. "
@@ -1123,13 +1135,19 @@ rel("w36", "w-harness", "pg", "Tier R: plays the startup fidelity script against
 # --------------------------------------------------------------------------- admission components
 P = "c-adm"
 comp(P, "a-gate", "Rate gate (GCRA)",
-     "Optional outer gate, off by default: a per-tenant rate and burst in integer nanoseconds. Refuses before anything "
-     "is queued. Rates are divided by the instance count.")
+     "Optional outer gate, off unless a rate is configured. One rate and one burst for every tenant, kept "
+     "as one theoretical arrival time per tenant, in integer nanoseconds. It refuses before the coalesce "
+     "stage and before anything is queued; the engine answers 53M02. State is bounded: only a tenant with "
+     "debt has a state, paid-off states are evicted at later arrivals (at most 4 per arrival), and at the "
+     "cap a new tenant is refused while every state carries debt. A tenant's counters are kept apart, for "
+     "at most 4,096 tenants; later ones are counted as other. It keeps no timer. The config divides the "
+     "rate by the instance count; the burst is not divided. Its tests check it against a reference model "
+     "and with the fuzz target FuzzRateGateOps.")
 comp(P, "a-tenants", "Tenant table",
-     "State for tenants that are active now: the queue with its round-robin turn, and gate state. Created on "
+     "State for tenants that are active now: the queue with its round-robin turn. Created on "
      "first use, removed when quiet, so memory follows active tenants. A tenant's counters are kept apart and "
      "outlive its entry, up to a cap. The in-flight count is not here: the dispatcher keeps it, for tenants with "
-     "a lease only.")
+     "a lease only. Nor is gate state: the rate gate keeps its own, for tenants with debt only.")
 comp(P, "a-queues", "Per-tenant queues",
      "A fixed-capacity ring per tenant, under one total capacity. Age is measured on the oldest item; expired "
      "items are swept from the head, at every operation and at the core's own next deadline, and answered at once. "
@@ -1154,7 +1172,7 @@ comp(P, "a-arms", "Comparison arms",
      "can select them: the config file's parser accepts neither.", tags=("test",))
 comp(P, "a-dispatch", "Dispatcher",
      "The interface the queues ask at each pop, and the fair dispatcher the engine installs behind it. It "
-     "enforces one limit on leases in flight, set from outside, and lends nothing at the limit. Each active "
+     "enforces one limit on leases in flight, fixed or moved by the adaptive limit, and lends nothing at the limit. Each active "
      "tenant (a request waiting or a lease in flight) has a share: the limit times its weight over the active "
      "tenants' weights, rounded down, at least 1. A waiting tenant below its share is chosen before any tenant "
      "at or above it; within each group the choice is round robin. The last free lease is held back only "
@@ -1164,27 +1182,34 @@ comp(P, "a-dispatch", "Dispatcher",
      "It also says how many waiting requests it would release now. Weights are checked at load. A second "
      "implementation, oldest head first, is what a core without it uses (tests only).")
 comp(P, "a-limit", "Adaptive limit (AIMD)",
-     "One integer limit on concurrent leases. Cut by a tenth on a slow statement, a timeout or a connection failure; "
-     "raised by one when busy. Bounded by a floor, the pool size, a maximum step and a minimum interval. Reads "
-     "database round-trip time, never queue wait.")
+     "One integer limit on concurrent leases, starting at its ceiling, the pool size. Cut by a tenth (at "
+     "least 1, at most the maximum step) on a statement round trip over the threshold, a statement timeout "
+     "or a lost connection, at most once per minimum interval and never below the floor. An error reply is "
+     "never a cause. Raised by one on a round trip at or under the threshold while leases in flight are at "
+     "least half the limit. Each change is written into the fair dispatcher inside the same operation; "
+     "nothing in flight is preempted. Every statement sent ends in exactly one outcome. Reads database "
+     "round-trip time, never queue wait. Its tests check it against a reference model and with the fuzz "
+     "target FuzzLimitOps.")
 comp(P, "a-snap", "Admission snapshot",
      "Snapshot(): per tenant and total — depth, capacity, oldest-item age, queue-wait histogram, rule state, LIFO "
      "switches, sheds by reason, the load gauge, in flight, share, time at share, the dispatcher's totals "
      "(limit, active tenants, rounds, selections held back, lease starts and ends, saturated time), the limit's "
-     "changes, gate refusals.")
+     "state and changes (floor, ceiling, lowest value, statements, signals by outcome, increases, decreases "
+     "by cause, signals that moved nothing by reason, direction changes, time at floor) and the gate's "
+     "(states, arrivals, allows and refusals by reason, per tenant too), each with its check. The engine, "
+     "which owns the gate, adds the gate's part.")
 rel("a1", "n-engine", "a-gate", "May this request enter", "Go")
 rel("a2", "n-engine", "a-queues", "Enqueue, pop, remove, refuse; sweep expired; take the shed requests and the next deadline", "Go")
 rel("a3", "n-engine", "a-dispatch", "Installs it with the limit and the weights; reports every lease start and end; asks how many waiting requests it would release", "Go")
-rel("a4", "n-engine", "a-limit", "Statement time and outcome of each completion", "Go")
+rel("a4", "n-engine", "a-limit", "Every statement it forwards, then its one outcome: the round trip, a timeout, a lost connection, or not a signal", "Go")
 rel("a5", "n-engine", "a-snap", "Snapshot()", "Go")
 rel("a6", "a-queues", "a-rule", "Allowed wait; overloaded or not", "Go")
 rel("a7", "a-rule-timeout", "a-rule", "Implements", "Go", "implementation")
 rel("a8", "a-rule-law", "a-rule", "Implements", "Go", "implementation")
 rel("a9", "a-arms", "a-rule", "Implement (simulator only)", "Go", "implementation")
 rel("a10", "a-queues", "a-dispatch", "At each pop: which tenant's queue is served next, or none; a pop put back is undone there too", "Go")
-rel("a11", "a-dispatch", "a-limit", "Reads the current limit", "Go")
+rel("a11", "a-limit", "a-dispatch", "Writes each new value in as the limit the dispatcher enforces; reads its leases in flight for the increase rule", "Go")
 rel("a12", "a-dispatch", "a-tenants", "Which tenants wait, and each one's turn; adds time at share to a tenant's counters", "Go")
-rel("a13", "a-gate", "a-tenants", "Per-tenant gate state", "Go")
 rel("a14", "a-queues", "a-tenants", "Per-tenant queue", "Go")
 rel("a15", "a-dispatch", "n-work", "Tenants as work-vocabulary types (so far a tenant is a string and the engine converts)", "Go types")
 rel("a16", "a-snap", "n-obs", "Uses the gauge, the histogram and the conservation check; the admission source mapping reads the snapshot", "Go, plain structs")
@@ -1595,7 +1620,7 @@ comp(P, "o-enginesrc", "Engine source mapping",
      "refused), handoffs, held flights promoted and those refused at an open breaker, flights expired, "
      "refusals at the waiter cap, and waiters' cancels. Holds the health rule database: degraded while no "
      "database connection is usable and the last connect failed or the breaker is not closed; hands on the "
-     "breaker rule, the admission rule and the coalescer rule with it.")
+     "breaker rule, the admission and limit rules and the coalescer rule with it.")
 comp(P, "o-poolsrc", "Pool source mapping",
      "internal/obs/poolsrc. The metric declarations of component pool and the mapping from the pool snapshot to "
      "points: every field of the snapshot, with labels reason (closes, lease ends, dirty-table outcomes), "
@@ -1620,8 +1645,12 @@ comp(P, "o-admsrc", "Admission source mapping",
      "histogram and a row set per tenant, the gateway's first metrics with a tenant label. Since chunk 9 also "
      "the fair dispatcher's totals (limit, in flight, active tenants, tenants with a lease, rounds, selections "
      "held back by reason, lease starts and ends, saturated time) and, per tenant, in flight, share and time "
-     "at share. Holds the health rule admission: "
-     "degraded while a tenant queue shed within the last interval.")
+     "at share. Since chunk 10 also the adaptive limit (its floor, ceiling, lowest value, threshold, "
+     "statements, signals by outcome, increases, decreases by cause, signals that moved nothing by reason, "
+     "direction changes, time at floor) and the rate gate (on, rate, burst, states with their peak and cap, "
+     "arrivals, allows, refusals by reason; per tenant with obs.detail on). Holds two health rules. "
+     "Admission: degraded while a tenant queue shed within the last interval. Limit: degraded while the "
+     "adaptive limit is at its floor below its ceiling.")
 comp(P, "o-h2h", "Admission head-to-head table",
      "scripts/admission-head-to-head.sh and test/analysis/admission-head-to-head. One DuckDB query over the "
      "flushed runs of the head-to-head scenarios prints the table: both rules and the two comparison arms at 1.2×, "
@@ -1642,25 +1671,28 @@ comp(P, "o-simrun", "Scenario flush harness",
      "per seed and compare the files byte for byte.",
      tags=("test",))
 comp(P, "o-assert", "SQL assertions and their runner",
-     "scripts/csv-assert.sh and test/analysis. The runner finds run directories, checks them with guard.sql (schema "
-     "version, no empty required field, one run id per directory, no empty run), loads views.sql and runs each "
+     "scripts/csv-assert.sh and test/analysis. The runner finds run directories, checks them with guard.sql, "
+     "loads views.sql and runs each "
      "assertion file; a returned row is a violation. Fails closed and never skips. The assertion files check "
      "the direct baselines' counts and, for each wire scenario, that startup failures by reason, TLS requests by "
      "answer and handshake failures equal what was injected and sent, and for the classifier scenarios that "
      "rejects equal the statements sent and the fake Postgres started only what was forwarded. "
-     "For the end-to-end scenarios of both tiers: conservation per instance, the resets "
-     "against the leases ended and, where the scenario has a fault, error-contract replies by row = faults "
-     "injected; in tier S also proxy completed = workload completed and replies by row = what the clients saw. "
-     "For the admission scenarios: conservation (the engine's sheds = the queues' sheds too), served-wait bounds "
-     "from the histogram buckets, depth, and 53M01 replies = sheds. For the fairness scenarios: in every flush "
+     "For the end-to-end scenarios of both tiers: conservation per instance, resets "
+     "against leases ended and, where there is a fault, error-contract replies by row = faults "
+     "injected; in tier S also proxy completed = workload completed and replies by row = what clients saw. "
+     "For the admission scenarios: conservation (engine sheds = queue sheds), served-wait bounds, "
+     "depth, and 53M01 replies = sheds. For the fairness scenarios: in every flush "
      "lease starts - ends = in flight = the sum over tenants, at most the limit; the quiet tenant against its "
-     "run alone; the flooder's part of the shedding; and time at "
+     "run alone; and time at "
      "share for a tenant holding transactions. For the retry scenarios: per flush window ten times the "
      "retries is at most the first attempts plus the credit carried in; a retried request ends in exactly "
      "one way; writes applied never exceed the distinct writes "
      "sent, except in the retry-everything arm. For the coalescer scenarios: every offered request, waiter "
-     "and flight ends in exactly one way and nothing is left at the final flush; for the hot key, 1 or 2 "
-     "database reads against 1,000 in the ablation arm of the same seed. For the pool scenarios: in every flush "
+     "and flight ends in exactly one way; for the hot key, 1 or 2 "
+     "database reads against 1,000 in the ablation arm of the same seed. For the limit scenarios: the "
+     "limit never rises inside the stall; direction changes stay under the stated bound; the quiet tenant "
+     "against its run alone and the static-limit arm; gate refusals per tenant = 53M02 replies. "
+     "For the pool scenarios: in every flush "
      "open + connecting is at most the cap, every dial and checkout has one outcome, nothing is lent at the "
      "end, and each scenario's own claim.",
      tech="Bash, SQL", tags=("test",))
@@ -1746,7 +1778,7 @@ rel("o75", "o-report", "csvfiles", "Finds the run directories and reads the thre
 rel("o76", "o-admsrc", "n-adm", "Reads the admission snapshot", "Go")
 rel("o77", "o-enginesrc", "o-admsrc", "Takes the admission source for the engine's admission snapshot", "Go")
 rel("o78", "o-catalog", "o-admsrc", "Lists every metric it declares", "Go")
-rel("o79", "o-admsrc", "o-health", "Supplies the rule admission", "Go")
+rel("o79", "o-admsrc", "o-health", "Supplies the rules admission and limit", "Go")
 rel("o83", "o-poolsrc", "n-pool", "Reads the pool snapshot", "Go")
 rel("o84", "o-enginesrc", "o-poolsrc", "Takes the pool source for the engine's pool snapshot", "Go")
 rel("o85", "o-catalog", "o-poolsrc", "Lists every metric it declares", "Go")
@@ -1854,7 +1886,7 @@ def component_diagram(id, title, file, scope, shows, intro, extra_nodes, rels):
 
 
 component_diagram("component-engine", "Components: engine", "05-component-engine", "c-engine",
-                  "internal/proxy: the transport seam and its simulator driver, the two connection tables, the request pipeline and its stage seams, the pool core adapter, the admission queue adapter, the retry adapter, the coalescer adapter, the lease end with its reset, the reply relay, the failure classifier, deadlines, the snapshot",
+                  "internal/proxy: the transport seam and its simulator driver, the two connection tables, the request pipeline and its stage seams, the pool core adapter, the admission queue adapter, the limit and gate adapter, the retry adapter, the coalescer adapter, the lease end with its reset, the reply relay, the failure classifier, deadlines, the snapshot",
                   "The engine is where the seams meet. Below it, the transport seam has two implementations. Above it, "
                   "the pipeline calls each core through a small stage interface, so a core can be replaced by a "
                   "pass-through. That is how each scenario's ablation run is made. Chunk 6 built the walking skeleton: "
@@ -1869,10 +1901,13 @@ component_diagram("component-engine", "Components: engine", "05-component-engine
                   "the fair dispatcher and the pool treat it as any waiting request. Chunk 11 put the flight table "
                   "behind the coalescer seam, through the coalescer adapter: a follower waits on its flight "
                   "and holds no queue place and no connection, and only the flight's owner is queued, so the "
-                  "queue, the dispatcher, the pool and the retry policy see one request per shared read. The "
-                  "pipeline's arrow to admission stays dashed until the limit and the gate exist.",
+                  "queue, the dispatcher, the pool and the retry policy see one request per shared read. Chunk 10 "
+                  "put the rate gate's core behind the rate gate seam and attached the adaptive limit to the "
+                  "dispatcher, through the limit and gate adapter: every forwarded statement is reported to "
+                  "the limit with exactly one outcome, so a shared read is one sample and a retry is a second "
+                  "statement. The drain controller is the one part still planned (chunk 13).",
                   ["n-shell", "n-sim", "n-pgwire", "n-adm", "n-coal", "n-pool", "n-retry", "n-obs", "n-work"],
-                  ["e%d" % i for i in (1, 2, 22, 3, 4, 5, 6, 7, 27, 23, 8, 31, 30, 32, 33, 41, 42, 9, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 10, 34, 35, 36, 37, 38, 39, 40, 12, 43, 44, 45, 46, 47, 48, 13, 14, 15, 24, 25, 26, 29, 16, 17, 28, 18, 19, 20, 21)])
+                  ["e%d" % i for i in (1, 2, 22, 3, 4, 5, 6, 7, 27, 23, 8, 31, 30, 32, 33, 41, 42, 9, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 10, 34, 35, 36, 37, 38, 39, 40, 12, 43, 44, 45, 46, 47, 48, 13, 14, 15, 24, 25, 26, 29, 16, 17, 28, 18, 19, 20, 21)])
 component_diagram("component-wire", "Components: wire layer", "06-component-wire-layer", "c-pgwire",
                   "internal/pgwire: our framer and message coding, both session machines, SCRAM, the two trackers, the wire snapshot, the SQL lexer, the classifier with its courtesy reject list, the safe-shape recogniser, the error contract and reply builders, the test proxies and their scenarios; planned: the pgproto3 codec boundary",
                   "pgproto3 provides message structs and nothing else. The framer, session machines, SCRAM, "
@@ -1896,11 +1931,12 @@ component_diagram("component-admission", "Components: admission", "07-component-
                   "the queue rule reads queue wait, and the adaptive limit reads database round-trip time. Chunk 8 "
                   "built the queues, both rules, the comparison arms, and the seam the dispatcher plugs into. Chunk 9 "
                   "built the fair dispatcher: shares by weight, a tenant below its share first, round robin, and "
-                  "leases counted per tenant. The limit it enforces is a settable integer, fixed at the pool size "
-                  "until the adaptive limit drives it. The gate and the adaptive limit are planned (chunk 10). "
+                  "leases counted per tenant. Chunk 10 built the adaptive limit, which moves the limit the "
+                  "dispatcher enforces between a floor and the pool size, and the rate gate, which is off "
+                  "unless a rate is configured and keeps its own per-tenant state. "
                   "The core takes a tenant as a string and a request as an integer id, so "
                   "nothing in it imports the work vocabulary yet.",
-                  ["n-engine", "n-work", "n-obs"], ["a%d" % i for i in range(1, 17)])
+                  ["n-engine", "n-work", "n-obs"], ["a%d" % i for i in range(1, 17) if i != 13])
 component_diagram("component-pool", "Components: pool", "08-component-pool", "c-pool",
                   "internal/pool: the hard cap, the creation limiter, leases with their release policies, the check before reuse, the breaker, the dirty-connection table, the reaper, cancels, the snapshot",
                   "A request never waits inside the pool: a checkout either lends a connection or is refused, and "
@@ -1962,7 +1998,9 @@ component_diagram("component-observability", "Components: observability", "12-co
                   "Chunk 8 added the admission source, the gateway's first with per-tenant rows, its health rule for "
                   "shedding, and the head-to-head table. Chunk 9 added the fairness metrics to the admission source. "
                   "Chunk 12 added the retry source and the engine's retry metrics. Chunk 11 added the coalescer "
-                  "source, with hits per tenant, the engine's coalesce metrics, and a health rule that is always ok.",
+                  "source, with hits per tenant, the engine's coalesce metrics, and a health rule that is always ok. "
+                  "Chunk 10 added the limit and gate metrics to the admission source and the health rule for "
+                  "the limit at its floor.",
                   ["n-engine", "n-shell", "n-e2e", "n-mgctl", "n-sim", "n-pgwire", "n-adm", "n-pool", "n-retry", "n-coal", "csvfiles", "duckdb", "otelcol", "prom"],
                   ["o%d" % i for i in (1, 2, 25, 26, 27, 3, 24, 28, 29, 4, 15, 8, 9, 10, 11, 12, 31, 32, 5, 6, 7, 16, 18, 17, 19,
                                          13, 20, 21, 14, 33, 22, 23, 50, 51, 34, 35, 52, 53, 57, 58, 61, 62, 63, 64, 65, 66, 68, 37, 54, 59, 67, 38, 39, 40, 41, 42, 55, 56, 60, 69, 43, 44, 45, 46, 47, 48, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 80, 81, 82)])

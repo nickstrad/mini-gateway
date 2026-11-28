@@ -2,7 +2,7 @@ flowchart TB
   N_SHELL["Shell and binary"]:::built
   N_SIM["Simulator harness"]:::planned
   N_PGWIRE["Wire layer"]:::planned
-  N_ADM["Admission"]:::planned
+  N_ADM["Admission"]:::built
   N_COAL["Coalescer"]:::built
   N_POOL["Pool"]:::built
   N_RETRY["Retry policy"]:::built
@@ -25,6 +25,7 @@ flowchart TB
     E_COREPOOL["Pool core adapter"]:::built
     E_RETRY["Retry adapter"]:::built
     E_COAL["Coalescer adapter"]:::built
+    E_LIMIT["Limit and gate adapter"]:::built
   end
   N_SHELL -->|1 implements| E_TRANSPORT
   E_PROXYSIM -->|2 implements| E_TRANSPORT
@@ -36,7 +37,7 @@ flowchart TB
   E_SESSIONS -->|8| E_PIPELINE
   E_PIPELINE -->|9| N_PGWIRE
   E_PIPELINE -->|10| E_SEAMS
-  E_PIPELINE -.->|11| N_ADM
+  E_PIPELINE -->|11| N_ADM
   E_ADMQ -->|12 implements| E_SEAMS
   E_ADMQ -->|13| N_ADM
   E_ADMQ -->|14| E_FAIL
@@ -54,35 +55,43 @@ flowchart TB
   E_FAIL -->|26| E_COAL
   E_COREPOOL -->|27| E_COAL
   E_COAL -->|28| E_PIPELINE
-  E_PIPELINE -->|29| N_POOL
-  E_COREPOOL -->|30 implements| E_SEAMS
-  E_COREPOOL -->|31| N_POOL
-  E_COREPOOL -->|32| E_BACKENDS
-  E_CLOCK -->|33| E_COREPOOL
-  E_COREPOOL -->|34| E_FAIL
-  E_COREPOOL -->|35| E_ADMQ
-  E_SESSIONS -->|36| E_COREPOOL
-  E_PIPELINE -->|37| N_RETRY
-  E_RETRY -->|38 implements| E_SEAMS
-  E_RETRY -->|39| N_RETRY
-  E_FAIL -->|40| E_RETRY
-  E_RETRY -->|41| E_PIPELINE
-  E_RETRY -->|42| E_COREPOOL
-  E_RETRY -->|43| E_ADMQ
-  E_PIPELINE -->|44| E_BACKENDS
-  E_BACKENDS -->|45| E_RELAY
-  E_RELAY -->|46| E_SESSIONS
-  E_RELAY -->|47| E_RESET
-  E_RESET -->|48| E_BACKENDS
-  E_RESET -->|49| E_SEAMS
-  E_RESET -->|50| N_PGWIRE
-  E_PIPELINE -->|51| E_FAIL
-  E_FAIL -->|52| N_PGWIRE
-  E_FAIL -->|53| E_SEAMS
-  E_CLOCK -->|54| E_PIPELINE
-  E_DRAIN -->|55| E_PIPELINE
-  E_PUBLISH -->|56| N_OBS
-  E_PIPELINE -->|57| N_WORK
+  E_LIMIT -->|29 implements| E_SEAMS
+  E_LIMIT -->|30| N_ADM
+  E_PIPELINE -->|31| E_LIMIT
+  E_RELAY -->|32| E_LIMIT
+  E_RESET -->|33| E_LIMIT
+  E_FAIL -->|34| E_LIMIT
+  E_COREPOOL -->|35| E_LIMIT
+  E_SESSIONS -->|36| E_LIMIT
+  E_PIPELINE -->|37| N_POOL
+  E_COREPOOL -->|38 implements| E_SEAMS
+  E_COREPOOL -->|39| N_POOL
+  E_COREPOOL -->|40| E_BACKENDS
+  E_CLOCK -->|41| E_COREPOOL
+  E_COREPOOL -->|42| E_FAIL
+  E_COREPOOL -->|43| E_ADMQ
+  E_SESSIONS -->|44| E_COREPOOL
+  E_PIPELINE -->|45| N_RETRY
+  E_RETRY -->|46 implements| E_SEAMS
+  E_RETRY -->|47| N_RETRY
+  E_FAIL -->|48| E_RETRY
+  E_RETRY -->|49| E_PIPELINE
+  E_RETRY -->|50| E_COREPOOL
+  E_RETRY -->|51| E_ADMQ
+  E_PIPELINE -->|52| E_BACKENDS
+  E_BACKENDS -->|53| E_RELAY
+  E_RELAY -->|54| E_SESSIONS
+  E_RELAY -->|55| E_RESET
+  E_RESET -->|56| E_BACKENDS
+  E_RESET -->|57| E_SEAMS
+  E_RESET -->|58| N_PGWIRE
+  E_PIPELINE -->|59| E_FAIL
+  E_FAIL -->|60| N_PGWIRE
+  E_FAIL -->|61| E_SEAMS
+  E_CLOCK -->|62| E_PIPELINE
+  E_DRAIN -->|63| E_PIPELINE
+  E_PUBLISH -->|64| N_OBS
+  E_PIPELINE -->|65| N_WORK
   subgraph KEY["Key"]
     KEY_BUILT["Built"]:::built
     KEY_PLANNED["Planned"]:::planned
