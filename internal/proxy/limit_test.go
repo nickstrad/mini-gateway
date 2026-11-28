@@ -508,6 +508,9 @@ func TestLimitAndGateConserveOnEveryExitPath(t *testing.T) {
 				as.Limit.NotSignal[0]+as.Limit.NotSignal[1]+as.Limit.NotSignal[2] {
 				t.Fatalf("%s: %+v", name, as.Limit)
 			}
+			if as.Gate.States.Value != 0 {
+				t.Fatalf("%s: %d gate states after shutdown", name, as.Gate.States.Value)
+			}
 			if as.Gate.RefusedTotal() != s.StageRefuse[proxy.StageRate] || as.Gate.Arrivals != as.Gate.Allows+as.Gate.RefusedTotal() {
 				t.Fatalf("%s: gate %+v, stage refused %d", name, as.Gate, s.StageRefuse[proxy.StageRate])
 			}

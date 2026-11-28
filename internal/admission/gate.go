@@ -197,6 +197,12 @@ func (g *Gate) Sweep(now Time) {
 	g.evict(now, len(g.heap))
 }
 
+func (g *Gate) Close() {
+	for len(g.heap) > 0 {
+		g.remove(0)
+	}
+}
+
 func (g *Gate) evict(now Time, n int) {
 	for range n {
 		if !g.evictOne(now) {

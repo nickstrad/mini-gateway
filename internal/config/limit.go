@@ -51,9 +51,6 @@ func (f *File) rateGate() admission.GateConfig {
 	rate := f.RateGate.RatePerS
 	if rate > 0 {
 		rate /= f.instances()
-		if rate == 0 {
-			rate = -1
-		}
 	}
 	return admission.GateConfig{Rate: rate, Burst: f.RateGate.Burst, MaxStates: f.RateGate.MaxStates}
 }

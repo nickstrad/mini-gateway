@@ -208,7 +208,7 @@ func (e *Engine) gateQuiet() error {
 
 func (e *Engine) gateShutdown() {
 	if e.gate != nil {
-		e.gate.Sweep(admission.Time(e.now))
+		e.gate.Close()
 	}
 }
 
