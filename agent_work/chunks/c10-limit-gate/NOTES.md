@@ -78,6 +78,7 @@ exit ends its one statement in exactly one outcome:
 | the statement deadline of a flight still live (`coalesce.deadline` 2 x statement) | `timeout` |
 | the last waiter leaves and the read is cancelled (`LeftLast` → `activeGone`) | not a signal (`client`) |
 | handoff, then reply; handoff twice, then the last leaves | `under`; `client` |
+| slow across the handoff (over the threshold from the forward, under it from the handoff) | `over` |
 | zero-byte refusal, retried for the whole flight (decision (b)) | `connection`, and the retry is a second statement |
 | connection lost after the write | `connection` (no retry: reached) |
 | held flight promoted at an open breaker (`refusePromoted`) | none: it is never forwarded, so it is never told to the limit |
@@ -241,6 +242,8 @@ whole `internal/proxy` package run; the killing tests are listed:
 | Md1 | coalesced requests skip the gate | `TestJoinGateStandsBeforeTheCoalesceStage…`, `TestJoinGateARetry…`, `TestJoinQuiesceChecksTheGateBooks…`, the randomized test |
 | Md2 | a retry gated again | `TestJoinGateARetryIsTheSameRequestAndIsNotGatedASecondTime`, chunk 12's `TestCanaryEveryRetryMechanismHasAnEngineTestThatFailsWhenRemoved`, the randomized test |
 | Me01–Me13 | each block of `Invariants`, `Quiesce`, `Shutdown` removed | table under (e) |
+| Ma5 | `coalHandoff` sets `req.sent = e.now` (join repair round) | `TestJoinLimitEveryFlightExit…/slow-across-the-handoff/relaxed` (before the repair round: survived the whole package) |
+| Mf1 | `forward` does not clear `req.errored` and `req.paused` (join repair round; the tree before `db374eb`) | the three `TestJoinLimitA…Retry…` tests of `join_limit_repair_test.go`, the randomized test ("a clean reply ended 1 statements as error replies") |
 
 ### The randomized engine test
 
@@ -266,13 +269,17 @@ drain and `Quiesce`; then nothing is outstanding and statements = outcomes. The 
 these never happened over the run: retries granted, flights expired, promotions, promotions refused
 at an open breaker, pool breaker flushes, handoffs, decreases of each cause (latency, timeout,
 connection), increases, decreases held at the floor and by the interval, error replies, statements
-ended by their client, gate refusals and allows.
+ended by their client, gate refusals and allows, and (join repair round) retries granted after an
+error the flight stored. That operation sends an `ErrorResponse` without `ReadyForQuery`, then a
+zero-byte refusal and the close, on one read on the database. After every reply operation (plain or
+slow) the test checks that the clean reply ended no statement as an error reply.
 
 It runs **300 sequences of 160 operations in the gate's unit stage (no `-short`)**, 40 under `-short`.
-One run took 9 s and reached: 259 retries granted, 800 flights expired, 399 promotions, 77 refused at an
-open breaker, 56 flushes, 140 handoffs; decreases 278 latency, 117 timeout, 217 connection; 311 increases;
-528 held at the floor, 52 by the interval; 28 error replies, 99 client ends; 1,916 gate refusals and
-5,811 allows. **What it found: nothing on the joined tree.** It fails under mutations Ma1 to Ma4, Mb1 to
+One run took 9 s and reached (after the join repair round added its operation, which changes the
+draws): 311 retries granted, 856 flights expired, 358 promotions, 63 refused at an open breaker, 90
+flushes, 153 handoffs; decreases 235 latency, 80 timeout, 275 connection; 294 increases; 502 held at the
+floor, 71 by the interval; 33 error replies, 75 client ends; 2,070 gate refusals and 5,984 allows; 114
+retries granted after an error the flight stored. **What it found: nothing on the joined tree.** It fails under mutations Ma1 to Ma4, Mb1 to
 Mb1, Mb3, Mb4, Md1 and Md2 above, not under Mb2, Mc1 or Mc2, which keep the books balanced and are caught by the deterministic tests.
 
 ### Review 2's three findings
@@ -359,6 +366,83 @@ go test -count=1 -run 'TestJoinLimit|TestJoinGate|TestJoinQuiesceChecksTheGateBo
 go test -count=1 -short -run 'TestJoinLimitRandom' -v ./internal/proxy/      # 40 sequences
 go test -count=1 -run '^TestJoin' ./internal/config ./internal/obs/admsrc
 go test -count=1 -run 'TestScenarioLimitRateGate' -v ./test/e2e -seed=1      # includes gate-on-coalesce
+```
+
+
+### Join repair round
+
+Review 3 (Neon, NITS: two minor findings; the merge, decisions (a) to (f), the randomized test and
+the closure of review 2 found in order). One repair round, Opus (`claude-opus-5-5`), 2026-11-28, same
+branch and worktree. Commits: `db374eb` (the reset, its regression tests and the randomized test's new
+operation), `09823ad` (the handoff case), and the NOTES commit after them. Mutations ran in a scratch
+copy, `/tmp/zgw-c10-join-repair/src` (the tracked files of this tree), never in this tree.
+
+| Finding | Reproduced | Outcome |
+| --- | --- | --- |
+| 1 MINOR: `req.errored` and `req.paused` survive a granted retry | yes, as engine tests that failed before the fix: a storing flight (strict and relaxed) stores a non-fatal `ErrorResponse`, its write is refused with zero bytes, the retry is granted (product policy `pre-forward-once`), attempt 2 replies cleanly at threshold + 10 ms: "0 over, 0 under, 1 error replies, 0 latency decreases". The same for an unshared write that relays the error, and for an unshared write whose first attempt paused 200 ms for a slow client ("0 over, 1 under": the stale pause was subtracted from attempt 2's 60 ms) | **fixed** in `db374eb`: `forward` clears `req.paused` and `req.errored` beside `req.sent`, `req.start` and `req.relayed`. Regression tests (`internal/proxy/join_limit_repair_test.go`): `TestJoinLimitAnErrorSeenByAStoringFlightBeforeARefusalDoesNotMarkItsRetry`, `TestJoinLimitAnErrorRelayedBeforeARefusalDoesNotMarkTheRetryOfAnUnsharedRequest`, `TestJoinLimitAPauseInTheFirstAttemptIsNotSubtractedFromItsRetry`; each asserts `SamplesOver == 1`, no error reply and one latency decrease. Randomized test: new operation, premise and check (below) |
+| 2 MINOR: no test fails if `coalHandoff` resets `req.sent` | yes: mutation Ma5 survived the package | **fixed** in `09823ad`: case `slow-across-the-handoff` of `TestJoinLimitEveryFlightExitEndsItsOneStatementInExactlyOneOutcome` (relaxed). Forward at t, follower at t + 1 ms, handoff at t + 41 ms, reply at t + 56 ms: 56 ms from the forward is over the 50 ms threshold, 15 ms from the handoff is under it; it asserts `SamplesOver == 1` (one outcome). With Ma5 in the scratch copy: "the flight's one statement: 1 sent, 1 outcomes, 0 of the named one: ... SamplesUnder:1", the only failure in the package (`-short`) |
+
+**Why `forward` and not `rerun`.** `forward` is the one place every attempt starts: a first attempt, a
+retry (`rerun` → `enqueue` → `lend` → `forward`, also when a held-back retry is lent at a later raise),
+and a flight promoted in strict mode. Both fields accrue only while the attempt is lent, which is after
+`forward`, so clearing them there loses nothing of the current attempt. The other per-attempt fields
+of the limit (`sent`, `start`, `relayed`) were already set there, so all of them now sit together.
+`rerun` runs only on the retry path, and any later path that reaches `forward` without it would carry
+the state again. `rerun`'s own `req.relayed = 0` is now redundant; it was left alone (fix only the two
+findings).
+
+**Reachability.** With the product retry policy only the storing flight reaches the stale state: an
+error relayed to the client and a pause (which needs bytes written to the client) both mean
+`req.relayed > 0`, so `reachedFor` says `Yes` and `pre-forward-once` refuses the retry. The unshared and
+paused tests therefore install chunk 12's test-only `retrytest.Everything` policy through
+`Seams.Retry`. They pin the reset as a property of `forward` for any policy, not a reachable product
+defect.
+
+**The randomized engine test.** The case is reachable there, so it is now one of its operations
+(`opErrorThenRefuse`, weight 1 in both profiles: an `ErrorResponse` with no `ReadyForQuery`, then a
+zero-byte refusal and the close, on one read on the database) and one of its premises ("retries granted
+after an error the flight stored": 114 over 300 sequences). After every reply operation it checks that
+the clean reply ended no statement as an error reply. With the reset removed it fails ("a clean reply
+ended 1 statements as error replies"). The new operation changes the draws; the counts in "The
+randomized engine test" above are from the new run.
+
+**Every field of `request`, after a retry and after a handoff** (`grep -n 'req\.<field>'` over
+`internal/proxy/*.go`, non-test):
+
+| Field | Added by | After a granted retry | After a handoff | Verdict |
+| --- | --- | --- | --- | --- |
+| `id`, `msg`, `unit`, `inTx` | chunk 6 | kept: the same request | kept | right |
+| `enq` | chunk 6; reset by chunk 11's strict promotion | kept: set at creation and at a strict promotion, never at `rerun` | kept | **not a limit field, not changed.** It feeds only the queue-wait histogram (`lease.go`, the queued path; the direct path records 0) and the test-only plant `PlantLimitFeedsQueueWait`. A retry that waits in the queue records its wait from the request's arrival, so the sample includes attempt 1. This predates the join and is outside the two findings; listed for the orchestrator |
+| `arrived` | chunk 12 | kept: the request deadline counts from arrival | kept; a strict-mode successor copies it (`coalLeave`) | right |
+| `sent`, `start`, `relayed` | chunk 6 | reset in `forward` (`relayed` also in `rerun`) | kept: the same attempt on the same lease; `sent` now held by `slow-across-the-handoff` | right |
+| `paused`, `errored` | chunk 10 | **reset in `forward` (this round)**; before, kept | kept: the same attempt; a pause still open on the lease is added to the new owner at resume | right after the fix |
+| `fl`, `store` | chunk 11 | kept: the flight continues for its waiters | kept | right |
+| `stored`, `sawErr` | chunk 11 | reset by `coalRetried` (in `statementLost`, before `rerun`) when `fl != 0`. With `fl == 0`, `store` is false, so nothing is stored and `coalSawError` cannot set `sawErr`. A detached flight keeps `fl` with `relayed > 0`, which the product policy never retries; under the seam policy `coalRetried` still clears it because `fl != 0` | kept | right |
+| `attempt`, `retryOver` | chunk 12 | kept: they count across attempts | kept | right |
+| `tenant` | chunk 12 (join of 9 and 11) | kept | kept: the lease stays charged to the tenant whose queue it left | right |
+
+A retry always runs on another `dbConn` (the refused one is closed), so the connection's per-attempt
+state (`got`, `paused`, `pausedAt`, `queued`) starts fresh with it.
+
+**Results** (vm-1, 2026-11-28; log `/tmp/zgw-c10-join-repair/test.log` during the round):
+
+| Check | Result |
+| --- | --- |
+| `go build ./... && go vet ./...`, `gofmt -l .` | pass, nothing listed |
+| `go test -count=1 -timeout 15m ./internal/proxy ./internal/admission ./internal/coalesce ./internal/retry ./agent_work/adversarial/c10-limit-gate/...` (background, output to a file) | all pass: `proxy` 24 s, `admission` 15 s, `coalesce` 1 s, `retry` 1 s, adversarial `c10-limit-gate` 28 s; no file under `agent_work/adversarial/` changed |
+| The fix removed (scratch copy, `-short` package run, and the randomized test without `-short`) | the three regression tests fail; the randomized test fails |
+| Ma5 (scratch copy, `-short` package run) | `slow-across-the-handoff/relaxed` fails, nothing else |
+
+**Deviation.** The brief's generic finish asks for `go test ./...` and `scripts/gate.sh c10-limit-gate`;
+its join-repair paragraph says not to run the whole repository's tests or the gate (other agents share
+the machine; the orchestrator runs the landing gate). The specific instruction was followed: only the
+five packages above ran. `docs/c4`, `book` and `README.md` were not touched.
+
+Commands:
+
+```
+go test -count=1 -run 'TestJoinLimitAnError|TestJoinLimitAPause|TestJoinLimitEveryFlightExit' -v ./internal/proxy/
+go test -count=1 -run '^TestJoinLimitRandom' -v ./internal/proxy/      # 300 sequences, premises logged
 ```
 
 ## Simulator change requests
