@@ -118,6 +118,7 @@ type Queues struct {
 	c          counters
 	round      int64
 	fair       *Fair
+	limit      *Limit
 }
 
 type counters struct {
@@ -644,6 +645,9 @@ func (q *Queues) Check() error {
 	if err := q.fairCheck(); err != nil {
 		return err
 	}
+	if err := q.limitCheck(); err != nil {
+		return err
+	}
 	return q.light().Check()
 }
 
@@ -656,5 +660,8 @@ func (q *Queues) Quiesce() error {
 	if at := q.Next(); at != 0 {
 		return fmt.Errorf("admission: a deadline is still armed at %d", at)
 	}
-	return q.fairQuiesce()
+	if err := q.fairQuiesce(); err != nil {
+		return err
+	}
+	return q.limitQuiesce()
 }

@@ -20,6 +20,14 @@
 #     next choice of tenant no longer matches the fairness reference model. The seed corpus
 #     does not trigger it (TestPlantedUnpopTurnBugIsCaughtByTheFairnessModel holds that); the
 #     fuzzer must.
+#   FuzzLimitOps (chunk 10): with MG_FUZZ_PLANT=limit-account-after the adaptive limit accounts
+#     time at its floor after applying a signal instead of before it
+#     (admission.LimitPlantAccountAfter), so the time at floor no longer matches the reference
+#     model. Shrunk: TestShrunkLimitAccountAfterReplays.
+#   FuzzRateGateOps (chunk 10): with MG_FUZZ_PLANT=gate-heap-fix the rate gate does not restore
+#     the order of its eviction heap after a tenant's theoretical arrival time moves
+#     (admission.GatePlantNoHeapFix), so at the state cap a newcomer is refused while a state
+#     with no debt is held. Shrunk: TestShrunkGateHeapFixReplays.
 # Every switch is reachable from tests only.
 #
 # Usage: scripts/fuzz-plant.sh
@@ -67,6 +75,8 @@ plant FuzzEngineOps test/e2e queued-vanish 'queue holds' queue-slot || fail=1
 plant FuzzPoolOps internal/pool reset-clears-suspect 'lent suspect' reset-clears-suspect || fail=1
 plant FuzzAdmissionOps internal/admission admission-remove-order 'position [0-9]+: core|reference' remove-order || fail=1
 plant FuzzFairnessOps internal/admission fairness-unpop-turn 'the model gives|rounds [0-9]+, model' unpop-turn || fail=1
+plant FuzzLimitOps internal/admission limit-account-after 'time at floor [0-9]+, the model gives' limit-account-after || fail=1
+plant FuzzRateGateOps internal/admission gate-heap-fix 'the reference model gives|out of order' gate-heap-fix || fail=1
 [ "$fail" = 0 ] || exit 1
 note=$(printf '%s; ' "${notes[@]}")
 echo "NOTE: ${note%; } (budget ${secs}s each)"

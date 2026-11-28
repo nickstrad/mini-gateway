@@ -1,0 +1,484 @@
+package admission
+
+import (
+	"errors"
+	"fmt"
+	"math"
+)
+
+const (
+	DefaultLimitFloor       = 2
+	DefaultLimitThreshold   = 100 * Millisecond
+	DefaultLimitMaxStep     = 8
+	DefaultLimitMinInterval = 100 * Millisecond
+	MaxLimitMinInterval     = 3600 * Second
+	MaxLimitThreshold       = 3600 * Second
+	LimitDecreaseNum        = 9
+	LimitDecreaseDen        = 10
+)
+
+type LimitCause uint8
+
+const (
+	CauseLatency LimitCause = iota
+	CauseTimeout
+	CauseConnection
+	NumLimitCauses
+)
+
+var limitCauseNames = [NumLimitCauses]string{"latency", "timeout", "connection"}
+
+func (c LimitCause) String() string {
+	if c < NumLimitCauses {
+		return limitCauseNames[c]
+	}
+	return "?"
+}
+
+type NotSignal uint8
+
+const (
+	NotSignalErrorReply NotSignal = iota
+	NotSignalClient
+	NotSignalShutdown
+	NumNotSignals
+)
+
+var notSignalNames = [NumNotSignals]string{"error-reply", "client", "shutdown"}
+
+func (n NotSignal) String() string {
+	if n < NumNotSignals {
+		return notSignalNames[n]
+	}
+	return "?"
+}
+
+type LimitHeld uint8
+
+const (
+	LimitHeldInterval LimitHeld = iota
+	LimitHeldFloor
+	LimitHeldCeiling
+	LimitHeldInFlight
+	NumLimitHeld
+)
+
+var limitHeldNames = [NumLimitHeld]string{"interval", "floor", "ceiling", "in-flight"}
+
+func (h LimitHeld) String() string {
+	if h < NumLimitHeld {
+		return limitHeldNames[h]
+	}
+	return "?"
+}
+
+type LimitPlant uint8
+
+const (
+	LimitPlantNoFloor LimitPlant = 1 << iota
+	LimitPlantNoCeiling
+	LimitPlantNoInterval
+	LimitPlantNoMaxStep
+	LimitPlantNoInFlightRule
+	LimitPlantAccountAfter
+)
+
+type LimitConfig struct {
+	Adaptive    bool
+	Floor       int
+	Ceiling     int
+	Threshold   Time
+	MaxStep     int
+	MinInterval Time
+	Plant       LimitPlant
+}
+
+func (c LimitConfig) WithDefaults() LimitConfig {
+	if c.Ceiling == 0 {
+		c.Ceiling = MaxFairLimit
+	}
+	if c.Floor == 0 {
+		c.Floor = min(DefaultLimitFloor, max(c.Ceiling, 1))
+	}
+	if c.Threshold == 0 {
+		c.Threshold = DefaultLimitThreshold
+	}
+	if c.MaxStep == 0 {
+		c.MaxStep = DefaultLimitMaxStep
+	}
+	if c.MinInterval == 0 {
+		c.MinInterval = DefaultLimitMinInterval
+	}
+	return c
+}
+
+func (c LimitConfig) Validate() error {
+	var errs []error
+	bad := func(key, format string, args ...any) {
+		errs = append(errs, fmt.Errorf("%w: %s: %s", ErrConfig, key, fmt.Sprintf(format, args...)))
+	}
+	if c.Ceiling < 1 || c.Ceiling > MaxFairLimit {
+		bad("pool.connections", "the limit's ceiling must be 1 to %d, got %d", MaxFairLimit, c.Ceiling)
+	}
+	if c.Floor < 1 || c.Floor > MaxFairLimit {
+		bad("limit.floor", "must be 1 to %d (0 means %d), got %d", MaxFairLimit, DefaultLimitFloor, c.Floor)
+	} else if c.Floor > c.Ceiling && c.Ceiling >= 1 {
+		bad("limit.floor", "%d is above the ceiling pool.connections %d", c.Floor, c.Ceiling)
+	}
+	if c.Threshold < 1 || c.Threshold > MaxLimitThreshold {
+		bad("limit.threshold", "must be 1ns to %ds, got %dns", MaxLimitThreshold/Second, c.Threshold)
+	}
+	if c.MaxStep < 1 || c.MaxStep > MaxFairLimit {
+		bad("limit.max_step", "must be 1 to %d (0 means %d), got %d", MaxFairLimit, DefaultLimitMaxStep, c.MaxStep)
+	}
+	if c.MinInterval < 1 || c.MinInterval > MaxLimitMinInterval {
+		bad("limit.min_interval", "must be 1ns to %ds, got %dns", MaxLimitMinInterval/Second, c.MinInterval)
+	}
+	return errors.Join(errs...)
+}
+
+type limitCounters struct {
+	sent          int64
+	under         int64
+	over          int64
+	timeouts      int64
+	connLost      int64
+	notSignal     [NumNotSignals]int64
+	increases     int64
+	increaseSteps int64
+	decreases     [NumLimitCauses]int64
+	decreaseSteps int64
+	held          [NumLimitHeld]int64
+	reversals     int64
+	atFloor       Time
+}
+
+type Limit struct {
+	cfg          LimitConfig
+	limit        int
+	start        int
+	lowest       int
+	last         Time
+	lastDecrease Time
+	decreased    bool
+	direction    int
+	c            limitCounters
+}
+
+func NewLimit(cfg LimitConfig) (*Limit, error) {
+	cfg = cfg.WithDefaults()
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	return &Limit{cfg: cfg, limit: cfg.Ceiling, start: cfg.Ceiling, lowest: cfg.Ceiling}, nil
+}
+
+func (l *Limit) Config() LimitConfig { return l.cfg }
+
+func (l *Limit) Limit() int { return l.limit }
+
+func (l *Limit) Outstanding() int64 { return l.c.sent - l.ended() }
+
+func (l *Limit) ended() int64 {
+	n := l.c.under + l.c.over + l.c.timeouts + l.c.connLost
+	for _, v := range l.c.notSignal {
+		n += v
+	}
+	return n
+}
+
+func (l *Limit) AtFloor() bool { return l.cfg.Floor < l.cfg.Ceiling && l.limit <= l.cfg.Floor }
+
+func (l *Limit) begin(now Time) Time {
+	now = max(now, l.last)
+	if l.cfg.Plant&LimitPlantAccountAfter == 0 {
+		l.account(now)
+	}
+	return now
+}
+
+func (l *Limit) end(now Time) {
+	if l.cfg.Plant&LimitPlantAccountAfter != 0 {
+		l.account(now)
+	}
+}
+
+func (l *Limit) account(now Time) {
+	if now <= l.last {
+		return
+	}
+	if l.AtFloor() {
+		l.c.atFloor += now - l.last
+	}
+	l.last = now
+}
+
+func (l *Limit) Advance(now Time) {
+	l.end(l.begin(now))
+}
+
+func (l *Limit) Sent(now Time) {
+	now = l.begin(now)
+	l.c.sent++
+	l.end(now)
+}
+
+func (l *Limit) Sample(now, rtt Time, inFlight int, errorReply bool) int {
+	now = l.begin(now)
+	switch {
+	case rtt <= l.cfg.Threshold:
+		l.c.under++
+		l.increase(inFlight)
+	case errorReply:
+		l.c.notSignal[NotSignalErrorReply]++
+	default:
+		l.c.over++
+		l.decrease(now, CauseLatency)
+	}
+	l.end(now)
+	return l.limit
+}
+
+func (l *Limit) Timeout(now Time) int {
+	now = l.begin(now)
+	l.c.timeouts++
+	l.decrease(now, CauseTimeout)
+	l.end(now)
+	return l.limit
+}
+
+func (l *Limit) ConnectionLost(now Time) int {
+	now = l.begin(now)
+	l.c.connLost++
+	l.decrease(now, CauseConnection)
+	l.end(now)
+	return l.limit
+}
+
+func (l *Limit) Ignore(now Time, why NotSignal) {
+	now = l.begin(now)
+	if why < NumNotSignals {
+		l.c.notSignal[why]++
+	}
+	l.end(now)
+}
+
+func (l *Limit) increase(inFlight int) {
+	if l.limit >= l.cfg.Ceiling && l.cfg.Plant&LimitPlantNoCeiling == 0 || l.limit >= MaxFairLimit {
+		l.c.held[LimitHeldCeiling]++
+		return
+	}
+	if 2*int64(inFlight) < int64(l.limit) && l.cfg.Plant&LimitPlantNoInFlightRule == 0 {
+		l.c.held[LimitHeldInFlight]++
+		return
+	}
+	l.move(1)
+	l.c.increases++
+	l.c.increaseSteps++
+}
+
+func (l *Limit) decrease(now Time, cause LimitCause) {
+	if l.decreased && now-l.lastDecrease < l.cfg.MinInterval && l.cfg.Plant&LimitPlantNoInterval == 0 {
+		l.c.held[LimitHeldInterval]++
+		return
+	}
+	floor := l.cfg.Floor
+	if l.cfg.Plant&LimitPlantNoFloor != 0 {
+		floor = 1
+	}
+	if l.limit <= floor {
+		l.c.held[LimitHeldFloor]++
+		return
+	}
+	next := max(l.limit-DecreaseStep(l.limit, l.maxStep()), floor)
+	steps := l.limit - next
+	l.move(-steps)
+	l.c.decreases[cause]++
+	l.c.decreaseSteps += int64(steps)
+	l.lastDecrease, l.decreased = now, true
+	l.lowest = min(l.lowest, l.limit)
+}
+
+func (l *Limit) maxStep() int {
+	if l.cfg.Plant&LimitPlantNoMaxStep != 0 {
+		return math.MaxInt32
+	}
+	return l.cfg.MaxStep
+}
+
+func DecreaseStep(limit, maxStep int) int {
+	return min(max(1, limit-limit*LimitDecreaseNum/LimitDecreaseDen), maxStep)
+}
+
+func (l *Limit) move(by int) {
+	dir := 1
+	if by < 0 {
+		dir = -1
+	}
+	if l.direction != 0 && l.direction != dir {
+		l.c.reversals++
+	}
+	l.direction = dir
+	l.limit += by
+}
+
+type LimitSnapshot struct {
+	On            bool
+	Limit         int64
+	Floor         int64
+	Ceiling       int64
+	Start         int64
+	Lowest        int64
+	Threshold     int64
+	MaxStep       int64
+	MinInterval   int64
+	AtFloor       bool
+	Sent          int64
+	Outstanding   int64
+	SamplesUnder  int64
+	SamplesOver   int64
+	Timeouts      int64
+	ConnLost      int64
+	NotSignal     [NumNotSignals]int64
+	Increases     int64
+	IncreaseSteps int64
+	Decreases     [NumLimitCauses]int64
+	DecreaseSteps int64
+	Held          [NumLimitHeld]int64
+	Reversals     int64
+	TimeAtFloor   int64
+}
+
+func (l *Limit) Snapshot() LimitSnapshot {
+	return LimitSnapshot{On: true, Limit: int64(l.limit), Floor: int64(l.cfg.Floor), Ceiling: int64(l.cfg.Ceiling), Start: int64(l.start),
+		Lowest: int64(l.lowest), Threshold: l.cfg.Threshold, MaxStep: int64(l.cfg.MaxStep), MinInterval: l.cfg.MinInterval,
+		AtFloor: l.AtFloor(), Sent: l.c.sent, Outstanding: l.Outstanding(), SamplesUnder: l.c.under, SamplesOver: l.c.over,
+		Timeouts: l.c.timeouts, ConnLost: l.c.connLost, NotSignal: l.c.notSignal, Increases: l.c.increases,
+		IncreaseSteps: l.c.increaseSteps, Decreases: l.c.decreases, DecreaseSteps: l.c.decreaseSteps, Held: l.c.held,
+		Reversals: l.c.reversals, TimeAtFloor: l.c.atFloor}
+}
+
+func (s LimitSnapshot) DecreasesTotal() int64 {
+	var n int64
+	for _, v := range s.Decreases {
+		n += v
+	}
+	return n
+}
+
+func (s LimitSnapshot) Check() error {
+	if !s.On {
+		return nil
+	}
+	if s.Limit < s.Floor || s.Limit > s.Ceiling {
+		return fmt.Errorf("admission: limit %d outside its floor %d and ceiling %d", s.Limit, s.Floor, s.Ceiling)
+	}
+	if s.Lowest > s.Limit || s.Lowest < s.Floor || s.Lowest > s.Start {
+		return fmt.Errorf("admission: lowest limit %d against limit %d, floor %d, start %d", s.Lowest, s.Limit, s.Floor, s.Start)
+	}
+	if s.IncreaseSteps-s.DecreaseSteps != s.Limit-s.Start {
+		return fmt.Errorf("admission: limit increase steps %d minus decrease steps %d is not limit %d minus start %d",
+			s.IncreaseSteps, s.DecreaseSteps, s.Limit, s.Start)
+	}
+	if s.IncreaseSteps != s.Increases || s.DecreaseSteps < s.DecreasesTotal() || s.DecreaseSteps > s.DecreasesTotal()*s.MaxStep {
+		return fmt.Errorf("admission: %d increases of %d steps, %d decreases of %d steps (max step %d)",
+			s.Increases, s.IncreaseSteps, s.DecreasesTotal(), s.DecreaseSteps, s.MaxStep)
+	}
+	ended := s.SamplesUnder + s.SamplesOver + s.Timeouts + s.ConnLost
+	for _, v := range s.NotSignal {
+		ended += v
+	}
+	if s.Outstanding < 0 || s.Sent != ended+s.Outstanding {
+		return fmt.Errorf("admission: %d statements sent, %d ended as signals or not, %d outstanding", s.Sent, ended, s.Outstanding)
+	}
+	return nil
+}
+
+func (l *Limit) Check() error { return l.Snapshot().Check() }
+
+func (l *Limit) Quiesce() error {
+	if n := l.Outstanding(); n != 0 {
+		return fmt.Errorf("admission: %d statements sent with no outcome reported to the limit", n)
+	}
+	return l.Check()
+}
+
+func (q *Queues) SetAdaptive(l *Limit) bool {
+	if q.fair == nil || l == nil || l.cfg.Ceiling > q.fair.cfg.MaxLeases {
+		return false
+	}
+	q.limit = l
+	q.fair.cfg.Limit = l.limit
+	return true
+}
+
+func (q *Queues) Adaptive() *Limit { return q.limit }
+
+func (q *Queues) applyLimit(now Time) {
+	q.advance(now)
+	q.limit.Advance(now)
+}
+
+func (q *Queues) installLimit() {
+	q.fair.cfg.Limit = q.limit.limit
+}
+
+func (q *Queues) LimitSent(now Time) {
+	if q.limit == nil {
+		return
+	}
+	q.applyLimit(now)
+	q.limit.Sent(now)
+}
+
+func (q *Queues) LimitSample(now, rtt Time, errorReply bool) {
+	if q.limit == nil {
+		return
+	}
+	q.applyLimit(now)
+	q.limit.Sample(now, rtt, q.fair.total, errorReply)
+	q.installLimit()
+}
+
+func (q *Queues) LimitTimeout(now Time) {
+	if q.limit == nil {
+		return
+	}
+	q.applyLimit(now)
+	q.limit.Timeout(now)
+	q.installLimit()
+}
+
+func (q *Queues) LimitConnectionLost(now Time) {
+	if q.limit == nil {
+		return
+	}
+	q.applyLimit(now)
+	q.limit.ConnectionLost(now)
+	q.installLimit()
+}
+
+func (q *Queues) LimitIgnore(now Time, why NotSignal) {
+	if q.limit == nil {
+		return
+	}
+	q.applyLimit(now)
+	q.limit.Ignore(now, why)
+}
+
+func (q *Queues) limitCheck() error {
+	if q.limit == nil {
+		return nil
+	}
+	if q.fair == nil || q.limit.limit != q.fair.cfg.Limit {
+		return fmt.Errorf("admission: the adaptive limit holds %d, the dispatcher enforces %d", q.limit.limit, q.Limit())
+	}
+	return q.limit.Check()
+}
+
+func (q *Queues) limitQuiesce() error {
+	if q.limit == nil {
+		return nil
+	}
+	return q.limit.Quiesce()
+}
