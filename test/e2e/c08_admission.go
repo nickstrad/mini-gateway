@@ -61,6 +61,7 @@ type AdmSpec struct {
 	TotalCap  int
 	Recovery  bool
 	Plant     admission.Plant
+	Stack     bool
 }
 
 // AdmSample captures admission, engine, and workload snapshots at a phase boundary.
@@ -89,8 +90,12 @@ func (s AdmSpec) interval() time.Duration {
 func (s AdmSpec) duration() time.Duration { return time.Duration(s.Phases) * AdmPhase }
 
 func (s AdmSpec) engine() proxy.Config {
-	return proxy.Config{Connections: AdmConns, QueueCap: s.TotalCap, MaxClients: 2 * s.Clients, MaxStartup: 2 * s.Clients,
+	c := proxy.Config{Connections: AdmConns, QueueCap: s.TotalCap, MaxClients: 2 * s.Clients, MaxStartup: 2 * s.Clients,
 		Admission: admission.Config{Rule: s.Arm.Rule, LIFO: s.Arm.LIFO, TenantCapacity: s.TenantCap, Plant: s.Plant, Detail: true}}
+	if s.Stack {
+		fullStack(&c)
+	}
+	return c
 }
 
 func (s AdmSpec) workload(addr string) workload.Config {

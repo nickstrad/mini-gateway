@@ -517,3 +517,33 @@ func TestLimitAndGateConserveOnEveryExitPath(t *testing.T) {
 		})
 	}
 }
+
+func TestCanaryLimitFedQueueWaitIsCaughtByItsSignalSource(t *testing.T) {
+	for name, plant := range map[string]proxy.Plant{"round-trip": 0, "planted-queue-wait": proxy.PlantLimitFeedsQueueWait} {
+		t.Run(name, func(t *testing.T) {
+			r := limitRig(t, 2, func(c *proxy.Config) { c.Plant |= plant })
+			first := r.lease(10, 0, "BEGIN")
+			second := r.lease(11, 0, "BEGIN")
+			r.db(first, complete("BEGIN", 'T'))
+			r.db(second, complete("BEGIN", 'T'))
+			r.login(12, 1)
+			r.q(12, "SELECT 1")
+			r.now += proxy.Instant(4 * limitThreshold)
+			r.q(10, "COMMIT")
+			r.db(first, complete("COMMIT", 'I'))
+			a := r.db(first, complete("DISCARD ALL", 'I'))
+			if !bytes.HasSuffix(written(a, proxy.ActDBWrite, first), query("SELECT 1")) {
+				t.Fatal("premise: the queued request was not lent")
+			}
+			before := limitOf(r.e)
+			r.db(first, complete("SELECT 1", 'I'))
+			s := limitOf(r.e)
+			if plant == 0 && (s.SamplesUnder != before.SamplesUnder+1 || s.DecreasesTotal() != before.DecreasesTotal()) {
+				t.Fatalf("a fast statement after a long queue wait counted as slow: %+v", s)
+			}
+			if plant != 0 && s.SamplesOver != before.SamplesOver+1 {
+				t.Fatalf("planted: queue wait was not the signal: %+v", s)
+			}
+		})
+	}
+}

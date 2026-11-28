@@ -64,7 +64,8 @@ func shortSkipped() []string {
 			out = append(out, sc.Spec.Name)
 		}
 	}
-	return append(out, e2e.FairScenarios()...)
+	out = append(out, e2e.FairScenarios()...)
+	return append(out, e2e.LimitScenarios()...)
 }
 
 func inParallel[T any](n int, work func(int) T) []T {
@@ -112,5 +113,10 @@ func engineRuns(dir string) error {
 	}
 	fair, err := e2e.FairBaseline(dir, !testing.Short())
 	baselineFinals = append(baselineFinals, fair...)
+	if err != nil {
+		return err
+	}
+	limit, err := e2e.LimitBaseline(dir, !testing.Short())
+	baselineFinals = append(baselineFinals, limit...)
 	return err
 }

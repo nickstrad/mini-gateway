@@ -69,6 +69,7 @@ type Spec struct {
 	Path      *PathPlan
 	Flush     time.Duration
 	Admission admission.Config
+	Limit     admission.LimitConfig
 }
 
 // ClientResult records the tokenized startup messages, per-step replies, elapsed

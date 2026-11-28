@@ -91,6 +91,8 @@ type GatewayOpts struct {
 	MaxStartup int
 	MaxClients int
 	Queue      map[string]any
+	Limit      map[string]any
+	RateGate   map[string]any
 }
 
 // Gateway represents a running mini-gateway process (or in-process shell for ablations).
@@ -163,6 +165,12 @@ func (env *RealEnv) gatewayConfig(o GatewayOpts, dir string) map[string]any {
 	}
 	if o.ClientTLS == "off" {
 		cfg["client_tls"] = map[string]any{"mode": "off"}
+	}
+	if o.Limit != nil {
+		cfg["limit"] = o.Limit
+	}
+	if o.RateGate != nil {
+		cfg["rate_gate"] = o.RateGate
 	}
 	env.poolConfig(o, cfg)
 	return cfg
@@ -370,7 +378,7 @@ const TierRPrefix = "tierr-"
 func TierRScenarios() []string {
 	return []string{"tierr-results", "tierr-fragment", "tierr-tx-integrity", "tierr-reject-list", "tierr-session-state",
 		"tierr-client-vanish", "tierr-db-killed", "tierr-slow-reader", "tierr-queue-full", "tierr-silent-db", "tierr-tls",
-		"tierr-backend-tls", "tierr-smoke", "tierr-admission-overload", "tierr-fair-noisy"}
+		"tierr-backend-tls", "tierr-smoke", "tierr-admission-overload", "tierr-fair-noisy", "tierr-limit-stall"}
 }
 
 func (env *RealEnv) poolConfig(o GatewayOpts, cfg map[string]any) {

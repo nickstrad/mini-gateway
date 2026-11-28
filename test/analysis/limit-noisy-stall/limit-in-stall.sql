@@ -1,0 +1,25 @@
+-- requires: admission.limit admission.limit_adaptive
+-- claim: limit-noisy-stall: in every adaptive arm the limit gauge never rises between two flushes inside the stall (400ms to 600ms of virtual time), stays between its floor and its ceiling in every flush, and its lowest value never rises.
+SELECT run_id || ': schema_version ' || schema_version AS violation FROM runs WHERE schema_version <> 1
+UNION ALL
+(WITH l AS (
+    SELECT m.run_id, m.flush_seq, m.t_ns,
+           max(m.value) FILTER (WHERE m.metric = 'limit') AS lim,
+           max(m.value) FILTER (WHERE m.metric = 'limit_floor') AS floor,
+           max(m.value) FILTER (WHERE m.metric = 'limit_ceiling') AS ceiling,
+           max(m.value) FILTER (WHERE m.metric = 'limit_lowest') AS lowest,
+           max(m.value) FILTER (WHERE m.metric = 'limit_adaptive') AS adaptive
+    FROM metrics m JOIN runs r USING (run_id)
+    WHERE r.scenario = 'limit-noisy-stall' AND m.component = 'admission'
+    GROUP BY m.run_id, m.flush_seq, m.t_ns
+), s AS (
+    SELECT *, lag(lim) OVER (PARTITION BY run_id ORDER BY flush_seq) AS prev,
+              lag(t_ns) OVER (PARTITION BY run_id ORDER BY flush_seq) AS prev_t,
+              lag(lowest) OVER (PARTITION BY run_id ORDER BY flush_seq) AS prev_lowest
+    FROM l WHERE adaptive = 1
+)
+SELECT run_id || ' flush ' || flush_seq || ' at ' || t_ns || 'ns: limit ' || lim || ' (before ' || coalesce(prev, -1) || '), floor ' || floor || ', ceiling ' || ceiling || ', lowest ' || lowest
+FROM s
+WHERE (prev_t >= 400000000 AND t_ns <= 600000000 AND lim > prev) OR lim < floor OR lim > ceiling OR lowest > prev_lowest OR lowest > lim)
+UNION ALL
+SELECT 'no adaptive run of limit-noisy-stall' WHERE NOT EXISTS (SELECT 1 FROM runs WHERE scenario = 'limit-noisy-stall' AND arm = 'adaptive');

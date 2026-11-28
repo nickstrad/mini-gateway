@@ -481,3 +481,38 @@ func caughtLimitPlant(p LimitPlant) error {
 	}
 	return nil
 }
+
+func TestLimitIsTheSameWhetherOrNotTheQueueSheds(t *testing.T) {
+	build := func() *Queues {
+		q := fairQueues(t, 6)
+		l, _ := NewLimit(LimitConfig{Adaptive: true, Floor: 1, Ceiling: 6, Threshold: 10 * Millisecond, MinInterval: 5 * Millisecond})
+		q.SetAdaptive(l)
+		for range 6 {
+			q.LeaseStart(0, "a")
+		}
+		return q
+	}
+	quiet, shedding := build(), build()
+	r := rand.New(rand.NewPCG(4, 4))
+	var id int64
+	for i := range 400 {
+		now := Time(i) * Millisecond
+		rtt := Time(r.IntN(20)) * Millisecond
+		for _, q := range []*Queues{quiet, shedding} {
+			q.LimitSent(now)
+			q.LimitSample(now, rtt, false)
+		}
+		for range 4 {
+			id++
+			shedding.Push(now, "flood", id)
+		}
+		for _, ok := shedding.TakeShed(); ok; _, ok = shedding.TakeShed() {
+		}
+		if quiet.Limit() != shedding.Limit() {
+			t.Fatalf("at %dms the limit is %d without sheds and %d with them", i, quiet.Limit(), shedding.Limit())
+		}
+	}
+	if shedding.ShedCount() == 0 || quiet.Adaptive().Snapshot().DecreasesTotal() == 0 || quiet.Adaptive().Snapshot().Increases == 0 {
+		t.Fatalf("premise: sheds %d, %+v", shedding.ShedCount(), quiet.Adaptive().Snapshot())
+	}
+}
