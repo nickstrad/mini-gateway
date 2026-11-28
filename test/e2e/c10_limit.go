@@ -92,6 +92,11 @@ var (
 	LimitArmCalm     = LimitArm{Name: "calm", Rule: admission.RuleTimeout, Flood: true, FloodPerS: LimitCalmPerS, Threshold: LimitCalmThreshold}
 )
 
+const (
+	LimitStallScenario = "limit-noisy-stall"
+	LimitCalmScenario  = "limit-calm-stall"
+)
+
 type LimitKind uint8
 
 const (
@@ -109,7 +114,11 @@ type LimitSpec struct {
 }
 
 func StallSpec(arm LimitArm) LimitSpec {
-	return LimitSpec{Scenario: "limit-noisy-stall", Kind: LimitStallKind, Arm: arm, Stall: true}
+	scenario := LimitStallScenario
+	if arm.Name == LimitArmCalm.Name {
+		scenario = LimitCalmScenario
+	}
+	return LimitSpec{Scenario: scenario, Kind: LimitStallKind, Arm: arm, Stall: true}
 }
 
 func DefaultsSpec(arm LimitArm, stall time.Duration) LimitSpec {
@@ -395,7 +404,8 @@ func RunLimit(spec LimitSpec, seed int64, dir, replay string) (*LimitRun, error)
 }
 
 func LimitScenarios() []string {
-	return []string{StallSpec(LimitArmAdaptive).Scenario, GateSpec(LimitArmGateOn).Scenario, DefaultsSpec(LimitArmAdaptive, LimitStall).Scenario}
+	return []string{StallSpec(LimitArmAdaptive).Scenario, StallSpec(LimitArmCalm).Scenario, GateSpec(LimitArmGateOn).Scenario,
+		DefaultsSpec(LimitArmAdaptive, LimitStall).Scenario}
 }
 
 func limitBaselineSpecs() []LimitSpec {
