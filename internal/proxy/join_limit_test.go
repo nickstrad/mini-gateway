@@ -721,3 +721,27 @@ func TestJoinQuiesceChecksTheGateBooksAndShutdownEmptiesTheGate(t *testing.T) {
 		t.Fatalf("%d gate states after Shutdown", n)
 	}
 }
+
+func TestJoinInvariantsCatchAPoolCoreThatDisagreesWithTheEngine(t *testing.T) {
+	var cp *proxy.CorePool
+	r := limitJoinRig(t, 2, coalesce.JoinStrict, func(c *proxy.Config) {
+		pc := *c.Pool
+		pc.Cap = c.Connections
+		p, err := proxy.NewCorePool(pc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cp = p
+		c.Seams.Pool = cp
+	})
+	r.idleConn(10)
+	if err := r.e.Invariants(); err != nil {
+		t.Fatalf("premise: %v", err)
+	}
+	if _, ok := cp.Checkout(r.now, "x"); !ok {
+		t.Fatal("premise: no idle connection to take behind the engine's back")
+	}
+	if err := r.e.Invariants(); err == nil || !bytes.Contains([]byte(err.Error()), []byte("pool core")) {
+		t.Fatalf("a connection the pool core lent behind the engine's back passed Engine.Invariants: %v", err)
+	}
+}
