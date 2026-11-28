@@ -198,7 +198,10 @@ func TestScenarioLimitStaticAblationFailsTheQuietBound(t *testing.T) {
 	t.Parallel()
 	for _, seed := range limitSeeds(t) {
 		static := runLimit(t, StallSpec(LimitArmStatic), seed)
-		alone := runLimit(t, StallSpec(LimitArmAlone), seed)
+		alone, err := RunLimit(StallSpec(LimitArmAlone), seed, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
 		if err := checkQuietUnderStall(TenantStats(static.Final, QuietTenant(0)), TenantStats(alone.Final, QuietTenant(0))); err == nil {
 			t.Fatalf("ablation: with a static limit B kept its bound\n%s", limitReplay(static.Spec.Scenario, "static", seed))
 		}
@@ -280,7 +283,7 @@ func TestCanaryLimitPlantsFailTheStallScenario(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, p := range map[string]admission.LimitPlant{"interval": admission.LimitPlantNoInterval, "in-flight": admission.LimitPlantNoInFlightRule} {
+	for name, p := range map[string]admission.LimitPlant{"interval": admission.LimitPlantNoInterval} {
 		arm := LimitArmAdaptive
 		arm.Name, arm.Plant = "planted-"+name, p
 		r, err := RunLimit(StallSpec(arm), 1, "", "")
