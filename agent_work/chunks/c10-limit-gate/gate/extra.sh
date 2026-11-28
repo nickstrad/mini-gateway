@@ -7,7 +7,7 @@
 #    the time-at-floor ordering and the GCRA burst bound, eviction and heap (core property
 #    runs); the signal source fed queue wait, the pause counted, the statement not reported and
 #    the Engine.Invariants blocks (engine); the stall scenario with queue wait as its signal and
-#    with the floor and interval plants (scenario).
+#    with the interval plant (scenario, TestCanaryLimitPlantsFailTheStallScenario).
 set -u
 root=$(cd "$(dirname "$0")/../../../.." && pwd -P)
 cd "$root" || exit 2
