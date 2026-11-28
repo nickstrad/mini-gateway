@@ -91,6 +91,12 @@ func (e *Engine) limitNow() admission.Time {
 	return admission.Time(e.now)
 }
 
+func (e *Engine) limitAccount() {
+	if q := e.adaptiveCore(); q != nil {
+		q.LimitAccount(e.limitNow())
+	}
+}
+
 func (e *Engine) limitSent() {
 	if q := e.adaptiveCore(); q != nil && e.cfg.Plant&PlantLimitSkipsSent == 0 {
 		q.LimitSent(e.limitNow())

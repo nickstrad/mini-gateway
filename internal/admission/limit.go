@@ -416,7 +416,12 @@ func (q *Queues) Adaptive() *Limit { return q.limit }
 
 func (q *Queues) applyLimit(now Time) {
 	q.advance(now)
-	q.limit.Advance(now)
+}
+
+func (q *Queues) LimitAccount(now Time) {
+	if q.limit != nil {
+		q.limit.Advance(now)
+	}
 }
 
 func (q *Queues) installLimit() {

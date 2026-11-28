@@ -441,61 +441,82 @@ func TestGateOffNeverRefusesAndKeepsNoState(t *testing.T) {
 	}
 }
 
-func TestLimitAndGateConserveOnEveryExitPath(t *testing.T) {
-	paths := map[string]func(r *coreRig){
-		"shed-by-the-rule": func(r *coreRig) {
+type exitPath struct {
+	run     func(r *coreRig)
+	premise func(s proxy.Snapshot, as admission.Snapshot) bool
+}
+
+func exitPaths() map[string]exitPath {
+	return map[string]exitPath{
+		"shed-by-the-rule": {func(r *coreRig) {
 			r.lease(10, 0, "SELECT 1")
 			r.login(11, 0)
 			r.q(11, "SELECT 2")
 			r.login(12, 0)
 			r.q(12, "SELECT 3")
 			r.tick(20 * time.Second)
-		},
-		"cancel-while-queued": func(r *coreRig) {
+		}, func(_ proxy.Snapshot, as admission.Snapshot) bool { return as.Shed[admission.ReasonRule] > 0 }},
+		"cancel-while-queued": {func(r *coreRig) {
 			r.lease(10, 0, "SELECT 1")
 			r.login(11, 0)
 			r.q(11, "SELECT 2")
 			r.run(r.cancelFrom(30, r.clientKey(11)))
-		},
-		"gone-while-queued": func(r *coreRig) {
+		}, func(s proxy.Snapshot, as admission.Snapshot) bool {
+			return as.Removed > 0 && as.ShedTotal() == 0 && s.CancelsQueued > 0
+		}},
+		"gone-while-queued": {func(r *coreRig) {
 			r.lease(10, 0, "SELECT 1")
 			r.login(11, 0)
 			r.q(11, "SELECT 2")
 			r.run(r.ev(proxy.EvClientClosed, 11, nil, 0))
-		},
-		"breaker-flush": func(r *coreRig) {
+		}, func(_ proxy.Snapshot, as admission.Snapshot) bool { return as.Removed > 0 && as.ShedTotal() == 0 }},
+		"breaker-flush": {func(r *coreRig) {
 			id := r.lease(10, 0, "SELECT 1")
 			r.login(11, 0)
 			r.q(11, "SELECT 2")
 			r.run(r.ev(proxy.EvDBClosed, id, nil, 0))
-			for range 6 {
+			for range 40 {
+				if r.e.Snapshot().BreakerFlushed > 0 {
+					return
+				}
 				for _, d := range r.dbs {
 					r.run(r.ev(proxy.EvDBDialFailed, d, nil, 0))
 				}
-				r.tick(200 * time.Millisecond)
+				r.tick(5 * time.Millisecond)
 			}
-		},
-		"lease-ended-by-its-client": func(r *coreRig) {
+		}, func(s proxy.Snapshot, as admission.Snapshot) bool {
+			return s.BreakerFlushed > 0 && as.Shed[admission.ReasonBreaker] > 0 && as.Shed[admission.ReasonRule] == 0
+		}},
+		"lease-ended-by-its-client": {func(r *coreRig) {
 			id := r.lease(10, 0, "BEGIN")
 			r.db(id, complete("BEGIN", 'T'))
 			r.run(r.ev(proxy.EvClientClosed, 10, nil, 0))
-		},
-		"gate-refusal": func(r *coreRig) {
+		}, func(s proxy.Snapshot, _ admission.Snapshot) bool {
+			return s.LeasesEnded == 1 && s.LeasesEndedReset == 0
+		}},
+		"gate-refusal": {func(r *coreRig) {
 			for i := range 6 {
 				r.login(proxy.ConnID(10+i), 0)
 				r.q(proxy.ConnID(10+i), "SELECT 1")
 			}
-		},
+		}, func(s proxy.Snapshot, as admission.Snapshot) bool {
+			return as.Gate.RefusedTotal() > 0 && s.StageRefuse[proxy.StageRate] == as.Gate.RefusedTotal()
+		}},
 	}
-	for name, path := range paths {
+}
+
+func TestLimitAndGateConserveOnEveryExitPath(t *testing.T) {
+	for name, path := range exitPaths() {
 		t.Run(name, func(t *testing.T) {
 			r := limitRig(t, 1, func(c *proxy.Config) {
 				c.Admission = admission.Config{Rule: admission.RuleTimeout, LIFO: admission.LIFOOff}
 				c.Rate = admission.GateConfig{Rate: 1000, Burst: 4}
 				c.Pool = &pool.Config{RatePerSec: 1000, NoJitter: true, BreakerFailures: 2}
 			})
-			path(r)
-			r.agree()
+			path.run(r)
+			if s, as := r.agree(); !path.premise(s, as) {
+				t.Fatalf("premise: the exit %s did not occur: engine %+v, admission shed %v removed %d, gate %+v", name, s, as.Shed, as.Removed, as.Gate)
+			}
 			r.run(r.e.Shutdown(r.now, nil))
 			s, as := r.e.Snapshot(), r.e.AdmissionSnapshot()
 			if err := r.e.Invariants(); err != nil {
@@ -513,9 +534,6 @@ func TestLimitAndGateConserveOnEveryExitPath(t *testing.T) {
 			}
 			if as.Gate.RefusedTotal() != s.StageRefuse[proxy.StageRate] || as.Gate.Arrivals != as.Gate.Allows+as.Gate.RefusedTotal() {
 				t.Fatalf("%s: gate %+v, stage refused %d", name, as.Gate, s.StageRefuse[proxy.StageRate])
-			}
-			if name == "gate-refusal" && as.Gate.RefusedTotal() == 0 {
-				t.Fatal("premise: no refusal")
 			}
 		})
 	}
@@ -562,5 +580,108 @@ func TestLimitThresholdDefaultNestsBelowAShortStatementDeadline(t *testing.T) {
 	c = proxy.Config{Timeouts: proxy.Timeouts{Statement: 100 * time.Millisecond, CheckTimeout: 50 * time.Millisecond, LimitThreshold: 100 * time.Millisecond}}.WithDefaults()
 	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "limit.threshold") {
 		t.Fatalf("an explicit threshold at the statement deadline: %v", err)
+	}
+}
+
+func TestLimitRestartsWhereItIsAfterABreakerOpenAndCloseAndRisesOnePerCompletion(t *testing.T) {
+	r := limitRig(t, 4, func(c *proxy.Config) {
+		c.Pool = &pool.Config{RatePerSec: 1000, NoJitter: true, BreakerFailures: 2}
+		c.QueueCap = 16
+	})
+	var ids []proxy.ConnID
+	for i := range 4 {
+		ids = append(ids, r.lease(proxy.ConnID(10+i), i%3, "SELECT 1"))
+	}
+	for _, id := range ids {
+		r.now += proxy.Instant(2 * time.Millisecond)
+		r.run(r.ev(proxy.EvDBClosed, id, nil, 0))
+	}
+	before := limitOf(r.e)
+	if before.Limit != 1 || before.Decreases[admission.CauseConnection] != 3 {
+		t.Fatalf("premise: four lost statements left the limit at %d with decreases %v", before.Limit, before.Decreases)
+	}
+	r.login(20, 0)
+	r.q(20, "SELECT 2")
+	for i := 0; i < 8 && r.pool().Breaker != int64(pool.BreakerOpen); i++ {
+		r.run(r.ev(proxy.EvDBDialFailed, r.dbs[len(r.dbs)-1], nil, 0))
+		r.tick(time.Millisecond)
+	}
+	if r.pool().Breaker != int64(pool.BreakerOpen) {
+		t.Fatalf("premise: the breaker did not open, state %d", r.pool().Breaker)
+	}
+	r.tick(pool.DefaultBreakerOpenFor / 2)
+	if s := limitOf(r.e); s.Limit != before.Limit || s.Sent != before.Sent {
+		t.Fatalf("the limit moved while the breaker was open: %+v", s)
+	}
+	r.tick(pool.DefaultBreakerOpenFor)
+	r.login(21, 1)
+	r.q(21, "SELECT 1")
+	trial := r.dbs[len(r.dbs)-1]
+	a := r.open(trial)
+	if !bytes.HasSuffix(written(a, proxy.ActDBWrite, trial), query("SELECT 1")) || r.pool().Breaker != int64(pool.BreakerClosed) || r.pool().BreakerTrials != 1 {
+		t.Fatalf("premise: the half-open trial did not close the breaker: wrote %q, state %d, trials %d", written(a, proxy.ActDBWrite, trial),
+			r.pool().Breaker, r.pool().BreakerTrials)
+	}
+	if l := limitOf(r.e).Limit; l != before.Limit {
+		t.Fatalf("after the breaker closed the limit is %d, it was %d", l, before.Limit)
+	}
+	for i := range 3 {
+		r.login(proxy.ConnID(30+i), i%3)
+		r.q(proxy.ConnID(30+i), "SELECT 1")
+	}
+	opened := map[proxy.ConnID]bool{trial: true}
+	completions, last := int64(0), before.Limit
+	for step := 0; step < 200 && limitOf(r.e).Limit < 4; step++ {
+		r.tick(time.Millisecond)
+		for _, id := range r.dbs {
+			if !opened[id] {
+				opened[id] = true
+				r.open(id)
+			}
+		}
+		for _, id := range r.dbs {
+			c, ok := r.e.LentTo(id)
+			if !ok {
+				continue
+			}
+			r.db(id, complete("SELECT 1", 'I'))
+			completions++
+			if l := limitOf(r.e).Limit; l > last+1 || l < last {
+				t.Fatalf("completion %d moved the limit from %d to %d", completions, last, l)
+			}
+			last = limitOf(r.e).Limit
+			r.db(id, complete("DISCARD ALL", 'I'))
+			r.q(c, "SELECT 1")
+		}
+	}
+	s := limitOf(r.e)
+	if s.Limit != 4 || s.Increases != before.Increases+3 || s.DecreasesTotal() != before.DecreasesTotal() || completions < 3 {
+		t.Fatalf("after %d completions the limit is %d (increases %d -> %d, decreases %d -> %d), want 4 by one per completion", completions, s.Limit,
+			before.Increases, s.Increases, before.DecreasesTotal(), s.DecreasesTotal())
+	}
+	r.agree()
+}
+
+func TestLimitTimeAtFloorCountsQuietTimeAndShutdownWithNoStatements(t *testing.T) {
+	r := limitRig(t, 2, nil)
+	id := r.lease(10, 0, "SELECT 1")
+	r.now += proxy.Instant(limitThreshold + time.Millisecond)
+	r.db(id, complete("SELECT 1", 'I'))
+	r.db(id, complete("DISCARD ALL", 'I'))
+	s := limitOf(r.e)
+	if !s.AtFloor || s.TimeAtFloor != 0 {
+		t.Fatalf("premise: the slow statement did not put the limit at its floor: %+v", s)
+	}
+	floorAt := r.now
+	for range 5 {
+		r.tick(time.Second)
+	}
+	if got, want := limitOf(r.e).TimeAtFloor, int64(r.now-floorAt); got != want {
+		t.Fatalf("after a quiet period of %v the time at floor is %d, want %d", time.Duration(r.now-floorAt), got, want)
+	}
+	r.now += proxy.Instant(3 * time.Second)
+	r.run(r.e.Shutdown(r.now, nil))
+	if got, want := limitOf(r.e).TimeAtFloor, int64(r.now-floorAt); got != want {
+		t.Fatalf("after shutdown the time at floor is %d, want %d", got, want)
 	}
 }

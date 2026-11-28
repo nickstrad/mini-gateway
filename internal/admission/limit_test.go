@@ -516,3 +516,33 @@ func TestLimitIsTheSameWhetherOrNotTheQueueSheds(t *testing.T) {
 		t.Fatalf("premise: sheds %d, %+v", shedding.ShedCount(), quiet.Adaptive().Snapshot())
 	}
 }
+
+func TestLimitTimeAtFloorAdvancesWithTheQueuesWithoutStatements(t *testing.T) {
+	for _, path := range []string{"sweep", "push", "close"} {
+		t.Run(path, func(t *testing.T) {
+			q := fairQueues(t, 4)
+			l := adaptive(t, 2, 4, 8, 10*Millisecond, Millisecond).core()
+			if !q.SetAdaptive(l) {
+				t.Fatal("SetAdaptive refused")
+			}
+			q.LimitTimeout(Millisecond)
+			q.LimitTimeout(2 * Millisecond)
+			if !l.AtFloor() || q.Limit() != 2 {
+				t.Fatalf("premise: the limit %d is not at its floor", q.Limit())
+			}
+			end := 10 * Second
+			switch path {
+			case "sweep":
+				q.Sweep(end / 2)
+				q.Sweep(end)
+			case "push":
+				q.Push(end, "a", 1)
+			case "close":
+				q.Close(end)
+			}
+			if got, want := q.Snapshot().Limit.TimeAtFloor, int64(end-2*Millisecond); got != want {
+				t.Fatalf("time at floor %d after %s at %d, want %d", got, path, end, want)
+			}
+		})
+	}
+}

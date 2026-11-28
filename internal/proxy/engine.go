@@ -249,6 +249,7 @@ func (e *Engine) begin(now Instant, out []Action) {
 		e.now = now
 	}
 	e.out = out
+	e.limitAccount()
 }
 
 func (e *Engine) finish() []Action {
