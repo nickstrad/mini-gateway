@@ -1,0 +1,14 @@
+fuzz: elapsed: 0s, gathering baseline coverage: 0/77 completed
+fuzz: minimizing 39-byte failing input file
+fuzz: elapsed: 0s, gathering baseline coverage: 52/77 completed
+--- FAIL: FuzzLimitOps (0.08s)
+    --- FAIL: FuzzLimitOps (0.00s)
+        fuzz_limit_test.go:47: limit {Adaptive:true Floor:1 Ceiling:3 Threshold:20000000 MaxStep:1 MinInterval:5000000 Plant:32}: op 2 over(48)+240000000 at 720000000: lowest 1 time at floor 240000000, the model gives 1 and 0
+            over(48)+240000000 sent(48)+240000000 over(48)+240000000
+    
+    Failing input written to testdata/fuzz/FuzzLimitOps/8ff6dc2ed4f52c4d
+    To re-run:
+    go test -run=FuzzLimitOps/8ff6dc2ed4f52c4d
+FAIL
+exit status 1
+FAIL	github.com/nickstrad/mini-gateway/internal/admission	0.089s

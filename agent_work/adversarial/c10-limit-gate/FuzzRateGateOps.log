@@ -1,0 +1,15 @@
+fuzz: elapsed: 0s, gathering baseline coverage: 0/75 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 75/75 completed, now fuzzing with 1 workers
+fuzz: minimizing 135-byte failing input file
+fuzz: elapsed: 0s, minimizing
+--- FAIL: FuzzRateGateOps (0.42s)
+    --- FAIL: FuzzRateGateOps (0.00s)
+        fuzz_limit_test.go:72: gate {Rate:50 Burst:3 MaxStates:3 Plant:4}: op 6 t4+1000000 at 52000000: gate false for te, the reference model gives true
+            t0+16000000 t3+16000000 t0+1000000 t1+16000000 t4+1000000 t4+1000000 t4+1000000
+    
+    Failing input written to testdata/fuzz/FuzzRateGateOps/db37b5fcbf1411be
+    To re-run:
+    go test -run=FuzzRateGateOps/db37b5fcbf1411be
+FAIL
+exit status 1
+FAIL	github.com/nickstrad/mini-gateway/internal/admission	0.429s

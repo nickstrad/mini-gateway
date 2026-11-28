@@ -1,0 +1,23 @@
+FuzzLimitOps/8ff6dc2ed4f52c4d plant=none
+ok  	github.com/nickstrad/mini-gateway/internal/admission	0.023s
+
+FuzzLimitOps/8ff6dc2ed4f52c4d plant=limit-account-after
+--- FAIL: FuzzLimitOps (0.00s)
+    --- FAIL: FuzzLimitOps/8ff6dc2ed4f52c4d (0.00s)
+        fuzz_limit_test.go:47: limit {Adaptive:true Floor:1 Ceiling:3 Threshold:20000000 MaxStep:1 MinInterval:5000000 Plant:32}: op 2 over(48)+240000000 at 720000000: lowest 1 time at floor 240000000, the model gives 1 and 0
+            over(48)+240000000 sent(48)+240000000 over(48)+240000000
+FAIL
+FAIL	github.com/nickstrad/mini-gateway/internal/admission	0.012s
+FAIL
+
+FuzzRateGateOps/db37b5fcbf1411be plant=none
+ok  	github.com/nickstrad/mini-gateway/internal/admission	0.009s
+
+FuzzRateGateOps/db37b5fcbf1411be plant=gate-heap-fix
+--- FAIL: FuzzRateGateOps (0.00s)
+    --- FAIL: FuzzRateGateOps/db37b5fcbf1411be (0.00s)
+        fuzz_limit_test.go:72: gate {Rate:50 Burst:3 MaxStates:3 Plant:4}: op 6 t4+1000000 at 52000000: gate false for te, the reference model gives true
+            t0+16000000 t3+16000000 t0+1000000 t1+16000000 t4+1000000 t4+1000000 t4+1000000
+FAIL
+FAIL	github.com/nickstrad/mini-gateway/internal/admission	0.014s
+FAIL
