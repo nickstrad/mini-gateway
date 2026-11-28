@@ -279,10 +279,13 @@ func (c Config) WithDefaults() Config {
 	}{{&t.ClientStartup, d.ClientStartup}, {&t.ClientMidMessage, d.ClientMidMessage}, {&t.ClientIdle, d.ClientIdle},
 		{&t.QueueWait, d.QueueWait}, {&t.DBConnect, d.DBConnect}, {&t.Statement, d.Statement}, {&t.Reset, d.Reset},
 		{&t.ClientWrite, d.ClientWrite}, {&t.RedialDelay, d.RedialDelay}, {&t.IdleInTx, d.IdleInTx}, {&t.Cleanup, d.Cleanup},
-		{&t.CheckTimeout, d.CheckTimeout}, {&t.LimitThreshold, d.LimitThreshold}} {
+		{&t.CheckTimeout, d.CheckTimeout}} {
 		if *p.v == 0 {
 			*p.v = p.def
 		}
+	}
+	if t.LimitThreshold == 0 {
+		t.LimitThreshold = min(d.LimitThreshold, max(t.Statement/2, 1))
 	}
 	return c
 }

@@ -550,3 +550,17 @@ func TestCanaryLimitFedQueueWaitIsCaughtByItsSignalSource(t *testing.T) {
 		})
 	}
 }
+
+func TestLimitThresholdDefaultNestsBelowAShortStatementDeadline(t *testing.T) {
+	c := proxy.Config{Timeouts: proxy.Timeouts{Statement: 100 * time.Millisecond, CheckTimeout: 50 * time.Millisecond}}.WithDefaults()
+	if c.Timeouts.LimitThreshold != 50*time.Millisecond || c.Validate() != nil {
+		t.Fatalf("threshold %v: %v", c.Timeouts.LimitThreshold, c.Validate())
+	}
+	if d := (proxy.Config{}).WithDefaults().Timeouts.LimitThreshold; d != proxy.DefaultLimitThreshold {
+		t.Fatalf("default threshold %v", d)
+	}
+	c = proxy.Config{Timeouts: proxy.Timeouts{Statement: 100 * time.Millisecond, CheckTimeout: 50 * time.Millisecond, LimitThreshold: 100 * time.Millisecond}}.WithDefaults()
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "limit.threshold") {
+		t.Fatalf("an explicit threshold at the statement deadline: %v", err)
+	}
+}
