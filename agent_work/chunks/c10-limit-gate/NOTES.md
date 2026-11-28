@@ -71,8 +71,8 @@ times and `Service.Stalls`.
 7. **Gate.** One rate and one burst for every tenant (no per-tenant overrides). The state lives in the core
    `Gate`, owned by the engine through `CoreRate`. The emission interval is `ceil(1s/rate)` and the tolerance is
    `(burst-1) x emission`. A state with `TAT <= now` carries no debt and decides exactly like no state, so evicting
-   it is exact. Eviction is lazy: at most 4 per arrival from the heap root, plus all expired states at the cap
-   for a newcomer. `Close` at shutdown drops everything. No timer is kept, so item 11 holds. At the cap
+   it is exact. Eviction is lazy: at most 4 paid-off states per arrival from the heap root (`GateEvictPerOp`), plus at most one
+   more for a newcomer at the cap (`evictOne`), so the work per arrival is bounded. `Close` at shutdown drops everything. No timer is kept, so item 11 holds. At the cap
    (`rate_gate.max_tenants`, default 4,096) a new tenant is refused (`53M02`, reason `cap`) while every held
    state carries debt. A tenant can therefore never push another tenant's debt out to gain credit. A TAT that
    saturates at `math.MaxInt64` is treated as infinite debt and is never expired.
@@ -258,7 +258,7 @@ files are listed with their results under "Sweeps".
 
 **Seed 198.** In the adaptive and control-law arms the limit rose at 400.11 ms, 0.11 ms after the stall began.
 The sample was the reply of a statement that had finished in the database just before 400 ms and was still on
-the simulated network (one-way latency 100 +- 50 us). So the behaviour is right (a fast sample raised the limit)
+the simulated network (one-way latency 100 us base plus up to 50 us jitter, so 100 to 150 us). So the behaviour is right (a fast sample raised the limit)
 and the check was too strict: its window started at the stall's first instant. The window now starts 1 ms
 after the stall begins (`LimitReplyGrace`), in Go (`watchLimit`) and in SQL (`limit-in-stall.sql`, with a flush
 added at 401 ms for it). The new window is a subset of the old, so seeds 1 to 197, which passed the old check,
@@ -337,7 +337,7 @@ Counters move: `TestLimitAndGateCountersMoveAndConserveThroughTheMapping`, and t
 
 | What grows | What removes it | Gauge |
 | --- | --- | --- |
-| gate state, one per tenant with debt (TAT > now) | lazy eviction once paid (at most 4 per arrival), all expired states for a newcomer at the cap, `Sweep`, `Close` at shutdown; the cap `rate_gate.max_tenants` | `admission.gate_states` (+ `gate_states_peak`) |
+| gate state, one per tenant with debt (TAT > now) | lazy eviction once paid (at most 4 per arrival, plus at most one more for a newcomer at the cap), `Sweep`, `Close` at shutdown; the cap `rate_gate.max_tenants` | `admission.gate_states` (+ `gate_states_peak`) |
 | per-tenant gate counters | never (cumulative, 4,096 rows, then `other`) | `admission.tenant_gate_arrivals` |
 | the limit | nothing grows: one integer | `admission.limit` |
 
