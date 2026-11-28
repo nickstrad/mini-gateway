@@ -15,7 +15,7 @@ const (
 
 func fairMetrics() []obs.MetricDesc {
 	return []obs.MetricDesc{
-		obs.GaugeDesc("limit", 0, "Most leases in flight at once across tenants (the fair limit; pool.connections)."),
+		obs.GaugeDesc("limit", 0, "Most leases in flight at once across tenants now (the adaptive limit, between limit.floor and pool.connections; pool.connections when it does not adapt)."),
 		obs.GaugeDesc("in_flight", 0, "Leases in flight now across tenants; a transaction held open counts until its lease ends.").AsHeadline(),
 		obs.HighWaterDesc("in_flight_peak", 0, "Most leases in flight at once."),
 		obs.GaugeDesc("active_tenants", 0, "Tenants with a request waiting or a lease in flight now; the limit is divided among them."),

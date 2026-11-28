@@ -92,6 +92,7 @@ func (f *File) resetPolicy() proxy.ResetPolicy {
 func (f *File) poolTimeouts() proxy.Timeouts {
 	t := f.Timeouts.Proxy()
 	t.CheckTimeout = f.Pool.CheckTimeout.D()
+	t.LimitThreshold = f.Limit.Threshold.D()
 	return t
 }
 
@@ -178,6 +179,7 @@ func (f *File) Warnings() []string {
 		if rem := f.Fleet.BackendConnections % n; rem != 0 {
 			out = append(out, "fleet.backend_connections "+strconv.Itoa(f.Fleet.BackendConnections)+" leaves a remainder of "+strconv.Itoa(rem)+" over "+strconv.Itoa(n)+" instances; each takes "+strconv.Itoa(f.Fleet.BackendConnections/n))
 		}
+		out = append(out, f.rateGateWarnings()...)
 		if rem := f.Fleet.ConnectRatePerS % n; rem != 0 {
 			out = append(out, "fleet.connect_rate_per_s "+strconv.Itoa(f.Fleet.ConnectRatePerS)+" leaves a remainder of "+strconv.Itoa(rem)+" over "+strconv.Itoa(n)+" instances; each takes "+strconv.Itoa(f.Fleet.ConnectRatePerS/n))
 		}

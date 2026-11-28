@@ -99,6 +99,8 @@ type File struct {
 	Backend     Backend    `json:"backend"`
 	Breaker     Breaker    `json:"breaker"`
 	Fairness    Fairness   `json:"fairness"`
+	Limit       Limit      `json:"limit"`
+	RateGate    RateGate   `json:"rate_gate"`
 
 	res resolved
 }
