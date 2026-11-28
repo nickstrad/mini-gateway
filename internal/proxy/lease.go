@@ -187,6 +187,8 @@ func (e *Engine) forward(c *client) {
 	req.sent = e.now
 	req.start = d.queued
 	req.relayed = 0
+	req.paused = 0
+	req.errored = false
 	d.got = 0
 	d.cycle.QuerySent()
 	e.limitSent()

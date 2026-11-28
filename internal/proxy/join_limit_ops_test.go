@@ -23,14 +23,15 @@ const (
 	opErrorReply opsKind = numOps + iota
 	opSlowReply
 	opBurst
+	opErrorThenRefuse
 	numLimitOps
 )
 
 var limitOpsProfiles = [][numLimitOps]int{
 	{opSend: 6, opLeave: 1, opRefuse: 3, opLose: 1, opReply: 3, opServer: 3, opOpen: 2, opDialFail: 1, opTime: 3, opBreaker: 1, opCancelDone: 1, opClose: 2,
-		opErrorReply: 1, opSlowReply: 2, opBurst: 2},
+		opErrorReply: 1, opSlowReply: 2, opBurst: 2, opErrorThenRefuse: 1},
 	{opSend: 6, opLeave: 1, opRefuse: 2, opReply: 1, opServer: 4, opOpen: 3, opTime: 4, opBreaker: 1, opCancelDone: 2, opClose: 2,
-		opErrorReply: 1, opSlowReply: 3, opBurst: 1},
+		opErrorReply: 1, opSlowReply: 3, opBurst: 1, opErrorThenRefuse: 1},
 }
 
 var limitOpsIntervals = []time.Duration{time.Millisecond, 10 * time.Millisecond, 100 * time.Millisecond}
@@ -42,6 +43,7 @@ type limitOps struct {
 	lastDec  proxy.Instant
 	decs     int64
 	refused  map[string]int64
+	stale    int64
 }
 
 type limitOpsMoved struct {
@@ -50,6 +52,7 @@ type limitOpsMoved struct {
 	increases, heldFloor, heldIntvl int64
 	errorReplies, clientGone        int64
 	gateRefused, gateAllowed        int64
+	retriedAfterError               int64
 }
 
 func newLimitOpsRig(t *testing.T, seed uint64) *limitOps {
@@ -122,6 +125,8 @@ func (o *limitOps) send(c proxy.ConnID) {
 }
 
 func (o *limitOps) actLimit(k opsKind) {
+	errors := o.limitBooks().NotSignal[admission.NotSignalErrorReply]
+	defer o.cleanReplyIsNoError(k, errors)
 	switch k {
 	case opSend:
 		if c, ok := pick(o.opsRig, o.idleClients()); ok {
@@ -141,6 +146,16 @@ func (o *limitOps) actLimit(k opsKind) {
 			o.take(o.ev(proxy.EvDBWrote, d, nil, n))
 			o.take(o.ev(proxy.EvDBData, d, errorReply, 0))
 		}
+	case opErrorThenRefuse:
+		if d, ok := pick(o.opsRig, sortedKeys(o.reads)); ok {
+			o.note("error then refuse %d", d)
+			asked := o.e.Snapshot().RetryAsked
+			o.take(o.ev(proxy.EvDBData, d, errorOnly, 0))
+			o.take(o.ev(proxy.EvDBWriteRefused, d, nil, 0))
+			o.forget(d)
+			o.take(o.ev(proxy.EvDBClosed, d, nil, 0))
+			o.stale += o.e.Snapshot().RetryAsked - asked
+		}
 	case opSlowReply:
 		d := proxy.Instant(limitThreshold) + proxy.Instant(1+o.rng.IntN(100))*proxy.Instant(time.Millisecond)
 		o.note("slow +%v", time.Duration(d))
@@ -149,6 +164,16 @@ func (o *limitOps) actLimit(k opsKind) {
 		o.act(opReply)
 	default:
 		o.act(k)
+	}
+}
+
+func (o *limitOps) cleanReplyIsNoError(k opsKind, before int64) {
+	o.t.Helper()
+	if k != opReply && k != opSlowReply {
+		return
+	}
+	if n := o.limitBooks().NotSignal[admission.NotSignalErrorReply] - before; n != 0 {
+		o.t.Fatalf("a clean reply ended %d statements as error replies", n)
 	}
 }
 
@@ -182,6 +207,7 @@ func (o *limitOps) moved(m *limitOpsMoved) {
 	g := o.e.RateGate().Snapshot()
 	m.gateRefused += g.Refused[admission.GateRefusedRate]
 	m.gateAllowed += g.Allows
+	m.retriedAfterError += o.stale
 }
 
 func runLimitOpsSequence(t *testing.T, seed uint64, m *limitOpsMoved) {
@@ -220,7 +246,7 @@ func TestJoinLimitRandomFlightsRetriesGateArrivalsAndBreakerTransitionsKeepTheIn
 		"latency decreases": m.decreases[admission.CauseLatency], "timeout decreases": m.decreases[admission.CauseTimeout],
 		"connection decreases": m.decreases[admission.CauseConnection], "increases": m.increases, "decreases held at the floor": m.heldFloor,
 		"decreases held by the interval": m.heldIntvl, "error replies": m.errorReplies, "statements ended by their client": m.clientGone,
-		"gate refusals": m.gateRefused, "gate allows": m.gateAllowed} {
+		"gate refusals": m.gateRefused, "gate allows": m.gateAllowed, "retries granted after an error the flight stored": m.retriedAfterError} {
 		if v == 0 {
 			t.Errorf("%s never happened over %d sequences: the generator does not reach the combination", name, n)
 		}
