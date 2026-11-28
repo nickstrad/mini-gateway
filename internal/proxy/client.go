@@ -27,6 +27,8 @@ type request struct {
 	sent    Instant
 	start   int64
 	relayed int64
+	paused  Instant
+	errored bool
 }
 
 type client struct {
@@ -490,6 +492,7 @@ func (e *Engine) activeGone(c *client) {
 		return
 	}
 	e.snap.InFlight.Add(-1)
+	e.limitClientGone()
 	e.failNoReply(req, reachedFor(d, req))
 	c.req = nil
 }

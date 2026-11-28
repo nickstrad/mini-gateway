@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/nickstrad/mini-gateway/internal/admission"
 	"github.com/nickstrad/mini-gateway/internal/obs"
 	"github.com/nickstrad/mini-gateway/internal/pgwire"
 	"github.com/nickstrad/mini-gateway/internal/pool"
@@ -53,6 +54,7 @@ type Engine struct {
 	cancelConns []ConnID
 	keys        map[pgwire.BackendKey]*client
 	poolT       *timer
+	gate        *admission.Gate
 }
 
 // ErrEngine is the sentinel error for engine-level failures.
@@ -87,6 +89,9 @@ func New(cfg Config) (*Engine, error) {
 	if e.seams.Breaker == nil {
 		e.seams.Breaker = ClosedBreaker{}
 	}
+	if err := e.initGate(); err != nil {
+		return nil, err
+	}
 	if e.seams.Rate == nil {
 		e.seams.Rate = OpenRate{}
 	}
@@ -109,6 +114,9 @@ func New(cfg Config) (*Engine, error) {
 	}
 	if sq, ok := e.seams.Queue.(ShedQueue); ok {
 		e.shedQ = sq
+	}
+	if err := e.initLimit(); err != nil {
+		return nil, err
 	}
 	if e.seams.Pool == nil {
 		e.seams.Pool = NewFixedSet(cfg.Connections)
@@ -161,6 +169,7 @@ func (e *Engine) Shutdown(now Instant, out []Action) []Action {
 	e.t.cancel(&e.redialT)
 	// Remove empty tenant queues and cancel tAdmission so Quiesce sees no pending timer.
 	e.closeAdmission()
+	e.gateShutdown()
 	return e.finish()
 }
 
@@ -374,6 +383,7 @@ func (e *Engine) Quiesce() error {
 		errs = append(errs, fmt.Errorf("%d lent, %d resetting", e.snap.DBLent.Value, e.snap.Resetting.Value))
 	}
 	errs = append(errs, e.admissionQuiet())
+	errs = append(errs, e.gateQuiet())
 	return errors.Join(errs...)
 }
 
@@ -421,6 +431,9 @@ func (e *Engine) Invariants() error {
 		return err
 	}
 	if err := e.fairnessCheck(); err != nil {
+		return err
+	}
+	if err := e.limitAndGateCheck(); err != nil {
 		return err
 	}
 	if e.core != nil {

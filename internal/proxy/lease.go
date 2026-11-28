@@ -178,6 +178,7 @@ func (e *Engine) forward(c *client) {
 	req.relayed = 0
 	d.got = 0
 	d.cycle.QuerySent()
+	e.limitSent()
 	e.writeDB(d, req.msg)
 	e.t.arm(&d.stmtT, e.after(e.cfg.Timeouts.Statement), tDBStatement, nil, d)
 }
@@ -240,6 +241,7 @@ func (e *Engine) relayed(c *client, seg []byte) {
 	e.writeClient(c, append([]byte(nil), seg...))
 	if d := c.db; d != nil && !d.paused && c.out > int64(e.cfg.ReplyBufferCap-MaxRead) {
 		d.paused = true
+		e.notePause(d)
 		e.snap.RelayPauses++
 		e.emit(Action{Kind: ActDBPause, Conn: d.id})
 	}
@@ -247,6 +249,7 @@ func (e *Engine) relayed(c *client, seg []byte) {
 
 func (e *Engine) resumeDB(d *dbConn) {
 	if d.paused {
+		e.noteResume(d)
 		d.paused = false
 		e.emit(Action{Kind: ActDBResume, Conn: d.id})
 	}
@@ -267,6 +270,7 @@ func (e *Engine) relayEvents(d *dbConn, evs []pgwire.CycleEvent, held []byte) {
 				e.leaseFailed(d, CloseDBServerFatal)
 				return
 			}
+			e.noteErrorReply(c)
 			e.relayed(c, held)
 		case pgwire.CycleParameterStatus:
 			e.snap.ParamStatusTurn++
@@ -287,6 +291,7 @@ func (e *Engine) replyDone(d *dbConn, c *client, status byte) {
 	e.t.cancel(&d.stmtT)
 	e.snap.Completed++
 	e.snap.InFlight.Add(-1)
+	e.limitReplied(d, req)
 	e.stmtHist.Record(int64(e.now - req.sent))
 	c.status = status
 	if status == pgwire.StatusIdle || e.cfg.Plant&PlantReleaseOnAnyReady != 0 {
@@ -364,6 +369,7 @@ func (e *Engine) leaseFailed(d *dbConn, reason CloseReason) {
 		e.snap.NonRequestReplies++
 		e.reply(c, pgwire.ErrRowLostInTransaction)
 	case cpActive:
+		e.limitLost(reason)
 		e.statementLost(c, d)
 	}
 }

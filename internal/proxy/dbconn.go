@@ -41,6 +41,7 @@ type dbConn struct {
 	hold       []byte
 	trailing   bool
 	client     *client
+	pausedAt   Instant
 	lastTenant work.TenantID
 	queued     int64
 	acked      int64

@@ -98,10 +98,12 @@ func (a *AdmissionQueue) Snapshot() admission.Snapshot { return a.q.Snapshot() }
 // AdmissionSnapshot returns the admission queue's snapshot, or a zero snapshot
 // when the engine runs on the plain FIFO queue seam.
 func (e *Engine) AdmissionSnapshot() admission.Snapshot {
+	var s admission.Snapshot
 	if a, ok := e.seams.Queue.(interface{ Snapshot() admission.Snapshot }); ok {
-		return a.Snapshot()
+		s = a.Snapshot()
 	}
-	return admission.Snapshot{}
+	s.Gate = e.gateSnapshot()
+	return s
 }
 
 // queueTouched drains every shed decided by the admission core, answers each
