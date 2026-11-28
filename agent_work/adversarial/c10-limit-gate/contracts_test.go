@@ -217,6 +217,24 @@ func fuzzPlant(t *testing.T, target, plant string, s int64) {
 	c.Dir = dir
 	c.Env = append(os.Environ(), "MG_FUZZ_PLANT="+plant)
 	out, e := c.CombinedOutput()
+	corpus, err := filepath.Glob(filepath.Join(dir, "internal/admission/testdata/fuzz", target, "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range corpus {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dest := filepath.Join("corpus", target)
+		if err = os.MkdirAll(dest, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(dest, filepath.Base(path)), data, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	os.WriteFile(filepath.Join(".", fmt.Sprintf("%s.log", target)), out, 0644)
 	if e == nil || !strings.Contains(string(out), "Failing input written") {
 		t.Fatalf("target %s failed to discover %s in 20s; err=%v output=%s", target, plant, e, out)

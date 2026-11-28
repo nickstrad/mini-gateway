@@ -193,6 +193,10 @@ func TestAdv_12_OffUnderSaturation(t *testing.T) {
 func TestAdv_13_GateRefusalsNeverEnterQueue(t *testing.T) {
 	r := scenario(t, e2e.LimitArmGateOn, 1301)
 	g := r.Adm.Gate
+	reads := r.World.Fake.Snapshot().StatementsByKind[fakepg.KindRead]
+	if reads <= 0 || reads > g.Allows || r.Engine.Accepted != g.Allows {
+		t.Fatalf("pre-forward accounting: database reads=%d gate allows=%d accepted=%d", reads, g.Allows, r.Engine.Accepted)
+	}
 	if g.RefusedTotal() == 0 || r.Adm.Pushes != g.Allows || g.Arrivals != g.Allows+g.RefusedTotal() {
 		t.Fatalf("gate/queue boundary: allows=%d refused=%d pushes=%d", g.Allows, g.RefusedTotal(), r.Adm.Pushes)
 	}

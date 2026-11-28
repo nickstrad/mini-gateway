@@ -59,7 +59,11 @@ func realArm(t *testing.T, env *e2e.RealEnv, flood, quietFirst bool, rule string
 	result := realResult{}
 	start := time.Now().Add(30 * time.Millisecond)
 	launch := func(cs []*e2e.RealClient, count int, interval time.Duration, quiet bool) {
-		jobs := make(chan time.Time, len(cs))
+		capacity := len(cs)
+		if quiet {
+			capacity = count
+		}
+		jobs := make(chan time.Time, capacity)
 		for _, c := range cs {
 			wg.Add(1)
 			go func(c *e2e.RealClient) {
