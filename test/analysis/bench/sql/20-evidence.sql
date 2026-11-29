@@ -1,0 +1,121 @@
+-- requires: every view of views.sql; the carried table (SET VARIABLE carried = '<carried.csv>')
+-- The evidence pack: one row per number, from the campaign under root and the carried table of earlier chunks' numbers.
+-- Columns: id, claim, number, unit, kind, conditions, arms, runs_valid, runs_total, spread, aa_floor, margin, verdict, run_dirs,
+-- confidence, source. Every column is filled ('n/a' where it does not apply).
+WITH
+statement AS (SELECT * FROM (VALUES
+  ('b1', 'kv point read, about 0.1 ms, below limit.threshold'), ('b2h', 'view over pg_sleep(0.2), above the default limit.threshold (raised to 2500ms)'),
+  ('b2z', 'view over pg_sleep(0.01), below limit.threshold'), ('b3', 'flooder pg_sleep(0.02), quiet pg_sleep(0.01), below limit.threshold'),
+  ('b4', 'kv point read, below limit.threshold'), ('b4s', 'kv point read after a reconnect, below limit.threshold'),
+  ('b5', 'view over pg_sleep(0.02), below limit.threshold'), ('soak', 'kv point read, below limit.threshold')) t(bench, stmt)),
+bench_cond AS (
+  SELECT r.bench, r.arm,
+    'profile ' || max(r.profile) || '; conns ' || max(r.conns) || '; tenants ' || max(r.tenants) || '; rate ' || max(r.rate) || '/s'
+    || CASE WHEN max(r.capacity) IS NOT NULL THEN ' = ' || max(r.rate_permille) || ' permille of calibrated ' || max(r.capacity) || '/s' ELSE ' (declared)' END
+    || '; statement ' || coalesce(max(s.stmt), '?') || '; limit moved ' || CASE WHEN max(e.limit_moved) > 0 THEN 'yes' WHEN max(e.limit_moved) = 0 THEN 'no' ELSE 'n/a' END
+    || '; queue ' || coalesce(nullif(max(r.queue_rule), ''), 'n/a') || ' interval ' || coalesce(max(m.queue_interval), 'n/a') || ' target ' || coalesce(max(m.queue_target), 'n/a')
+    || '; pool ' || coalesce(max(r.pool)::VARCHAR, 'n/a (direct)') || '; coalesce ' || coalesce(nullif(max(r.coalesce_mode), ''), 'n/a') || '/' || coalesce(nullif(max(r.coalesce_join), ''), 'n/a')
+    || '; client TLS ' || max(r.client_tls) || '; retry ' || coalesce(nullif(max(r.retry_mode), ''), 'n/a') || '; process ' || max(r.kind) || coalesce(' ' || nullif(max(r.edit), ''), '')
+    || CASE WHEN bool_or(r.closed_loop) THEN '; closed loop' ELSE '; open loop' END
+    || '; departures from shipped defaults: ' || coalesce(nullif(max(r.departures), ''), 'none') || '; 1 instance' AS cond
+  FROM r LEFT JOIN statement s USING (bench) LEFT JOIN manifest m ON m.dir = r.dir
+  LEFT JOIN (SELECT dir, CASE WHEN coalesce(limit_decreases, 0) > 0 OR limit_lowest < limit_ceiling THEN 1 ELSE 0 END AS limit_moved FROM gw_totals) e ON e.dir = r.dir
+  GROUP BY r.bench, r.arm),
+commit AS (SELECT coalesce(nullif(max(margins_commit), ''), 'not committed') AS c, max(campaign) AS campaign FROM r),
+dirs AS (SELECT bench, arm, max(campaign) || ':runs/' || bench || '/' || arm || '/r*' || ' (' || count(*) || ' runs)' AS d FROM r GROUP BY bench, arm),
+exact_ids AS (SELECT * FROM (VALUES
+  ('b1', 'connected', 'h1', '12', 'clients'), ('b1', 'refused_at_connect', 'h1', '12', 'clients'), ('b1', 'backends_peak', 'h1', '12', 'backends'),
+  ('b1', 'pool_peak', 'h1', '12', 'connections'), ('b2h', 'hot_reads', 'h2.hot', '13', 'database reads per burst'), ('b2h', 'requests', 'h2.hot', '13', 'requests'),
+  ('b2z', 'zipf_reads', 'h2.zipf', '13', 'database reads'), ('b2z', 'read_share_ppm', 'h2.zipf', '13', 'ppm of answered reads'),
+  ('b3', 'quiet_ok', 'h3', '14', 'quiet requests answered'), ('b3', 'quiet_intended', 'h3', '14', 'quiet requests intended'),
+  ('b3', 'flooder_shed_share_ppm', 'h3', '15', 'ppm of refusals'), ('b3', 'refused', 'h3', '15', 'requests refused'),
+  ('b5', 'refused', 'overload', '17', 'requests refused'), ('b5', 'ok', 'overload', '17', 'requests answered')) t(bench, metric, prefix, claim, unit)),
+exact_rows AS (
+  SELECT x.prefix || '.' || e.arm || '.' || e.metric AS id, x.claim, e.med::BIGINT::VARCHAR AS number, x.unit, 'measured-real-exact' AS kind, c.cond AS conditions,
+    e.arm AS arms, e.runs_valid::VARCHAR AS runs_valid, n.runs_total::VARCHAR AS runs_total, 'min-max ' || e.lo || '..' || e.hi || ' (spread ' || e.spread || ')' AS spread,
+    'n/a' AS aa_floor, 'n/a' AS margin, 'exact' AS verdict, d.d AS run_dirs,
+    'measured-real-exact; wrong if the counter or the sampler missed events (pg_stat_activity is sampled every 100 ms, high-water marks are kept); '
+      || CASE WHEN e.spread = 0 THEN 'high: exact, the same on every valid run' ELSE 'medium: exact per run but it varies over runs' END AS confidence,
+    '20-evidence.sql exact_rows; 05-h1.sql, 06-h2.sql, 07-h3.sql; ' || (SELECT c FROM commit) AS source
+  FROM exact_stats e JOIN exact_ids x USING (bench, metric) JOIN bench_cond c USING (bench, arm) JOIN arm_runs n USING (bench, arm) JOIN dirs d USING (bench, arm)),
+verdict_rows AS (
+  SELECT CASE v.bench WHEN 'b3' THEN 'h3.' || replace(v.baseline_arm, 'full-', '') || '.' || replace(v.metric, '_ns', '') || '_ratio'
+                       WHEN 'b4' THEN 'tls.statement.' || replace(v.metric, '_ns', '') || '_cost'
+                       WHEN 'b4s' THEN 'tls.reconnect.' || replace(replace(v.metric, 'reconnect_', ''), '_ns', '') || '_cost'
+                       WHEN 'b2z' THEN 'h2.zipf.' || v.candidate_arm || '.' || replace(v.metric, '_ns', '')
+                       ELSE v.bench || '.' || v.candidate_arm || '.' || v.metric END AS id,
+    CASE v.bench WHEN 'b3' THEN '14' WHEN 'b4' THEN '16' WHEN 'b4s' THEN '16' WHEN 'b2z' THEN '13' WHEN 'b1' THEN '12' ELSE 'n/a' END AS claim,
+    CASE WHEN v.bench IN ('b3', 'b1') THEN coalesce(round(v.ratio, 3)::VARCHAR, 'not measured')
+         WHEN v.bench IN ('b4', 'b4s') THEN coalesce(v.diff::BIGINT::VARCHAR, 'not measured') ELSE coalesce(v.y::BIGINT::VARCHAR, 'not measured') END AS number,
+    CASE WHEN v.bench IN ('b3', 'b1') THEN 'ratio ' || v.candidate_arm || ' / ' || v.baseline_arm
+         WHEN v.bench IN ('b4', 'b4s') THEN 'ns, ' || v.candidate_arm || ' minus ' || v.baseline_arm ELSE CASE WHEN v.metric LIKE '%_ns' THEN 'ns' ELSE v.metric END END AS unit,
+    'measured-real-timed' AS kind, c.cond || '; candidate: ' || cc.cond AS conditions,
+    'baseline ' || v.baseline_arm || ', candidate ' || v.candidate_arm || ', A/A ' || v.aa_arm AS arms,
+    v.baseline_arm || ' ' || v.x_runs || ', ' || v.candidate_arm || ' ' || v.y_runs || ', ' || v.aa_arm || ' ' || v.aa_runs AS runs_valid,
+    v.baseline_arm || ' ' || coalesce(nb.runs_total, 0) || ', ' || v.candidate_arm || ' ' || coalesce(ny.runs_total, 0) || ', ' || v.aa_arm || ' ' || coalesce(na.runs_total, 0) AS runs_total,
+    'min-max: baseline ' || coalesce(v.x_lo::VARCHAR, '?') || '..' || coalesce(v.x_hi::VARCHAR, '?') || ', candidate ' || coalesce(v.y_lo::VARCHAR, '?') || '..'
+      || coalesce(v.y_hi::VARCHAR, '?') || ', A/A ' || coalesce(v.aa_lo::VARCHAR, '?') || '..' || coalesce(v.aa_hi::VARCHAR, '?')
+      || '; medians ' || coalesce(v.x::BIGINT::VARCHAR, '?') || ' / ' || coalesce(v.y::BIGINT::VARCHAR, '?') || '; worst windows ' || coalesce(v.x_worst::VARCHAR, '?') || ' / ' || coalesce(v.y_worst::VARCHAR, '?') AS spread,
+    coalesce(v.floor::BIGINT::VARCHAR, 'not measured') AS aa_floor,
+    v.margin_ratio || ' x baseline = ' || coalesce(v.margin::BIGINT::VARCHAR, '?') || ', ' || v.direction || ' (margins ' || (SELECT c FROM commit) || ')' AS margin,
+    v.verdict, d.d || '; ' || dc.d AS run_dirs,
+    'measured-real-timed; wrong if host noise between runs exceeds the margin (the A/A floor beside it), or if generator and gateway competing for 4 cores changes the arms differently; '
+      || CASE v.verdict WHEN 'inconclusive' THEN 'low: the floor is as large as the margin' WHEN 'invalid' THEN 'none: too few valid runs'
+         ELSE 'medium at best: a ratio of medians over interleaved runs on a shared VM' END AS confidence,
+    '04-verdict.sql, margins row ' || v.bench || ' ' || v.metric || ' ' || v.candidate_arm || '; ' || (SELECT c FROM commit) AS source
+  FROM verdicts v JOIN bench_cond c ON c.bench = v.bench AND c.arm = v.baseline_arm
+  LEFT JOIN bench_cond cc ON cc.bench = v.bench AND cc.arm = v.candidate_arm
+  LEFT JOIN dirs d ON d.bench = v.bench AND d.arm = v.baseline_arm LEFT JOIN dirs dc ON dc.bench = v.bench AND dc.arm = v.candidate_arm
+  LEFT JOIN arm_runs nb ON nb.bench = v.bench AND nb.arm = v.baseline_arm LEFT JOIN arm_runs ny ON ny.bench = v.bench AND ny.arm = v.candidate_arm
+  LEFT JOIN arm_runs na ON na.bench = v.bench AND na.arm = v.aa_arm),
+floor_rows AS (
+  SELECT f.bench || '.' || f.metric || '.aa_floor' AS id, '7' AS claim, coalesce(f.floor::BIGINT::VARCHAR, 'not measured') AS number, 'ns (or the metric unit)' AS unit,
+    'measured-real-timed' AS kind, c.cond AS conditions, f.baseline_arm || ' against ' || f.aa_arm AS arms,
+    f.baseline_arm || ' ' || coalesce(f.x_runs, 0) || ', ' || f.aa_arm || ' ' || coalesce(f.aa_runs, 0) AS runs_valid, 'see arms' AS runs_total,
+    'medians ' || coalesce(f.x::BIGINT::VARCHAR, '?') || ' / ' || coalesce(f.x_aa::BIGINT::VARCHAR, '?') || '; floor ' || coalesce(round(100 * f.floor_ratio, 1)::VARCHAR, '?') || '% of the baseline' AS spread,
+    coalesce(f.floor::BIGINT::VARCHAR, 'not measured') AS aa_floor, 'n/a' AS margin,
+    CASE WHEN f.floor IS NULL THEN 'invalid' WHEN f.floor_ratio < 0.5 THEN 'no difference' ELSE 'inconclusive' END AS verdict,
+    d.d AS run_dirs, 'measured-real-timed; the noise of this VM between two identical arms; wrong if both arms shared a slow period; medium: a median of interleaved runs' AS confidence,
+    '03-floor.sql; ' || (SELECT c FROM commit) AS source
+  FROM floor f JOIN bench_cond c ON c.bench = f.bench AND c.arm = f.baseline_arm LEFT JOIN dirs d ON d.bench = f.bench AND d.arm = f.baseline_arm),
+derived_rows AS (
+  SELECT 'h1.clients_per_pool' AS id, '12' AS claim, round(max(r.conns)::DOUBLE / max(r.pool), 2)::VARCHAR AS number, 'clients per database connection' AS unit,
+    'derived' AS kind, 'b1: conns / pool of the proxy arm (rows h1.proxy.connected and the manifest pool)' AS conditions, 'proxy' AS arms,
+    'n/a' AS runs_valid, 'n/a' AS runs_total, 'n/a' AS spread, 'n/a' AS aa_floor, 'n/a' AS margin, 'exact' AS verdict, max(d.d) AS run_dirs,
+    'derived from two exact numbers; high' AS confidence, '20-evidence.sql derived_rows' AS source
+  FROM r JOIN dirs d USING (bench, arm) WHERE r.bench = 'b1' AND r.arm = 'proxy' HAVING count(*) > 0),
+level_rows AS (
+  SELECT CASE l.bench WHEN 'b5' THEN 'overload.' ELSE 'soak.' END || l.component || '.' || l.metric || '.last_step' AS id, CASE l.bench WHEN 'b5' THEN '17' ELSE '20' END AS claim,
+    max(abs(l.c - l.b))::BIGINT::VARCHAR AS number, CASE WHEN l.metric LIKE '%bytes' THEN 'bytes' ELSE 'count' END AS unit,
+    CASE WHEN l.metric LIKE 'heap%' THEN 'measured-real-timed' ELSE 'measured-real-exact' END AS kind,
+    max(c.cond) || '; points a third, two thirds and the end of the load; tolerance ' || max(round(l.tol)) AS conditions, max(l.bench) AS arms,
+    count(*)::VARCHAR AS runs_valid, count(*)::VARCHAR AS runs_total,
+    'levels a, b, c: ' || string_agg(l.a || ', ' || l.b || ', ' || l.c, '; ') AS spread, 'n/a' AS aa_floor, 'tolerance ' || max(round(l.tol)) AS margin,
+    CASE WHEN bool_and(l.level = 'ok') THEN 'no difference' ELSE 'against' END AS verdict, max(d.d) AS run_dirs,
+    'three-point growth on the real binary; wrong if growth is slower than the run can show; medium: one machine, run length minutes' AS confidence,
+    CASE l.bench WHEN 'b5' THEN '09-overload.sql' ELSE '14-soak.sql' END || ' level_checks' AS source
+  FROM level_checks l JOIN valid v USING (dir) JOIN bench_cond c ON c.bench = v.bench AND c.arm = v.arm JOIN dirs d ON d.bench = v.bench AND d.arm = v.arm
+  GROUP BY l.bench, l.component, l.metric),
+after_rows AS (
+  SELECT 'overload.goroutines_after_load' AS id, '17' AS claim, max(l.after - l.before)::VARCHAR AS number, 'goroutines above the count before the load' AS unit,
+    'measured-real-exact' AS kind, max(c.cond) || '; before = the last flush before the load, after = the last flush after the idle period' AS conditions, 'overload' AS arms,
+    count(*)::VARCHAR AS runs_valid, count(*)::VARCHAR AS runs_total, 'before, after: ' || string_agg(l.before || ', ' || l.after, '; ') AS spread, 'n/a' AS aa_floor,
+    '2 x pool + 16 = ' || max(2 * v.pool + 16) AS margin, CASE WHEN bool_and(l.after <= l.before + 2 * v.pool + 16) THEN 'no difference' ELSE 'against' END AS verdict,
+    max(d.d) AS run_dirs, 'measured-real-exact count of goroutines; wrong if idle pool connections hide a leak of the same size; medium' AS confidence,
+    '09-overload.sql goroutines-after-load' AS source
+  FROM level_checks l JOIN valid v USING (dir) JOIN bench_cond c ON c.bench = v.bench AND c.arm = v.arm JOIN dirs d ON d.bench = v.bench AND d.arm = v.arm
+  WHERE l.bench = 'b5' AND l.component = 'process' AND l.metric = 'goroutines' HAVING count(*) > 0),
+validity_rows AS (
+  SELECT 'campaign.' || r.bench || '.invalid.' || coalesce(i.reason, 'none') AS id, '9' AS claim, count(DISTINCT i.dir)::VARCHAR AS number, 'runs' AS unit, 'measured-real-exact' AS kind,
+    'validity rules of 01-validity.sql: rate and late within 2%, conservation, configuration took effect, foreign CPU, no restart' AS conditions, r.bench AS arms,
+    'n/a' AS runs_valid, count(DISTINCT r.dir)::VARCHAR AS runs_total, 'n/a' AS spread, 'n/a' AS aa_floor, 'n/a' AS margin, 'exact' AS verdict,
+    (SELECT campaign FROM commit) || ':bench.csv' AS run_dirs, 'a count of rejected runs; high' AS confidence, '01-validity.sql' AS source
+  FROM r LEFT JOIN invalid i USING (dir) GROUP BY r.bench, i.reason),
+campaign_rows AS (
+  SELECT * FROM exact_rows UNION ALL SELECT * FROM verdict_rows UNION ALL SELECT * FROM floor_rows UNION ALL SELECT * FROM derived_rows
+  UNION ALL SELECT * FROM level_rows UNION ALL SELECT * FROM after_rows UNION ALL SELECT * FROM validity_rows),
+carried AS (SELECT * FROM read_csv(getvariable('carried'), header = true, all_varchar = true))
+SELECT id, claim, number, unit, kind, conditions, arms, runs_valid, runs_total, spread, aa_floor, margin, verdict, run_dirs, confidence, source FROM campaign_rows
+UNION ALL
+SELECT id, claim, number, unit, kind, conditions, arms, runs_valid, runs_total, spread, aa_floor, margin, verdict, run_dirs, confidence, source FROM carried
+ORDER BY 1;

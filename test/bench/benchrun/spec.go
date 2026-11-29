@@ -144,8 +144,8 @@ func benches() []benchSpec {
 	b4s := benchSpec{ID: "b4s", Question: "cost per reconnect of client TLS when 100 connections drop and reconnect together (closed loop)",
 		Arms: []armSpec{soff, son, aa(soff)}, Settle: 2 * time.Second, ClosedLoop: true, Pilot: true}
 
-	over := loadSpec{Profile: "fan-in", Conns: 64, Tenants: 4, Keys: benchKeys, ReadFrom: "bench_slow", RatePermille: 10_000, Duration: 45 * time.Second,
-		LateAfter: 25 * time.Millisecond, MaxOutstanding: 256, Drain: 5 * time.Second, TLS: tlsOff}
+	over := loadSpec{Profile: "fan-in", Conns: 512, Tenants: 4, Keys: benchKeys, ReadFrom: "bench_slow", RatePermille: 10_000, Duration: 45 * time.Second,
+		LateAfter: 25 * time.Millisecond, MaxOutstanding: 64, DialAtOnce: 64, Drain: 5 * time.Second, TLS: tlsOff}
 	b5 := benchSpec{ID: "b5", Question: "process levels and queue depth at ten times calibrated capacity, and goroutines after the load",
 		Arms:   []armSpec{{Name: "overload", Kind: kindBinary, Gateway: gw(16, map[string]any{"coalesce": map[string]any{"mode": "off"}}), Load: over, Baseline: true}},
 		Warmup: 5 * time.Second, Settle: 3 * time.Second, After: 15 * time.Second, Capacity: "calib-slow"}

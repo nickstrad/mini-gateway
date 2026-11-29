@@ -11,6 +11,8 @@ const (
 	MinCalibFactor         = int64(1050)
 	MaxCalibFactor         = int64(4000)
 	MaxCalibSteps          = 64
+	MaxCalibRetries        = 3
+	DefaultCalibRetries    = 1
 	DefaultCalibSteps      = 24
 	ReasonValid            = "valid"
 	ReasonRate             = "rate"
@@ -29,6 +31,7 @@ type CalibrationConfig struct {
 	MaxRate        int64
 	MaxSteps       int
 	P99BoundNs     int64
+	Retries        int
 }
 
 func (c CalibrationConfig) Validate() error {
@@ -43,6 +46,8 @@ func (c CalibrationConfig) Validate() error {
 		return fmt.Errorf("%w: -calib-steps %d (want 1 to %d)", ErrCalibration, c.MaxSteps, MaxCalibSteps)
 	case c.P99BoundNs < 1:
 		return fmt.Errorf("%w: -calib-p99 %dns (want above 0)", ErrCalibration, c.P99BoundNs)
+	case c.Retries < 0 || c.Retries > MaxCalibRetries:
+		return fmt.Errorf("%w: -calib-retries %d (want 0 to %d)", ErrCalibration, c.Retries, MaxCalibRetries)
 	}
 	return nil
 }
@@ -98,7 +103,13 @@ func (c CalibrationConfig) Next(steps []StepResult) (int64, bool) {
 		return c.StartRate, true
 	}
 	last := steps[len(steps)-1]
-	if !last.Valid || len(steps) >= c.MaxSteps {
+	if len(steps) >= c.MaxSteps {
+		return 0, false
+	}
+	if !last.Valid {
+		if attemptsAt(steps) <= c.Retries {
+			return last.Rate, true
+		}
 		return 0, false
 	}
 	next := max(last.Rate*c.FactorPermille/permille, last.Rate+1)
@@ -108,13 +119,26 @@ func (c CalibrationConfig) Next(steps []StepResult) (int64, bool) {
 	return next, true
 }
 
+func attemptsAt(steps []StepResult) int {
+	n := 0
+	for i := len(steps) - 1; i >= 0 && steps[i].Rate == steps[len(steps)-1].Rate; i-- {
+		n++
+	}
+	return n
+}
+
 func Capacity(steps []StepResult) int64 {
 	var best int64
-	for _, s := range steps {
-		if !s.Valid {
+	for i := 0; i < len(steps); {
+		j, ok := i, false
+		for ; j < len(steps) && steps[j].Rate == steps[i].Rate; j++ {
+			ok = ok || steps[j].Valid
+		}
+		if !ok {
 			break
 		}
-		best = max(best, s.Rate)
+		best = max(best, steps[i].Rate)
+		i = j
 	}
 	return best
 }

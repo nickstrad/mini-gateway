@@ -89,6 +89,23 @@ func TestCalibrationStopsAtTheP99BoundAndTheCapacityIsTheHighestValidStep(t *tes
 	if loadgen.Capacity(mixed) != 20 {
 		t.Fatalf("capacity over %+v is %d, want 20 (the highest valid step before the first invalid one)", mixed, loadgen.Capacity(mixed))
 	}
+	retried := []loadgen.StepResult{{Rate: 10, Valid: true}, {Rate: 20, Valid: false}, {Rate: 20, Valid: true}, {Rate: 40, Valid: false}, {Rate: 40, Valid: false}}
+	if loadgen.Capacity(retried) != 20 {
+		t.Fatalf("capacity over %+v is %d, want 20 (a rate counts when one of its attempts is valid)", retried, loadgen.Capacity(retried))
+	}
+	once := loadgen.CalibrationConfig{StartRate: 10, FactorPermille: 2000, MaxRate: 1000, MaxSteps: 30, P99BoundNs: sec, Retries: 1}
+	if r, ok := once.Next(retried[:4]); !ok || r != 40 {
+		t.Fatalf("one failed attempt at 40 with one retry: next %d %v, want 40 again", r, ok)
+	}
+	if r, ok := once.Next(retried); ok {
+		t.Fatalf("two failed attempts at 40 with one retry: ran %d", r)
+	}
+	if r, ok := once.Next(retried[:3]); !ok || r != 40 {
+		t.Fatalf("a retried 20 that passed: next %d %v, want 40", r, ok)
+	}
+	if err := (loadgen.CalibrationConfig{StartRate: 10, FactorPermille: 2000, MaxRate: 1000, MaxSteps: 3, P99BoundNs: 1, Retries: 9}).Validate(); err == nil {
+		t.Fatal("nine retries were accepted")
+	}
 	capped := loadgen.CalibrationConfig{StartRate: 10, FactorPermille: 2000, MaxRate: 30, MaxSteps: 30, P99BoundNs: sec}
 	if r, ok := capped.Next([]loadgen.StepResult{{Rate: 20, Valid: true}}); ok {
 		t.Fatalf("a step past -calib-max ran at %d", r)

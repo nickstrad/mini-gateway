@@ -87,9 +87,6 @@ func Calibrate(ctx context.Context, o CalibrateOptions) (Calibration, error) {
 		cal.Steps = append(cal.Steps, CalibrationStep(step))
 		fmt.Fprintf(run.Status, "calibrate: rate %d/s achieved %s/s p99 %s late %d could-not-send %d not-ok %d: %s\n", rate,
 			loadgen.FormatTenths(step.AchievedTenths), loadgen.FormatNs(step.P99Ns), step.Late, step.CouldNotSend, step.NotOK, step.Reason)
-		if !step.Valid {
-			break
-		}
 		select {
 		case <-ctx.Done():
 			return cal, ctx.Err()
@@ -130,6 +127,7 @@ func calibConditions(o CalibrateOptions) map[string]string {
 		"start_rate": strconv.FormatInt(o.Config.StartRate, 10), "factor_permille": strconv.FormatInt(o.Config.FactorPermille, 10),
 		"max_rate": strconv.FormatInt(o.Config.MaxRate, 10), "p99_bound_ns": strconv.FormatInt(o.Config.P99BoundNs, 10),
 		"seed": strconv.FormatInt(p.Seed, 10), "validity_permille": strconv.FormatInt(loadgen.ValidityPermille, 10),
+		"retries": strconv.Itoa(o.Config.Retries),
 	}
 	for k, v := range o.Conditions {
 		c["extra."+k] = v

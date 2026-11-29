@@ -71,7 +71,8 @@ Calibration:
                         to -calib-max, -calib-step long each, -calib-pause between, at most
                         -calib-steps; stop at the first step that fails validity or whose p99 passes
                         -calib-p99; write the steps and the capacity (the highest valid step) to
-                        file as JSON; -calib-condition key=value (repeatable) records a condition
+                        file as JSON; -calib-condition key=value (repeatable) records a condition;
+                        a failed step is run again at the same rate up to -calib-retries times (default 1)
 
 Exit status: 0 the plan ran on schedule, 1 setup or runtime failure, 2 usage error,
 3 SHORTFALL (a request was late or could not be sent; the summary says how many).

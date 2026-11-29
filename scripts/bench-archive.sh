@@ -26,9 +26,10 @@ if [ -d "$src/calibration" ]; then
   find "$src/calibration" -maxdepth 1 -name '*.json' ! -name '*gateway.json' -exec cp {} "$top/calibration/" \;
 fi
 lgm="component = 'loadgen'"
-lgh="metric = 'latency' OR (metric = 'latency_from_send' AND scenario = 'bench-b4s') OR (metric = 'tenant_latency' AND tenant = 'tenant1' AND scenario = 'bench-b3')"
+lgh="(metric = 'latency' AND scenario <> 'bench-soak') OR (metric = 'latency_from_send' AND scenario = 'bench-b4s') OR (metric = 'tenant_latency' AND tenant = 'tenant1' AND scenario = 'bench-b3')"
 gwm="(component = 'engine' AND (metric LIKE 'requests_%' OR metric IN ('database_capacity', 'database_open', 'database_open_peak', 'clients_by_tls',
-      'queue_capacity', 'publishes', 'clients_connected', 'timers_pending')))
+      'queue_capacity', 'publishes', 'clients_connected', 'timers_pending', 'clients_accepted')))
+  OR (component = 'wire' AND metric = 'client_tls_completed')
   OR (component = 'pool' AND metric = 'open_plus_connecting_peak')
   OR (component = 'admission' AND (metric LIKE 'limit%' OR metric IN ('rule', 'capacity', 'queued', 'queued_peak', 'shed', 'tenants', 'tenants_removed', 'fair_states', 'active_tenants')))
   OR (component = 'coalescer' AND metric IN ('mode', 'join_mode', 'table_size', 'no_share'))
@@ -54,7 +55,8 @@ while IFS= read -r run; do
         "$d/$kind.csv" "${filter//scenario/\'$scen\'}" "$top/$rel/$kind.csv" >>"$sql"
     done
   done < <(find "$src/$run" -name run.csv)
-done < <(awk -F, 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "dir") c = i; next } { print $c }' "$src/bench.csv")
+done < <(awk -F, 'NR == 1 { for (i = 1; i <= NF; i++) { if ($i == "dir") c = i; if ($i == "gw_dir") g = i }; next }
+  { print $c; if ($g != "" && index($g, $c "/") != 1) { n = split($g, p, "/"); print p[1] "/" p[2] "/" p[3] } }' "$src/bench.csv" | sort -u)
 duckdb -batch -bail :memory: <"$sql" >/dev/null || { echo "bench-archive: duckdb failed" >&2; exit 1; }
 tar -C "$stage" -czf "$dest" "$name" || exit 1
 echo "bench-archive: $dest $(du -h "$dest" | cut -f1) from $(du -sh "$src" | cut -f1)"

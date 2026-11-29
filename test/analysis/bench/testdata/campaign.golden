@@ -1,0 +1,77 @@
+== 01-validity.sql
+bench,arm,rep,reason,detail,dir
+== 02-arms.sql
+bench,arm,metric,runs_valid,runs_total,median,min,max,q25,q75,worst_window
+b1,direct,goodput_per_s,2,3,222,222,223,222,223,223
+b1,proxy,goodput_per_s,3,3,222,222,223,222,222,223
+b1,proxy-aa,goodput_per_s,3,3,222,222,222,222,222,222
+b1,direct,p50_ns,2,3,1470464,1425408,1515520,1447936,1492992,1515520
+b1,proxy,p50_ns,3,3,1966080,1900544,1982464,1933312,1974272,1982464
+b1,proxy-aa,p50_ns,3,3,1884160,1843200,1990656,1863680,1937408,1990656
+b1,direct,p99_ns,2,3,3276800,3276800,3276800,3276800,3276800,3276800
+b1,proxy,p99_ns,3,3,13041664,9830400,13959168,11436032,13500416,13959168
+b1,proxy-aa,p99_ns,3,3,8978432,7962624,20709376,8470528,14843904,20709376
+b4,tls-off,goodput_per_s,3,3,929,928,930,928,930,930
+b4,tls-off-aa,goodput_per_s,3,3,932,928,960,930,946,960
+b4,tls-require,goodput_per_s,3,3,929,928,1166,928,1048,1166
+b4,tls-off,p50_ns,3,3,1425408,1400832,1679360,1413120,1552384,1679360
+b4,tls-off-aa,p50_ns,3,3,1564672,1433600,1712128,1499136,1638400,1712128
+b4,tls-require,p50_ns,3,3,1818624,1384448,1916928,1601536,1867776,1916928
+b4,tls-off,p99_ns,3,3,16121856,15138816,20185088,15630336,18153472,20185088
+b4,tls-off-aa,p99_ns,3,3,15204352,15073280,37486592,15138816,26345472,37486592
+b4,tls-require,p99_ns,3,3,22282240,16646144,442499072,19464192,232390656,442499072
+b5,overload,goodput_per_s,3,3,680,645,692,662,686,692
+b5,overload,p50_ns,3,3,24379392,22937600,24772608,23658496,24576000,47710208
+b5,overload,p99_ns,3,3,97517568,93323264,99614720,95420416,98566144,114819072
+== 03-floor.sql
+bench,metric,baseline_arm,aa_arm,baseline,aa,floor,floor_ratio,x_runs,aa_runs,x_lo,x_hi,aa_lo,aa_hi
+b1,goodput_per_s,proxy,proxy-aa,222,222,0,0.0,3,3,222,223,222,222
+b4,p50_ns,tls-off,tls-off-aa,1425408,1564672,139264,0.098,3,3,1400832,1679360,1433600,1712128
+b4,p99_ns,tls-off,tls-off-aa,16121856,15204352,917504,0.057,3,3,15138816,20185088,15073280,37486592
+== 04-verdict.sql
+bench,metric,baseline_arm,candidate_arm,direction,verdict,baseline,candidate,ratio,diff,margin,floor,x_runs,y_runs,aa_runs,x_lo,x_hi,y_lo,y_hi,x_worst,y_worst,claim
+b1,goodput_per_s,proxy,direct,not-higher,no difference,222,222,1.002,0,11,0,3,2,3,222,223,222,223,223,223,direct goodput not above the proxy's
+b4,p50_ns,tls-off,tls-require,not-higher,no difference,1425408,1818624,1.276,393216,712704,139264,3,3,3,1400832,1679360,1384448,1916928,1679360,1916928,client TLS adds less than half the median latency
+b4,p99_ns,tls-off,tls-require,not-higher,no difference,16121856,22282240,1.382,6160384,32243712,917504,3,3,3,15138816,20185088,16646144,442499072,20185088,442499072,client TLS adds less than twice the p99
+== 05-h1.sql
+arm,metric,runs_valid,median,min,max,spread
+direct,backends_peak,3,196,196,196,0
+proxy,backends_peak,3,4,3,4,1
+proxy-aa,backends_peak,3,3,3,3,0
+direct,connected,3,196,196,196,0
+proxy,connected,3,500,500,500,0
+proxy-aa,connected,3,500,500,500,0
+direct,goodput_per_s,2,222,222,223,1
+proxy,goodput_per_s,3,222,222,223,1
+proxy-aa,goodput_per_s,3,222,222,222,0
+direct,ok,3,669,669,669,0
+proxy,ok,3,669,669,669,0
+proxy-aa,ok,3,669,669,669,0
+proxy,pool_peak,3,4,3,4,1
+proxy-aa,pool_peak,3,3,3,3,0
+direct,refused_at_connect,3,304,304,304,0
+proxy,refused_at_connect,3,0,0,0,0
+proxy-aa,refused_at_connect,3,0,0,0,0
+== 06-h2.sql
+part,arm,metric,runs_valid,median,min,max,spread
+hot-key,off,hot_reads,3,45,45,45,0
+hot-key,relaxed,hot_reads,3,1,1,1,0
+hot-key,strict,hot_reads,3,2,2,2,0
+hot-key,off,ok,3,45,45,45,0
+hot-key,relaxed,ok,3,45,45,45,0
+hot-key,strict,ok,3,45,45,45,0
+hot-key,off,requests,3,45,45,45,0
+hot-key,relaxed,requests,3,45,45,45,0
+hot-key,strict,requests,3,45,45,45,0
+== 13-gobench.sql
+(((((('Benchmark' || upper(bench[1])) || bench[2:]) || '/') || arm) || ' 1 ') || string_agg(((CAST(round(med) AS BIGINT) || ' ') || "replace"(metric, '_', '-')), ' ' ORDER BY metric))
+BenchmarkB1/direct 1 196 backends-peak 196 connected 223 goodput-per-s 223 goodput-per-s 1470464 p50-ns 3276800 p99-ns 304 refused-at-connect
+BenchmarkB1/proxy 1 4 backends-peak 500 connected 222 goodput-per-s 222 goodput-per-s 1966080 p50-ns 13041664 p99-ns 0 refused-at-connect
+BenchmarkB1/proxy-aa 1 3 backends-peak 500 connected 222 goodput-per-s 222 goodput-per-s 1884160 p50-ns 8978432 p99-ns 0 refused-at-connect
+BenchmarkB2h/off 1 13 backends-peak 100 connected 45 hot-reads 0 refused-at-connect
+BenchmarkB2h/relaxed 1 1 backends-peak 100 connected 1 hot-reads 0 refused-at-connect
+BenchmarkB2h/strict 1 2 backends-peak 100 connected 2 hot-reads 0 refused-at-connect
+BenchmarkB4/tls-off 1 9 backends-peak 32 connected 929 goodput-per-s 929 goodput-per-s 1425408 p50-ns 16121856 p99-ns 0 refused-at-connect
+BenchmarkB4/tls-off-aa 1 9 backends-peak 32 connected 932 goodput-per-s 932 goodput-per-s 1564672 p50-ns 15204352 p99-ns 0 refused-at-connect
+BenchmarkB4/tls-require 1 8 backends-peak 32 connected 929 goodput-per-s 929 goodput-per-s 1818624 p50-ns 22282240 p99-ns 0 refused-at-connect
+BenchmarkB5/overload 1 16 backends-peak 512 connected 680 goodput-per-s 680 goodput-per-s 24379392 p50-ns 97517568 p99-ns 0 refused-at-connect

@@ -31,26 +31,26 @@ SELECT campaign, phase, bench, arm, rep::INT AS rep, pos::INT AS pos, order_seed
        CASE WHEN coalesce(lg_dir, '') <> '' THEN getvariable('root') || '/' || lg_dir END AS alg
 FROM manifest;
 
-CREATE OR REPLACE MACRO run_glob(name) AS getvariable('root') || '/runs/*/*/*/' || name;
+CREATE OR REPLACE MACRO run_glob(name) AS getvariable('root') || '/runs/**/' || name;
 
 CREATE OR REPLACE TABLE runfiles AS
 SELECT regexp_replace(filename, '/run\.csv$', '') AS rdir, coalesce(run_id, '') AS run_id, coalesce(scenario, '') AS scenario,
        coalesce(arm, '') AS arm, coalesce(config_fingerprint, '') AS config_fingerprint, flushes, duration_ns
-FROM read_csv(run_glob('**/run.csv'), header = true, filename = true,
+FROM read_csv(run_glob('run.csv'), header = true, filename = true,
   columns = {'schema_version': 'INTEGER', 'run_id': 'VARCHAR', 'scenario': 'VARCHAR', 'tier': 'VARCHAR', 'seed': 'BIGINT', 'arm': 'VARCHAR',
              'instances': 'BIGINT', 'build': 'VARCHAR', 'config_fingerprint': 'VARCHAR', 'flushes': 'BIGINT', 'duration_ns': 'BIGINT'});
 
 CREATE OR REPLACE TABLE allm AS
 SELECT regexp_replace(filename, '/metrics\.csv$', '') AS rdir, flush_seq, t_ns, coalesce(component, '') AS component, coalesce(metric, '') AS metric,
        coalesce(tenant, '') AS tenant, coalesce(outcome, '') AS outcome, coalesce(reason, '') AS reason, coalesce(mode, '') AS mode, value
-FROM read_csv(run_glob('**/metrics.csv'), header = true, filename = true,
+FROM read_csv(run_glob('metrics.csv'), header = true, filename = true,
   columns = {'schema_version': 'INTEGER', 'run_id': 'VARCHAR', 'flush_seq': 'BIGINT', 't_ns': 'BIGINT', 'instance': 'VARCHAR', 'component': 'VARCHAR',
              'metric': 'VARCHAR', 'kind': 'VARCHAR', 'tenant': 'VARCHAR', 'outcome': 'VARCHAR', 'reason': 'VARCHAR', 'mode': 'VARCHAR', 'value': 'BIGINT'});
 
 CREATE OR REPLACE TABLE allh AS
 SELECT regexp_replace(filename, '/histograms\.csv$', '') AS rdir, flush_seq, t_ns, coalesce(component, '') AS component, coalesce(metric, '') AS metric,
        coalesce(tenant, '') AS tenant, bucket_lo, bucket_hi, count
-FROM read_csv(run_glob('**/histograms.csv'), header = true, filename = true,
+FROM read_csv(run_glob('histograms.csv'), header = true, filename = true,
   columns = {'schema_version': 'INTEGER', 'run_id': 'VARCHAR', 'flush_seq': 'BIGINT', 't_ns': 'BIGINT', 'instance': 'VARCHAR', 'component': 'VARCHAR',
              'metric': 'VARCHAR', 'tenant': 'VARCHAR', 'outcome': 'VARCHAR', 'reason': 'VARCHAR', 'mode': 'VARCHAR', 'unit': 'VARCHAR',
              'bucket_lo': 'BIGINT', 'bucket_hi': 'BIGINT', 'count': 'BIGINT'});
@@ -111,8 +111,9 @@ SELECT dir,
 FROM gw_final WHERE tenant = '' GROUP BY dir;
 
 CREATE OR REPLACE VIEW tls_seen AS
-SELECT dir, max(value) FILTER (WHERE mode = 'plain') AS plain, max(value) FILTER (WHERE mode IN ('1.2', '1.3')) AS tls
-FROM gwm WHERE component = 'engine' AND metric = 'clients_by_tls' GROUP BY dir;
+SELECT dir, sum(value) FILTER (WHERE component = 'wire' AND metric = 'client_tls_completed') AS tls,
+       sum(value) FILTER (WHERE component = 'engine' AND metric = 'clients_accepted') AS accepted
+FROM gw_final GROUP BY dir;
 
 CREATE OR REPLACE VIEW gw_config AS
 SELECT dir,
@@ -186,10 +187,10 @@ UNION ALL
 SELECT r.bench, r.arm, r.rep, r.dir, 'gateway-config-missing', 'no first flush'
 FROM r WHERE r.kind <> 'direct' AND r.dir NOT IN (SELECT dir FROM gw_config)
 UNION ALL
-SELECT r.bench, r.arm, r.rep, r.dir, 'tls', 'plain ' || coalesce(s.plain, 0) || ' tls ' || coalesce(s.tls, 0) || ' declared ' || r.client_tls
+SELECT r.bench, r.arm, r.rep, r.dir, 'tls', 'client TLS handshakes ' || coalesce(s.tls, 0) || ' of ' || coalesce(s.accepted, 0) || ' clients accepted, declared ' || r.client_tls
 FROM r LEFT JOIN tls_seen s USING (dir)
-WHERE r.kind <> 'direct' AND NOT r.closed_loop AND ((r.client_tls = 'require' AND coalesce(s.tls, 0) = 0) OR (r.client_tls = 'off' AND coalesce(s.plain, 0) = 0)
-      OR (r.client_tls = 'require' AND coalesce(s.plain, 0) > 0) OR (r.client_tls = 'off' AND coalesce(s.tls, 0) > 0))
+WHERE r.kind <> 'direct' AND (coalesce(s.accepted, 0) = 0 OR (r.client_tls = 'require' AND coalesce(s.tls, 0) < s.accepted)
+      OR (r.client_tls = 'off' AND coalesce(s.tls, 0) > 0))
 UNION ALL
 SELECT r.bench, r.arm, r.rep, r.dir, 'foreign-cpu', 'average ' || r.foreign_avg_mc || ' mc (bound ' || b.foreign_avg_mc || '), worst 10 s '
        || r.foreign_max10_mc || ' mc (bound ' || b.foreign_window_mc || ')'
@@ -201,10 +202,17 @@ WITH w AS (
   SELECT DISTINCT l.dir, l.flush_seq, l.t_ns,
     CASE WHEN plant_on('no-warmup') THEN 0 ELSE r.warmup_ns END AS warm, r.duration_ns, b.window_ns
   FROM lgm l JOIN r USING (dir) JOIN bounds b ON b.bench = r.bench),
+base AS (
+  SELECT dir, min(flush_seq) FILTER (WHERE t_ns >= warm) AS seq, min(t_ns) FILTER (WHERE t_ns >= warm) AS t, max(warm) AS warm,
+    max(duration_ns) AS duration_ns, max(window_ns) AS window_ns
+  FROM w GROUP BY dir),
+starts AS (
+  SELECT dir, CASE WHEN warm = 0 THEN -1 ELSE seq END AS seq, CASE WHEN warm = 0 THEN 0 ELSE t END AS t, duration_ns, window_ns
+  FROM base WHERE warm = 0 OR seq IS NOT NULL),
 edges AS (
-  SELECT dir, flush_seq, t_ns, warm, duration_ns, window_ns,
-    CASE WHEN t_ns <= warm THEN 0 ELSE ((t_ns - warm - 1) // window_ns) + 1 END AS win
-  FROM w WHERE t_ns <= duration_ns + window_ns // 2),
+  SELECT w.dir, w.flush_seq, (w.t_ns - s.t + s.window_ns // 2) // s.window_ns AS win
+  FROM w JOIN starts s USING (dir) WHERE w.t_ns > s.t AND w.flush_seq <> s.seq AND w.t_ns <= s.duration_ns + s.window_ns // 2
+  UNION ALL SELECT dir, seq, 0 FROM starts),
 last_of AS (SELECT dir, win, max(flush_seq) AS flush_seq FROM edges GROUP BY dir, win)
 SELECT a.dir, a.win, p.flush_seq AS from_seq, a.flush_seq AS to_seq
 FROM last_of a JOIN last_of p ON p.dir = a.dir AND p.win = (SELECT max(win) FROM last_of q WHERE q.dir = a.dir AND q.win < a.win)
@@ -242,6 +250,14 @@ FROM c GROUP BY dir, metric, tenant;
 
 CREATE OR REPLACE VIEW quiet_tenant AS SELECT 'tenant1' AS tenant;
 
+CREATE OR REPLACE VIEW goodput AS
+WITH span AS (SELECT dir, min(from_seq) AS s0, max(to_seq) AS s1 FROM lg_windows GROUP BY dir),
+pts AS (
+  SELECT s.dir, a.t_ns AS t0, b.t_ns AS t1, a.value AS ok0, b.value AS ok1 FROM span s
+  JOIN lgm a ON a.dir = s.dir AND a.flush_seq = s.s0 AND a.metric = 'completed' AND a.outcome = 'ok'
+  JOIN lgm b ON b.dir = s.dir AND b.flush_seq = s.s1 AND b.metric = 'completed' AND b.outcome = 'ok')
+SELECT dir, (ok1 - ok0) * 1000000000 // greatest(t1 - t0, 1) AS ok_per_s FROM pts;
+
 CREATE OR REPLACE VIEW run_values AS
 SELECT r.bench, r.arm, r.rep, r.dir, m.metric, m.value, m.worst, m.windows FROM r
 JOIN (
@@ -252,9 +268,10 @@ JOIN (
   UNION ALL SELECT dir, 'reconnect_p50_ns', p50, p50, 1 FROM whole_q WHERE metric = 'latency' AND tenant = ''
   UNION ALL SELECT dir, 'reconnect_p99_ns', p99, p99, 1 FROM whole_q WHERE metric = 'latency' AND tenant = ''
   UNION ALL SELECT dir, 'statement_p50_ns', p50, p50, 1 FROM whole_q WHERE metric = 'latency_from_send' AND tenant = ''
+  UNION ALL SELECT dir, 'goodput_per_s', ok_per_s, ok_per_s, 1 FROM goodput
 ) m USING (dir)
 WHERE (r.closed_loop AND m.metric LIKE 'reconnect%' OR m.metric = 'statement_p50_ns' AND r.closed_loop)
-   OR (NOT r.closed_loop AND m.metric IN ('p50_ns', 'p99_ns'))
+   OR (NOT r.closed_loop AND m.metric IN ('p50_ns', 'p99_ns', 'goodput_per_s'))
    OR (r.profile = 'noisy' AND m.metric = 'quiet_p99_ns');
 
 CREATE OR REPLACE VIEW windowed_benches AS
@@ -319,14 +336,6 @@ SELECT dir,
   sum(value) FILTER (WHERE metric = 'tenant_completed' AND outcome = 'refused') AS all_refused
 FROM lg_final WHERE tenant <> '' GROUP BY dir;
 
-CREATE OR REPLACE VIEW goodput AS
-WITH span AS (SELECT dir, min(from_seq) AS s0, max(to_seq) AS s1 FROM lg_windows GROUP BY dir),
-pts AS (
-  SELECT s.dir, a.t_ns AS t0, b.t_ns AS t1, a.value AS ok0, b.value AS ok1 FROM span s
-  JOIN lgm a ON a.dir = s.dir AND a.flush_seq = s.s0 AND a.metric = 'completed' AND a.outcome = 'ok'
-  JOIN lgm b ON b.dir = s.dir AND b.flush_seq = s.s1 AND b.metric = 'completed' AND b.outcome = 'ok')
-SELECT dir, (ok1 - ok0) * 1000000000 // greatest(t1 - t0, 1) AS ok_per_s FROM pts;
-
 CREATE OR REPLACE VIEW exact_values AS
 SELECT r.bench, r.arm, r.rep, r.dir, x.metric, x.value FROM r
 JOIN lg_totals t USING (dir)
@@ -389,6 +398,8 @@ UNION ALL
 SELECT 'not-interleaved', bench, '', detail FROM interleave
 UNION ALL
 SELECT 'no-margins', r.bench, '', 'benchmark ' || r.bench || ' has runs and no margins row' FROM (SELECT DISTINCT bench FROM r) r WHERE r.bench NOT IN (SELECT bench FROM margins);
+
+CREATE OR REPLACE TABLE engine_queued_slack AS SELECT 1 AS slack;
 
 CREATE OR REPLACE TABLE level_gauges AS SELECT * FROM (VALUES
   ('process', 'goroutines', 32, 0.0), ('process', 'heap_inuse_bytes', 16777216, 0.25), ('process', 'open_fds', 16, 0.0),

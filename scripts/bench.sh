@@ -11,6 +11,7 @@
 #   BENCH_MARGINS=file       the margins file (default test/analysis/bench/margins.csv; main needs it committed)
 #   BENCH_REPORT=dir         no campaign: print the report over the campaign already in dir
 #   BENCH_ARCHIVE=file       after the report, write the reduced campaign as a .tar.gz
+#   BENCH_EVIDENCE=file      after the report, write the evidence pack (20-evidence.sql) as CSV
 #   RUN_DIR=dir              where the campaign is written (default /tmp/mini-gateway-bench/<phase>-<time>)
 #   VERBOSE=1                the raw output of every step
 # The whole run holds an exclusive flock on /tmp/mini-gateway-bench.lock (BENCH_LOCK); a second
@@ -32,6 +33,7 @@ reps=${BENCH_REPS:-10}
 scale=${BENCH_SCALE:-100}
 seed=${BENCH_SEED:-14}
 margins=${BENCH_MARGINS:-$root/test/analysis/bench/margins.csv}
+carried=${BENCH_CARRIED:-$root/agent_work/chunks/c14-bench/evidence/carried.csv}
 container=${BENCH_CONTAINER:-zgw-c14-bench-pg}
 verbose=${VERBOSE:-0}
 
@@ -55,7 +57,7 @@ version=$(duckdb --version 2>&1 | head -n1)
 run() { if [ "$verbose" = 1 ]; then "$@"; else "$@" >>"$out/bench.log" 2>&1; fi; }
 sqlq() {
   local file=$1; shift
-  { printf "SET VARIABLE root = '%s';\nSET VARIABLE margins = '%s';\n" "${out//\'/\'\'}" "${margins//\'/\'\'}"
+  { printf "SET VARIABLE root = '%s';\nSET VARIABLE margins = '%s';\nSET VARIABLE carried = '%s';\n" "${out//\'/\'\'}" "${margins//\'/\'\'}" "$carried"
     [ -n "${BENCH_PLANT:-}" ] && printf "SET VARIABLE plant = '%s';\n" "$BENCH_PLANT"
     cat "$sqldir/views.sql" "$file"; } | duckdb -batch -bail "$@" :memory: 2>&1
 }
@@ -173,6 +175,9 @@ echo "Go benchmark format: $out/bench.txt ($(grep -c '^Benchmark' "$out/bench.tx
 verdicts=$(sqlq "$sqldir/04-verdict.sql" -csv -noheader) || verdicts=""
 echo
 printf '%s\n' "$verdicts" | awk -F, 'NF > 6 { printf "VERDICT: %s %s %s against %s: %s\n", $1, $2, $4, $3, $6 }'
+if [ -n "${BENCH_EVIDENCE:-}" ]; then
+  sqlq "$sqldir/20-evidence.sql" -csv >"$BENCH_EVIDENCE" || { echo "FAIL: evidence: $(head -c 400 "$BENCH_EVIDENCE")"; fail=1; }
+fi
 if [ -n "${BENCH_ARCHIVE:-}" ]; then
   "$root/scripts/bench-archive.sh" "$out" "$BENCH_ARCHIVE" || { echo "FAIL: archive"; fail=1; }
 fi

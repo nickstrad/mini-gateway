@@ -116,3 +116,16 @@ func TestLoadArgsCarryEveryShapeFlag(t *testing.T) {
 		}
 	}
 }
+
+func TestAReplacedProcessKeepsItsCPUInTheOwnTotal(t *testing.T) {
+	s := &cpuSampler{procs: map[string]*tracked{}}
+	s.procs["gateway"] = &tracked{pid: -1, last: 700}
+	before := s.ownMs()
+	s.exited("gateway", 900)
+	afterExit := s.ownMs()
+	s.track("gateway", -1)
+	afterReplace := s.ownMs()
+	if before != 700 || afterExit != 900 || afterReplace != 900 {
+		t.Fatalf("own CPU %d, %d after the exit, %d after a new gateway took the name; want 700, 900, 900", before, afterExit, afterReplace)
+	}
+}

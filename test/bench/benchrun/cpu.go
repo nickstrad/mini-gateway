@@ -46,6 +46,7 @@ type cpuSampler struct {
 	prevBusy int64
 	prevStl  int64
 	prevOwn  int64
+	retired  int64
 }
 
 func newSampler(cgroup string) *cpuSampler {
@@ -81,6 +82,9 @@ func (s *cpuSampler) loop() {
 func (s *cpuSampler) track(name string, pid int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if old, ok := s.procs[name]; ok {
+		s.retired += old.cpu()
+	}
 	s.procs[name] = &tracked{pid: pid, last: procCPUMs(pid)}
 }
 
@@ -92,17 +96,22 @@ func (s *cpuSampler) exited(name string, totalMs int64) {
 	}
 }
 
+func (p *tracked) cpu() int64 {
+	if p.done {
+		return p.final
+	}
+	return p.last
+}
+
 func (s *cpuSampler) ownMs() int64 {
-	var own int64
+	own := s.retired
 	for _, p := range s.procs {
-		if p.done {
-			own += p.final
-			continue
+		if !p.done {
+			if v := procCPUMs(p.pid); v > 0 {
+				p.last = v
+			}
 		}
-		if v := procCPUMs(p.pid); v > 0 {
-			p.last = v
-		}
-		own += p.last
+		own += p.cpu()
 	}
 	return own + cgroupCPUMs(s.cgroup)
 }
@@ -131,7 +140,7 @@ func (s *cpuSampler) sample() {
 	for name, p := range s.procs {
 		if p.done && name != "driver" {
 			delete(s.procs, name)
-			s.prevOwn -= p.final
+			s.retired += p.final
 		}
 	}
 }
@@ -181,7 +190,7 @@ func hostBusyMs() (int64, int64) {
 		n, _ := strconv.ParseInt(fields[i], 10, 64)
 		return n
 	}
-	busy := v(1) + v(2) + v(3) + v(6) + v(7)
+	busy := v(1) + v(2) + v(3)
 	return busy * milliPerCore / clockTicks, v(8) * milliPerCore / clockTicks
 }
 

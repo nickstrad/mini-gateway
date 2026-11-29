@@ -19,7 +19,7 @@ import (
 type benchFlags struct {
 	scenario, arm, runID, summaryJSON, readFrom, noisy, sleepFrom, calibrate string
 	zipfMilli, stormCycles, calibStart, calibFactor, calibMax                int64
-	calibSteps, dialAtOnce, tenantOffset                                     int
+	calibSteps, dialAtOnce, tenantOffset, calibRetries                       int
 	stormPeriod, calibStep, calibP99, calibPause                             time.Duration
 	conditions                                                               conditionFlag
 	set                                                                      map[string]bool
@@ -54,6 +54,7 @@ func (b *benchFlags) register(fs *flag.FlagSet) {
 	fs.Int64Var(&b.calibMax, "calib-max", loadgen.MaxRate, "")
 	fs.IntVar(&b.calibSteps, "calib-steps", loadgen.DefaultCalibSteps, "")
 	fs.IntVar(&b.dialAtOnce, "dial-at-once", 0, "")
+	fs.IntVar(&b.calibRetries, "calib-retries", loadgen.DefaultCalibRetries, "")
 	fs.IntVar(&b.tenantOffset, "tenant-offset", 0, "")
 	fs.DurationVar(&b.calibStep, "calib-step", 5*time.Second, "")
 	fs.DurationVar(&b.calibP99, "calib-p99", 100*time.Millisecond, "")
@@ -114,7 +115,7 @@ func (b *benchFlags) shape(f *flags, p *loadgen.Plan) error {
 
 func (b *benchFlags) calibration() loadgen.CalibrationConfig {
 	return loadgen.CalibrationConfig{StartRate: b.calibStart, FactorPermille: b.calibFactor, MaxRate: b.calibMax, MaxSteps: b.calibSteps,
-		P99BoundNs: int64(b.calibP99)}
+		P99BoundNs: int64(b.calibP99), Retries: b.calibRetries}
 }
 
 func (b *benchFlags) conditionMap() map[string]string {
