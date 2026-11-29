@@ -48,9 +48,7 @@ func (f *File) applyDefaults() {
 	if f.Fleet.Instances == 0 {
 		f.Fleet.Instances = DefaultFleetInstances
 	}
-	if f.Fleet.BackendConnections == 0 && f.Fleet.Instances > 0 {
-		f.Fleet.BackendConnections = f.Pool.Connections * f.Fleet.Instances
-	}
+	f.deriveFleetBudget()
 	if f.Fleet.ConnectRatePerS == 0 {
 		f.Fleet.ConnectRatePerS = DefaultConnectRate
 	}
@@ -114,6 +112,7 @@ func (f *File) validate(base string) error {
 	add(f.validateRateGate())
 	add(f.validateCoalesce())
 	add(f.validateRetry())
+	add(f.validateFleetDrain())
 	return errors.Join(errs...)
 }
 
@@ -348,6 +347,12 @@ func (f *File) validateObs() error {
 func (f *File) validateFleet() error {
 	fl := f.Fleet
 	var errs []error
+	if fl.Instances > proxy.MaxConnections {
+		return bad("fleet.instances", "must be 1 to %d, got %d", proxy.MaxConnections, fl.Instances)
+	}
+	if f.res.budgetUnset {
+		return nil
+	}
 	for _, v := range []struct {
 		key string
 		n   int
@@ -360,7 +365,7 @@ func (f *File) validateFleet() error {
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
-	if fl.Instances > proxy.MaxConnections || fl.BackendConnections > proxy.MaxConnections*fl.Instances {
+	if fl.BackendConnections > proxy.MaxConnections*fl.Instances {
 		errs = append(errs, bad("fleet.backend_connections", "%d over %d instances is more than %d per instance",
 			fl.BackendConnections, fl.Instances, proxy.MaxConnections))
 	}
@@ -377,7 +382,7 @@ func (f *File) validateFleet() error {
 		errs = append(errs, bad("pool.connections", "%d is more than the per-instance budget %d (fleet.backend_connections %d / fleet.instances %d)",
 			f.Pool.Connections, per, fl.BackendConnections, fl.Instances))
 	}
-	if fl.BackendConnections+BackendReserve > fl.BackendMaxConnections {
+	if int64(fl.BackendConnections)+BackendReserve > int64(fl.BackendMaxConnections) {
 		errs = append(errs, bad("fleet.backend_max_connections", "%d cannot hold fleet.backend_connections %d plus a reserve of %d (admin, cancel)",
 			fl.BackendMaxConnections, fl.BackendConnections, BackendReserve))
 	}

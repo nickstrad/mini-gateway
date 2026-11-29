@@ -353,7 +353,9 @@ type TimeoutNest struct {
 
 // Nesting returns all timeout nesting constraints checked at config load and
 // rendered into docs/timeout-budget.md.
-func (t Timeouts) Nesting() []TimeoutNest {
+func (t Timeouts) Nesting() []TimeoutNest { return append(t.engineNesting(), t.drainNesting()...) }
+
+func (t Timeouts) engineNesting() []TimeoutNest {
 	n := func(inner, outer string, ik, ok string, iv, ov time.Duration) TimeoutNest {
 		return TimeoutNest{Inner: inner, Outer: outer, InnerKey: ik, OuterKey: ok, InnerValue: iv, OuterValue: ov}
 	}
@@ -393,7 +395,7 @@ func (t Timeouts) Validate() []error {
 	if len(errs) > 0 {
 		return errs
 	}
-	for _, n := range t.Nesting() {
+	for _, n := range t.engineNesting() {
 		if n.InnerValue >= n.OuterValue {
 			errs = append(errs, fmt.Errorf("%w: %s: the %s wait (%s) must end before the %s wait (%s, %s)", ErrConfig,
 				n.InnerKey, n.Inner, n.InnerValue, n.Outer, n.OuterValue, n.OuterKey))

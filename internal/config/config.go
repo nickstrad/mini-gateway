@@ -220,6 +220,7 @@ type resolved struct {
 	serverName  string
 	tenants     *pgwire.TenantTable
 	fingerprint string
+	budgetUnset bool
 }
 
 // Parse decodes, defaults, and validates JSON configuration bytes b without a

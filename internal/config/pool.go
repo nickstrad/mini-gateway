@@ -184,6 +184,7 @@ func (f *File) Warnings() []string {
 			out = append(out, "fleet.connect_rate_per_s "+strconv.Itoa(f.Fleet.ConnectRatePerS)+" leaves a remainder of "+strconv.Itoa(rem)+" over "+strconv.Itoa(n)+" instances; each takes "+strconv.Itoa(f.Fleet.ConnectRatePerS/n))
 		}
 	}
+	out = append(out, f.fleetWarnings()...)
 	return append(out, f.retryWarnings()...)
 }
 

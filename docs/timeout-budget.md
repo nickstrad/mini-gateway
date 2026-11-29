@@ -37,6 +37,7 @@ One rule holds for every deadline: time passes before the event. When an event a
 | Coalesced flight, from the request that starts it (independent of every waiter) | coalescer, flight table (swept at the deadline) | `timeouts.statement` | 30s | Every waiter gets one shared error: ERROR 53M01 if the flight never reached the database, else the statement's 08006 or 08007 (the connection goes to the dirty-connection table); a reply at the deadline is late |
 | No-share list: a key whose reply passed coalesce.max_reply_bytes is not shared again for this long | coalescer, no-share list (swept at the expiry) | `coalesce.no_share_for` | 10s | The key is shared again |
 | A request's deadline for a retry by the proxy (from the request's arrival) | engine, retry at the loss of a statement | `timeouts.statement` | 30s | No retry at or after it; a retry's queue wait and statement deadline end at it (ERROR 53M01, or 08006/08007) |
+| Drain, from the instant draining begins (SIGTERM or SIGINT) | engine, drain stage (the shell holds the same bound on its clock) | `timeouts.statement + 1s` | 31s | Every client still holding an accepted request or an open transaction is closed and counted cut mid-answer; idle clients are closed; the process exits 0 |
 
 ## Nesting checked at config load
 
@@ -56,5 +57,8 @@ An inner wait must end before the outer one; `internal/config` refuses the file 
 | cancel and clean-up of a dirty connection | `timeouts.cleanup` | 1s | client idle between transactions | `timeouts.client_idle` | 10m0s | true |
 | check before reuse | `pool.check_timeout` | 250ms | database statement | `timeouts.statement` | 30s | true |
 | adaptive limit's latency threshold | `limit.threshold` | 100ms | database statement | `timeouts.statement` | 30s | true |
-
-Not yet built: drain (chunk 13).
+| queue wait | `timeouts.queue_wait` | 5s | drain (statement deadline + 1s) | `timeouts.statement` | 31s | true |
+| client idle inside a transaction | `timeouts.idle_in_transaction` | 5s | drain (statement deadline + 1s) | `timeouts.statement` | 31s | true |
+| client write stalled | `timeouts.client_write` | 5s | drain (statement deadline + 1s) | `timeouts.statement` | 31s | true |
+| cancel and clean-up of a dirty connection | `timeouts.cleanup` | 1s | drain (statement deadline + 1s) | `timeouts.statement` | 31s | true |
+| reset after a lease | `timeouts.reset` | 1s | drain (statement deadline + 1s) | `timeouts.statement` | 31s | true |
