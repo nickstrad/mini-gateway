@@ -179,6 +179,9 @@ func logStall(t *testing.T, seed int64, r, alone *LimitRun) {
 		time.Duration(waitQuantile(b.Latency, 99)), time.Duration(waitQuantile(ba.Latency, 50)), time.Duration(waitQuantile(ba.Latency, 99)), r.Adm.Limit, r.Trace)
 }
 
+// TestScenarioLimitNoisyNeighbourBackendStall proves the adaptive limit protects
+// quiet tenant B through a 200ms backend stall under a 5,000/s flood (with
+// queue.interval 300ms) while the static-limit ablation fails B's latency bound.
 func TestScenarioLimitNoisyNeighbourBackendStall(t *testing.T) {
 	if testing.Short() {
 		t.Skip("limit scenarios run in the full suite and the sweep")
@@ -199,6 +202,9 @@ func TestScenarioLimitNoisyNeighbourBackendStall(t *testing.T) {
 	}
 }
 
+// TestScenarioLimitFallsOnTheStallAndRecoversAfterIt proves in the calm arm
+// (normal round trips under threshold) that the limit rests at ceiling before
+// the stall, falls on the stall without rising during it, and recovers after.
 func TestScenarioLimitFallsOnTheStallAndRecoversAfterIt(t *testing.T) {
 	if testing.Short() {
 		t.Skip("limit scenarios run in the full suite and the sweep")
@@ -215,6 +221,9 @@ func TestScenarioLimitFallsOnTheStallAndRecoversAfterIt(t *testing.T) {
 	}
 }
 
+// TestScenarioLimitAndTheControlLawDoNotFight proves the adaptive limit and
+// control-law admission rule compose cleanly through the noisy-neighbour stall
+// without excessive reversals or violating quiet tenant B's bounds.
 func TestScenarioLimitAndTheControlLawDoNotFight(t *testing.T) {
 	if testing.Short() {
 		t.Skip("limit scenarios run in the full suite and the sweep")
@@ -245,6 +254,10 @@ func checkDefaults(r *LimitRun) error {
 	return nil
 }
 
+// TestScenarioLimitUnderTheBinaryDefaultsProtectsBOnlyThroughAStallShorterThanTheQueueInterval
+// proves under the shipped defaults (queue.interval 100ms, coalescer auto/strict)
+// that quiet tenant B survives a 50ms stall intact but is shed by the queue rule
+// through a 200ms stall in every arm.
 func TestScenarioLimitUnderTheBinaryDefaultsProtectsBOnlyThroughAStallShorterThanTheQueueInterval(t *testing.T) {
 	if testing.Short() {
 		t.Skip("limit scenarios run in the full suite and the sweep")
@@ -292,6 +305,9 @@ func checkGate(r *LimitRun) error {
 	return nil
 }
 
+// TestScenarioLimitRateGateRefusesWith53M02AndNeverWhenOff proves the rate gate
+// caps flooder A with 53M02 while sparing B, refuses nothing when off, and runs
+// before the coalescer in gate-on-coalesce.
 func TestScenarioLimitRateGateRefusesWith53M02AndNeverWhenOff(t *testing.T) {
 	if testing.Short() {
 		t.Skip("limit scenarios run in the full suite and the sweep")
@@ -333,6 +349,8 @@ func checkGateBeforeCoalesce(r *LimitRun) error {
 	return nil
 }
 
+// TestCanaryLimitPlantsFailTheStallScenario proves the queue-wait and no-interval
+// fault plants cause the noisy-neighbour stall scenario check to fail.
 func TestCanaryLimitPlantsFailTheStallScenario(t *testing.T) {
 	if testing.Short() {
 		t.Skip("limit scenarios run in the full suite and the sweep")

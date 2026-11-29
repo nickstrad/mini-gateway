@@ -145,6 +145,9 @@ func tierRLimitOpts(scenario, rule string, conns int) GatewayOpts {
 		Limit: map[string]any{"threshold": "50ms", "min_interval": "20ms"}}
 }
 
+// TestTierRLimitNoisyNeighbourBackendStall proves against real PostgreSQL under
+// a 200ms ACCESS EXCLUSIVE table lock that the adaptive limit falls, recovers to
+// ceiling after unlock, and keeps quiet tenant B within its success and p99 bounds.
 func TestTierRLimitNoisyNeighbourBackendStall(t *testing.T) {
 	env := tierR(t)
 	tierRLimitPrepare(t, env)
@@ -177,6 +180,9 @@ func ev2(s obs.InstanceSnapshot, metric string, l obs.Labels) int64 {
 	return s.Value(obs.ComponentAdmission, metric, l)
 }
 
+// TestTierRHeadline3QuietP99FIFOAgainstTheFullStack proves against real PostgreSQL
+// that the full stack beats a single FIFO queue on quiet-tenant p99 by at least
+// tierRHeadlineMargin under both timeout and control-law rules.
 func TestTierRHeadline3QuietP99FIFOAgainstTheFullStack(t *testing.T) {
 	env := tierR(t)
 	tierRLimitPrepare(t, env)

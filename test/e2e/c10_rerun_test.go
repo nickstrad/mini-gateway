@@ -11,6 +11,8 @@ func rerunReplay(name, arm string, seed int64) string {
 	return fmt.Sprintf("REPLAY: go test ./test/e2e -run '^TestScenarioLimitReRun' -seed=%d -count=1 (scenario %s, arm %s)", seed, name, arm)
 }
 
+// TestScenarioLimitReRunNoisyNeighbourFairness proves the chunk 9 noisy-neighbour
+// fairness scenario passes and replays identically with the adaptive limit enabled.
 func TestScenarioLimitReRunNoisyNeighbourFairness(t *testing.T) {
 	if testing.Short() {
 		t.Skip("limit scenarios run in the full suite and the sweep")
@@ -50,6 +52,8 @@ func runAdmTwice(t *testing.T, spec AdmSpec, seed int64) *AdmRun {
 	return a
 }
 
+// TestScenarioLimitReRunAdmissionHeadToHead proves the chunk 8 admission
+// head-to-head scenarios pass and replay identically with the adaptive limit on.
 func TestScenarioLimitReRunAdmissionHeadToHead(t *testing.T) {
 	if testing.Short() {
 		t.Skip("limit scenarios run in the full suite and the sweep")
@@ -78,6 +82,8 @@ func TestScenarioLimitReRunAdmissionHeadToHead(t *testing.T) {
 	}
 }
 
+// TestScenarioLimitReRunResultsEqualDirect proves proxied query results still
+// equal direct database results and replay identically with the adaptive limit on.
 func TestScenarioLimitReRunResultsEqualDirect(t *testing.T) {
 	if testing.Short() {
 		t.Skip("limit scenarios run in the full suite and the sweep")

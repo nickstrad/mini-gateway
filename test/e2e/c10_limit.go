@@ -21,6 +21,8 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/work"
 )
 
+// Shared workload, pool, admission, adaptive-limit, and rate-gate parameters
+// for the tier S adaptive-limit and rate-gate scenarios.
 const (
 	LimitConns           = 32
 	LimitDBCapacity      = 2
@@ -58,6 +60,8 @@ const (
 	LimitDefaultsStartup = 512
 )
 
+// LimitReplyGrace is the maximum one-way simulated network delay; replies
+// already on the wire when a stall starts can arrive up to this grace period later.
 var LimitReplyGrace = oneWayLatencyBound()
 
 func oneWayLatencyBound() time.Duration {
@@ -65,8 +69,12 @@ func oneWayLatencyBound() time.Duration {
 	return l.Base + l.Jitter
 }
 
+// LimitStallFlush returns the virtual timestamp just past stall start plus
+// LimitReplyGrace at which scenario runs flush metrics to anchor the no-rise window.
 func LimitStallFlush() time.Duration { return LimitStallFrom + LimitReplyGrace + time.Nanosecond }
 
+// LimitArm selects one scenario arm's shedding rule, traffic shape, adaptive or
+// static limit mode, rate gate, coalescer setting, and optional fault plants.
 type LimitArm struct {
 	Name       string
 	Rule       admission.RuleKind
@@ -80,6 +88,7 @@ type LimitArm struct {
 	Coalesce   bool
 }
 
+// Standard arms for the stall, calm fall-and-recovery, control-law, and rate-gate scenarios.
 var (
 	LimitArmAdaptive = LimitArm{Name: "adaptive", Rule: admission.RuleTimeout, Flood: true}
 	LimitArmAlone    = LimitArm{Name: "alone", Rule: admission.RuleTimeout}
@@ -92,18 +101,23 @@ var (
 	LimitArmCalm     = LimitArm{Name: "calm", Rule: admission.RuleTimeout, Flood: true, FloodPerS: LimitCalmPerS, Threshold: LimitCalmThreshold}
 )
 
+// Scenario names for the noisy-neighbour stall and calm fall-and-recovery worlds.
 const (
 	LimitStallScenario = "limit-noisy-stall"
 	LimitCalmScenario  = "limit-calm-stall"
 )
 
+// LimitKind distinguishes stall scenarios from rate-gate scenarios.
 type LimitKind uint8
 
 const (
+	// LimitStallKind runs the noisy-neighbour or calm backend stall world.
 	LimitStallKind LimitKind = iota + 1
+	// LimitGateKind runs the per-tenant rate-gate workload without a backend stall.
 	LimitGateKind
 )
 
+// LimitSpec fully describes one tier S adaptive-limit or rate-gate scenario run.
 type LimitSpec struct {
 	Scenario string
 	Kind     LimitKind
@@ -113,6 +127,7 @@ type LimitSpec struct {
 	StallLen time.Duration
 }
 
+// StallSpec builds a LimitSpec for a stall arm, routing LimitArmCalm to LimitCalmScenario.
 func StallSpec(arm LimitArm) LimitSpec {
 	scenario := LimitStallScenario
 	if arm.Name == LimitArmCalm.Name {
@@ -121,6 +136,7 @@ func StallSpec(arm LimitArm) LimitSpec {
 	return LimitSpec{Scenario: scenario, Kind: LimitStallKind, Arm: arm, Stall: true}
 }
 
+// DefaultsSpec builds a binary-defaults stall spec tagged short- or long- by stall duration.
 func DefaultsSpec(arm LimitArm, stall time.Duration) LimitSpec {
 	length := "long"
 	if stall < LimitStall {
@@ -130,15 +146,18 @@ func DefaultsSpec(arm LimitArm, stall time.Duration) LimitSpec {
 	return LimitSpec{Scenario: "limit-defaults-stall", Kind: LimitStallKind, Arm: arm, Stall: true, Defaults: true, StallLen: stall}
 }
 
+// DefaultsSpecs returns the five binary-defaults arms (short and long stalls).
 func DefaultsSpecs() []LimitSpec {
 	return []LimitSpec{DefaultsSpec(LimitArmAdaptive, LimitShortStall), DefaultsSpec(LimitArmAlone, LimitShortStall), DefaultsSpec(LimitArmAdaptive, LimitStall),
 		DefaultsSpec(LimitArmStatic, LimitStall), DefaultsSpec(LimitArmAlone, LimitStall)}
 }
 
+// GateSpec builds a LimitSpec for one rate-gate scenario arm.
 func GateSpec(arm LimitArm) LimitSpec {
 	return LimitSpec{Scenario: "limit-rate-gate", Kind: LimitGateKind, Arm: arm}
 }
 
+// Fingerprint returns a deterministic string identifying s's configuration for run metadata.
 func (s LimitSpec) Fingerprint() string {
 	f := fmt.Sprintf("%s-%s-r%d-f%v-s%v-g%v-p%d-x%d-st%v", s.Scenario, s.Arm.Name, s.Arm.Rule, s.Arm.Flood, s.Arm.Static, s.Arm.Gate, s.Arm.Plant,
 		s.Arm.ProxyPlant, s.Stall)
@@ -176,6 +195,8 @@ func (s LimitSpec) engine() (proxy.Config, error) {
 	if s.Arm.Gate {
 		c.Rate = admission.GateConfig{Rate: LimitGateRate, Burst: LimitGateBurst}
 	}
+	// Keep the coalescer off in non-defaults stall arms so the flood's reads hit
+	// the database at full rate instead of collapsing into shared flights.
 	c.Coalesce, c.KeyScope = coalesce.Config{Mode: coalesce.ModeOff}, work.ScopeGlobal
 	if s.Arm.Coalesce {
 		c.Coalesce.Mode, c.Coalesce.Join = coalesce.ModeAuto, coalesce.JoinStrict
@@ -257,6 +278,8 @@ func (s LimitSpec) service() fakepg.Service {
 	return sv
 }
 
+// LimitTrace records the adaptive limit's trajectory across pre-stall, stall,
+// and post-stall windows via a per-event simulator invariant hook.
 type LimitTrace struct {
 	AtStallStart int64
 	PreOver      int64
@@ -275,6 +298,8 @@ type LimitTrace struct {
 	seen         bool
 }
 
+// LimitRun holds the final snapshots, window checkpoints, trace, and optional
+// CSV run output from one RunLimit execution.
 type LimitRun struct {
 	Spec    LimitSpec
 	Seed    int64
@@ -329,6 +354,8 @@ func (r *LimitRun) watchLimit() error {
 	})
 }
 
+// RunLimit builds and runs a deterministic tier S world for spec and seed,
+// optionally flushing metrics to dir, and checks engine and admission invariants.
 func RunLimit(spec LimitSpec, seed int64, dir, replay string) (*LimitRun, error) {
 	ec, err := spec.engine()
 	if err != nil {
@@ -403,6 +430,8 @@ func RunLimit(spec LimitSpec, seed int64, dir, replay string) (*LimitRun, error)
 	return r, r.Adm.Check()
 }
 
+// LimitScenarios returns the scenario names exercised by the adaptive-limit and
+// rate-gate suites.
 func LimitScenarios() []string {
 	return []string{StallSpec(LimitArmAdaptive).Scenario, StallSpec(LimitArmCalm).Scenario, GateSpec(LimitArmGateOn).Scenario,
 		DefaultsSpec(LimitArmAdaptive, LimitStall).Scenario}
@@ -444,6 +473,8 @@ type fixedRandom struct{}
 
 func (fixedRandom) Uint64() uint64 { return 7 }
 
+// BinaryDefaults parses a minimal JSON config through internal/config to obtain
+// the exact proxy.Config defaults shipped by the binary.
 func BinaryDefaults() (proxy.Config, error) {
 	f, err := config.Parse([]byte(limitDefaultsFile))
 	if err != nil {
@@ -463,9 +494,11 @@ func (s LimitSpec) defaultsEngine() (proxy.Config, error) {
 	c, err := BinaryDefaults()
 	if c.Pool != nil {
 		p := *c.Pool
+		// Shorten idle timeout only to speed post-run drain; nothing idles 5s during the 1.2s workload.
 		p.IdleTimeout = min(p.IdleTimeout, LimitDefaultsIdle)
 		c.Pool = &p
 	}
+	// Raise startup cap so all 204 clients connect at t=0 without 53300 startup refusals.
 	c.MaxStartup = max(c.MaxStartup, LimitDefaultsStartup)
 	c.Plant = s.Arm.ProxyPlant
 	if s.Arm.Static {
