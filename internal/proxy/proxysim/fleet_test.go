@@ -142,3 +142,27 @@ func TestFleetKillResetsEveryConnectionAndRestartServesAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFleetInvariantRefusesADatabaseHoldingMoreThanTheBudget(t *testing.T) {
+	for _, direct := range []bool{false, true} {
+		f := fleet(t, []int{1, 1}, 2, 0)
+		f.Cfg.DirectClients = direct
+		var err error
+		for range 3 {
+			p := workload.NewProbe(f.Net, f.Fake.Addr(), proxysim.NetOptions())
+			p.Startup(proxysim.BackendUser, proxysim.Database)
+			if err == nil {
+				err = f.S.RunFor(20 * time.Millisecond)
+			}
+		}
+		if f.Fake.Snapshot().ConnsOpen.Value != 3 {
+			t.Fatalf("premise: the database holds %d connections", f.Fake.Snapshot().ConnsOpen.Value)
+		}
+		if !direct && (err == nil || !strings.Contains(err.Error(), "fleet: the database holds 3 connections beside 0 cancel connections, above the fleet budget 2")) {
+			t.Fatalf("a database above the budget: %v", err)
+		}
+		if direct && err != nil {
+			t.Fatalf("direct clients counted against the fleet budget: %v", err)
+		}
+	}
+}

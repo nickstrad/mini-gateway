@@ -30,6 +30,8 @@ type FleetConfig struct {
 	Budget    int64
 	Plant     FleetPlant
 	Tap       func(sim.Record)
+
+	DirectClients bool
 }
 
 type Fleet struct {
@@ -172,6 +174,24 @@ func (f *Fleet) invariant() error {
 	if f.Cfg.Budget > 0 && pooled > f.Cfg.Budget {
 		return fmt.Errorf("fleet: %d database connections open or connecting over %d instances, above the fleet budget %d", pooled,
 			len(f.Proxies), f.Cfg.Budget)
+	}
+	return f.databaseBound()
+}
+
+func (f *Fleet) databaseBound() error {
+	if f.Cfg.Budget <= 0 || f.Cfg.DirectClients || f.Cfg.Plant&FleetPlantSumsOne != 0 {
+		return nil
+	}
+	var cancels int64
+	for _, h := range f.gone {
+		cancels += h.Engine.CancelsOpen()
+	}
+	for _, h := range f.Proxies {
+		cancels += h.Engine.CancelsOpen()
+	}
+	if open := f.Fake.Snapshot().ConnsOpen.Value; open-cancels > f.Cfg.Budget {
+		return fmt.Errorf("fleet: the database holds %d connections beside %d cancel connections, above the fleet budget %d", open-cancels,
+			cancels, f.Cfg.Budget)
 	}
 	return nil
 }

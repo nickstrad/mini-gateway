@@ -248,7 +248,7 @@ func BuildFleetRun(spec FleetSpec, seed int64, replay string) (*FleetResult, err
 	fake := fakepg.Config{Rows: spec.Rows, Service: spec.Service, MaxConnections: fakeConns,
 		StatementLog: fakepg.LogConfig{Cap: fleetLogCap}, WriteLog: fakepg.LogConfig{Cap: fleetLogCap}}
 	f, err := proxysim.BuildFleet(proxysim.FleetConfig{Seed: seed, Scenario: spec.Scenario, Replay: replay, Tenants: spec.Tenants,
-		Fake: fake, Engines: engines, Budget: spec.fleetBudget(), Plant: spec.Arm.FleetPlant})
+		Fake: fake, Engines: engines, Budget: spec.fleetBudget(), Plant: spec.Arm.FleetPlant, DirectClients: spec.Arm.Direct})
 	if err != nil {
 		return nil, err
 	}
