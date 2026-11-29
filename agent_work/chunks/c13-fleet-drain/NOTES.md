@@ -77,11 +77,14 @@ Remaining, for a follow-up item:
    example (96 of 120 at N = 3) loads and warns ("largest pool.max_cancels that fits is 7").
    No existing config, fixture or test changed validation outcome.
 3. Drain bound = `timeouts.statement + 1s` (`proxy.Timeouts.DrainBound`, saturating). Nesting
-   rows added for queue_wait, idle_in_transaction, client_write, cleanup, reset. **Deviation:**
-   they are checked by `internal/config` (`validateFleetDrain`), not by `proxy.Config.Validate`:
-   many engine tests and worlds (chunks 3–12) run `timeouts.statement` below 5 s with the default
-   5 s queue wait, and enforcing the rows in the engine refused 60+ of them. `Nesting()` returns
-   all rows (the doc shows them); `Timeouts.Validate` checks the engine rows only.
+   rows added for queue_wait, idle_in_transaction, client_write, cleanup, reset; they appear in
+   `Nesting()` and the generated timeout budget. **Deviation:** a row that does not hold is a
+   `Warnings()` line ("... must end before the drain ...: a drain cuts what still waits at its
+   bound"), not a refusal, and `proxy.Config.Validate` does not check them. Refusing broke
+   earlier chunks' own configurations — the coalescer's tier R gateways (`queue_wait` 60 s), the
+   silent-database tier R gateway (`statement` 1 s) and 60+ engine tests with a short statement
+   deadline — which the brief's "no existing config may start failing" forbids. The orchestrator
+   may choose refusal instead (Nick's veto); the code change is one line in `validate.go`.
 4. Per component: engine — new work from idle clients `53M05`, all accepted work finishes;
    retry — unchanged (refuses with reason `draining`); pool core — idle connections close at
    drain start, a released one closes after its reset when nothing waits, no dial or half-open
@@ -200,7 +203,7 @@ Numbers from the sweep (`DST_SEEDS=3 RUN_DIR=…`, seeds 1–3) and the document
 | Mutation | Test that failed |
 | --- | --- |
 | cancel-reserve warning dropped | TestFleetCancelConnectionsWarnBesideTheReserve |
-| drain nesting rows not checked | TestFleetTimeoutsNestInsideTheDrainBound |
+| drain nesting warnings dropped | TestFleetTimeoutsNestInsideTheDrainBound |
 | unused-budget warning dropped | TestFleetUnusedBudgetIsReported |
 | served class not counted in `replyDone` | TestDrainFinishesAcceptedWorkRefusesNewWorkAndEndsWhenNothingIsLeft |
 | served counted as other (conservation by class) | same |
@@ -284,8 +287,8 @@ undivided budgets (storm, cold start, gate), coalescer off, drain off, SIGKILL.
 - A request that crosses the close of an idle client at the end of a drain is lost before any
   reply (counted `crossed` by the test clients, never accepted by the proxy); clients must retry
   it elsewhere. A static fleet cannot avoid this without a balancer.
-- The drain-nesting rows are enforced by the config file only; an engine built directly from
-  `proxy.Config` may have a queue wait longer than the bound (it is then cut at the bound).
+- The drain-nesting rows only warn; a queue wait or idle-in-transaction wait longer than the
+  bound is cut at the bound.
 - A static fleet re-divides nothing at run time: losing an instance leaves its share of every
   budget unused until it returns; a restarted instance gets clients back only as they reconnect.
 - Pool `CloseDrain` closes idle connections only when the engine's queue is empty; a request
@@ -294,7 +297,7 @@ undivided budgets (storm, cold start, gate), coalescer off, drain off, SIGKILL.
 
 ## Deviations
 
-- Drain-nesting rows checked by config only (decision 3 above).
+- Drain-nesting rows are warnings, not refusals (decision 3 above).
 - Retry storm at 3, the report's fleet section and the `mgctl` drain step not built
   (SPLIT-REQUEST).
 - No workload front listener (decision 9): not needed.

@@ -14,9 +14,9 @@ Facts a later builder needs. Record: `agent_work/chunks/c13-fleet-drain/NOTES.md
   only when both factors are in range, so no product overflows.
 - The drain bound is `timeouts.statement + 1s` (`proxy.Timeouts.DrainBound`, saturating). The
   rows `queue_wait`, `idle_in_transaction`, `client_write`, `cleanup`, `reset` < drain bound are
-  in `Timeouts.Nesting()` (and the generated doc) but are checked by `internal/config` only
-  (`Timeouts.DrainNestingErrors`), not by `proxy.Config.Validate`: many engine tests run a
-  statement deadline shorter than the queue wait.
+  in `Timeouts.Nesting()` (and the generated doc); one that does not hold is a `Warnings()` line
+  (`Timeouts.DrainNestingErrors`), never a refusal: earlier chunks' configs (tier R queue_wait
+  60 s, statement 1 s) and many engine tests run a statement deadline shorter than the queue wait.
 - `File.FleetSnapshot()` feeds the component `fleet` (`internal/obs/fleetsrc`): budgets merge by
   max, this instance's shares by sum.
 
