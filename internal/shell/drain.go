@@ -22,6 +22,7 @@ type drainState struct {
 	bound    *time.Timer
 	boundC   <-chan time.Time
 	keepOpen bool
+	flushBy  time.Time
 }
 
 func newDrainState() drainState {
@@ -49,6 +50,7 @@ func (s *Shell) beginDrain() {
 	if !s.dr.keepOpen {
 		_ = s.cfg.Listener.Close()
 	}
+	s.dr.flushBy = time.Now().Add(s.cfg.Timeouts.DrainBound())
 	s.dr.bound = time.NewTimer(s.cfg.Timeouts.DrainBound())
 	s.dr.boundC = s.dr.bound.C
 	s.checkDrained()
@@ -93,6 +95,7 @@ func (s *Shell) RunDrain(drain, stop context.Context) error {
 		case <-stop.Done():
 			done = true
 		case <-s.dr.done:
+			s.flushClients(s.dr.flushBy)
 			done = true
 		case <-s.lost:
 			lost, done = true, true
@@ -115,4 +118,28 @@ func (s *Shell) listenerCheck() obs.CheckResult {
 		l.State, l.Reason = obs.StateFailed, listenerDownReason
 	}
 	return l
+}
+
+func (s *Shell) flushClients(by time.Time) {
+	s.mu.Lock()
+	var writers []chan struct{}
+	for c := range s.live {
+		if c.side == sideClient && c.closedByEngine() {
+			writers = append(writers, c.writerDone)
+		}
+	}
+	s.mu.Unlock()
+	wait := time.Until(by)
+	if wait <= 0 {
+		return
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	for _, w := range writers {
+		select {
+		case <-w:
+		case <-t.C:
+			return
+		}
+	}
 }

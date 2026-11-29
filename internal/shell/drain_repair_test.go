@@ -1,13 +1,17 @@
 package shell
 
 import (
+	"bytes"
 	"net"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/nickstrad/mini-gateway/internal/obs"
 	"github.com/nickstrad/mini-gateway/internal/obs/enginesrc"
+	"github.com/nickstrad/mini-gateway/internal/proxy"
+	"github.com/nickstrad/mini-gateway/internal/proxy/proxysim"
 )
 
 type orderListener struct {
@@ -69,6 +73,79 @@ func TestDrainSecondSignalStopsTheBoundTimer(t *testing.T) {
 		}
 		if boundLeft(d.s) {
 			t.Fatal("the drain bound timer was left running after the second signal")
+		}
+	})
+}
+
+func connectUnread(t *testing.T, l *pipeListener, tenant int) *pipeClient {
+	t.Helper()
+	c, err := l.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &pipeClient{c: c}
+	go func() { _, _ = c.Write(startupMessage(proxysim.TenantName(tenant), proxysim.Database)) }()
+	ready := []byte{'Z', 0, 0, 0, 5, 'I'}
+	go func() {
+		b := make([]byte, 1)
+		for !bytes.HasSuffix(p.bytes(), ready) {
+			if _, err := c.Read(b); err != nil {
+				return
+			}
+			p.mu.Lock()
+			p.buf.Write(b)
+			p.mu.Unlock()
+		}
+	}()
+	synctest.Wait()
+	if !bytes.HasSuffix(p.bytes(), ready) {
+		t.Fatalf("startup: %q", p.bytes())
+	}
+	return p
+}
+
+func TestDrainEndWritesTheLastRepliesBeforeItCloses(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := startDrainShell(t, nil, false)
+		slow := connectUnread(t, d.l, 0)
+		slow.query("SELECT 1")
+		d.signal()
+		time.Sleep(d.e.Config().Timeouts.QueueWait)
+		synctest.Wait()
+		if done, _ := d.exited(t); done {
+			t.Fatal("exited before the last reply was read")
+		}
+		time.Sleep(time.Millisecond)
+		go slow.read()
+		synctest.Wait()
+		done, err := d.exited(t)
+		if !done || err != nil {
+			t.Fatalf("exit %v %v", done, err)
+		}
+		if !bytes.Contains(slow.bytes(), []byte("53M01")) || !slow.closed() {
+			t.Fatalf("the last reply of the drain: %q closed %v", slow.bytes(), slow.closed())
+		}
+		if s := d.e.Snapshot(); s.DrainTimedOut != 1 || s.ReqCut+s.TxCut != 0 {
+			t.Fatalf("timed out %d cut %d", s.DrainTimedOut, s.ReqCut+s.TxCut)
+		}
+	})
+}
+
+func TestDrainEndAtTheBoundWaitsForNoWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := startDrainShell(t, func(c *proxy.Config) {
+			c.Timeouts.QueueWait = 10 * time.Minute
+			c.Timeouts.ClientIdle = 20 * time.Minute
+		}, false)
+		slow := connectUnread(t, d.l, 0)
+		slow.query("SELECT 1")
+		d.signal()
+		bound := d.e.Config().Timeouts.DrainBound()
+		time.Sleep(bound)
+		synctest.Wait()
+		done, err := d.exited(t)
+		if !done || err != nil || time.Since(d.began) != bound {
+			t.Fatalf("exit %v %v after %s, bound %s", done, err, time.Since(d.began), bound)
 		}
 	})
 }
