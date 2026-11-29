@@ -144,8 +144,8 @@ func fleetDocRows(t *testing.T, runs map[string]*FleetResult) []docRow {
 	rows := []docRow{
 		{"Hard cap on database connections", "**Multiplies** (at most N x the per-instance pool); the fleet bound holds because every pool is set from `fleet.backend_connections` / N",
 			"Each instance caps itself; nothing is shared", "fleet-storm: 300 clients connect at once, spread i mod 3, then 300 reconnect (cancel connections are outside the cap and counted apart)",
-			fmt.Sprintf("budget %d; fleet open + connecting peak %d (exact, every event); per instance %s; database sessions peak %d; undivided arm %d", stormBudget, peak,
-				strings.Join(per, "/"), storm.Fleet.Fake.Snapshot().Sessions.Peak, upeak)},
+			fmt.Sprintf("budget %d; fleet open + connecting peak %d (exact, every event); per instance %s; database sessions peak %d; pooled plus cancel connections peak %d of fleet.backend_max_connections %d; undivided arm %d",
+				stormBudget, peak, strings.Join(per, "/"), storm.Fleet.Fake.Snapshot().Sessions.Peak, storm.Fleet.PeakWithCancels(), stormMax, upeak)},
 		{"Connection creation rate", "**Multiplies**; divided by N in config (`fleet.connect_rate_per_s` / N per instance)", "Each instance paces its own dials",
 			"fleet-cold-start: 96 clients on empty pools, 200 ms reads", fmt.Sprintf("busiest %s: %d fleet dials, bound N x (window x rate/N + 1) = %d; undivided arm %d",
 				DialWindow, FleetDialPeak(cold), DialBound(FleetN, coldRate/FleetN, DialWindow), FleetDialPeak(runs["cold-undivided"]))},

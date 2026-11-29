@@ -56,7 +56,6 @@ type drainState struct {
 	done     bool
 	at       Instant
 	t        *timer
-	base     int64
 	open0    int64
 	cutting  bool
 	deadline bool
@@ -85,7 +84,7 @@ func (e *Engine) startDrain() {
 	e.draining = true
 	e.snap.DrainStarts++
 	s := &e.snap
-	e.dr = drainState{began: true, at: e.now, base: s.Received}
+	e.dr = drainState{began: true, at: e.now}
 	e.dr.open0 = s.Queued.Value + s.InFlight.Value + s.Coalesced.Value - s.DrainOpen.Value
 	e.dr.expect = s.DrainRequests + e.dr.open0 - s.Received
 	for _, c := range e.clientList {
