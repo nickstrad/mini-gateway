@@ -6,8 +6,10 @@ import (
 )
 
 const (
+	// MetricDraining is the engine gauge name reporting whether draining is active (0 or 1).
 	MetricDraining = "draining"
-	CheckDraining  = "draining"
+	// CheckDraining is the health check name reported by DrainRule.
+	CheckDraining = "draining"
 )
 
 func drainMetrics() []obs.MetricDesc {
@@ -51,6 +53,9 @@ func mapDrain(s proxy.Snapshot, e *obs.Emitter) {
 	e.Gauge("work_in_progress", none, s.WorkInProgress)
 }
 
+// DrainRule returns the health rule that degrades instance health while
+// engine.draining is 1 so load balancers stop sending new connections without
+// marking /healthz failed.
 func DrainRule() obs.Rule {
 	return obs.Rule{Name: CheckDraining, Check: func(s obs.InstanceSnapshot) (obs.State, string) {
 		if s.Value(obs.ComponentEngine, MetricDraining, none) > 0 {

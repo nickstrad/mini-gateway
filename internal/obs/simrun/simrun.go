@@ -48,6 +48,7 @@ type Options struct {
 	Instance  string
 	Instances int
 
+	// StopFlushing, if non-nil, halts background periodic flushes once it returns true.
 	StopFlushing func() bool
 }
 

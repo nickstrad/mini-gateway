@@ -1,7 +1,12 @@
+// Package fleetsrc exports static fleet configuration budgets and per-instance
+// shares under the fleet observability component. Fleet-wide settings use high-water
+// (merge-by-max) gauges and per-instance shares use merge-by-sum gauges; no runtime
+// decision reads these values.
 package fleetsrc
 
 import "github.com/nickstrad/mini-gateway/internal/obs"
 
+// Snapshot holds one instance's static fleet budgets and its divided shares.
 type Snapshot struct {
 	Instances          int64
 	BackendConnections int64
@@ -19,6 +24,7 @@ type Snapshot struct {
 
 var none = obs.Labels{}
 
+// Metrics returns the metric descriptors for the fleet component.
 func Metrics() []obs.MetricDesc {
 	return []obs.MetricDesc{
 		obs.HighWaterDesc("instances", 0, "fleet.instances: the instance count this instance's budgets were divided by at load."),
@@ -36,6 +42,7 @@ func Metrics() []obs.MetricDesc {
 	}
 }
 
+// Map emits all fleet budget and share gauges from s into e.
 func Map(s Snapshot, e *obs.Emitter) {
 	for _, g := range []struct {
 		name string
@@ -48,6 +55,7 @@ func Map(s Snapshot, e *obs.Emitter) {
 	}
 }
 
+// Source wraps snap as an observability source for obs.ComponentFleet.
 func Source(snap func() Snapshot) obs.Source {
 	return obs.NewSource(obs.ComponentFleet, Metrics(), snap, Map)
 }

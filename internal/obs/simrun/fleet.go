@@ -9,11 +9,13 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/sim"
 )
 
+// FleetInstance pairs an instance ID with the observability sources collected for it.
 type FleetInstance struct {
 	ID      string
 	Sources []obs.Source
 }
 
+// FleetRun captures collectors, final snapshots, and flushed CSV outputs for a multi-instance run.
 type FleetRun struct {
 	Collectors []*obs.Collector
 	Final      []obs.InstanceSnapshot
@@ -24,6 +26,9 @@ type FleetRun struct {
 	PublishAt  []sim.Time
 }
 
+// Fleet executes a multi-instance simulated scenario, publishing and flushing all
+// instances together on each interval tick, at explicit opt.FlushAt times, and at
+// start and completion.
 func Fleet(scenario string, seed int64, fingerprint string, opt Options, s *sim.Sim, instances []FleetInstance, run func() error) (*FleetRun, error) {
 	if opt.Interval <= 0 {
 		opt.Interval = CustomInterval
@@ -100,6 +105,7 @@ func Fleet(scenario string, seed int64, fingerprint string, opt Options, s *sim.
 	return r, errors.Join(rerr, errors.Join(errs...), cerr)
 }
 
+// Check verifies that the flushed CSV files round-trip to every instance's Final snapshot.
 func (r *FleetRun) Check() error { return csvflush.RoundTrip(r.RunDir, r.Final...) }
 
 func (o Options) instance() string {

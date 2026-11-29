@@ -163,6 +163,8 @@ func checkAgainstReference(t *testing.T, reg *Registry, label string, snaps ...I
 	return got
 }
 
+// TestMergeEqualsAnIndependentReferenceForOneToEightInstances proves obs.Merge
+// agrees with an independent map-based reference over random 1-to-8-instance fleets.
 func TestMergeEqualsAnIndependentReferenceForOneToEightInstances(t *testing.T) {
 	reg := synthRegistry(t)
 	for seed := uint64(0); seed < uint64(seeds()); seed++ {
@@ -174,6 +176,8 @@ func TestMergeEqualsAnIndependentReferenceForOneToEightInstances(t *testing.T) {
 	t.Logf("%d random fleets of 1 to 8 instances", seeds())
 }
 
+// TestMergeLawsAgainstTheReference proves obs.Merge satisfies identity, commutativity,
+// associativity, and high-water-by-max across randomized 3-instance fleets.
 func TestMergeLawsAgainstTheReference(t *testing.T) {
 	reg := synthRegistry(t)
 	for seed := uint64(0); seed < uint64(seeds()); seed++ {
@@ -206,6 +210,8 @@ func TestMergeLawsAgainstTheReference(t *testing.T) {
 	t.Logf("%d cases of identity, commutativity, associativity and high-water by max", 4*seeds())
 }
 
+// TestTheMergeReferenceCatchesAWrongMerge proves the reference comparator detects a
+// high-water gauge perturbed below the fleet maximum.
 func TestTheMergeReferenceCatchesAWrongMerge(t *testing.T) {
 	reg := synthRegistry(t)
 	r := rand.New(rand.NewPCG(1, 2))

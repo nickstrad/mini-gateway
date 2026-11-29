@@ -27,6 +27,8 @@ func healthOf(t *testing.T, s proxy.Snapshot, rules []obs.Rule) obs.Health {
 	return c.Health(&tbl)
 }
 
+// TestDrainingHealthIsDegradedWithItsReason proves DrainRule reports OK when idle
+// and Degraded with the 53M05 refusal reason while engine.draining is true.
 func TestDrainingHealthIsDegradedWithItsReason(t *testing.T) {
 	for _, draining := range []bool{false, true} {
 		h := healthOf(t, proxy.Snapshot{Draining: draining}, enginesrc.HealthRules())
@@ -44,6 +46,8 @@ func TestDrainingHealthIsDegradedWithItsReason(t *testing.T) {
 	}
 }
 
+// TestDrainingHealthNeedsItsRule proves HealthRules includes DrainRule and omitting
+// it leaves a draining instance reporting OK.
 func TestDrainingHealthNeedsItsRule(t *testing.T) {
 	var without []obs.Rule
 	for _, r := range enginesrc.HealthRules() {
@@ -59,6 +63,8 @@ func TestDrainingHealthNeedsItsRule(t *testing.T) {
 	}
 }
 
+// TestDrainGaugesExportTheClasses proves enginesrc maps drain request outcomes,
+// cuts, and client phase gauges to their labeled metrics.
 func TestDrainGaugesExportTheClasses(t *testing.T) {
 	s := proxy.Snapshot{DrainRequests: 9, DrainServed: 4, DrainRefused: 2, DrainTimedOut: 1, DrainCut: 1, DrainOther: 1, ReqCut: 1, TxCut: 2}
 	s.ClientsByPhase[1] = 3

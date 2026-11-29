@@ -21,6 +21,9 @@ func collect(t *testing.T, instance string, s fleetsrc.Snapshot) (obs.InstanceSn
 	return snap, c.Registry()
 }
 
+// TestFleetSourceExportsEveryFieldAndMergesSharesBySum proves fleetsrc exports all
+// fleet fields, merges fleet-wide budgets by max and instance shares by sum, and keeps
+// Snapshot a plain value struct.
 func TestFleetSourceExportsEveryFieldAndMergesSharesBySum(t *testing.T) {
 	s := fleetsrc.Snapshot{Instances: 3, BackendConnections: 96, ConnectRate: 30, BackendMax: 120, Reserve: 3, MaxCancels: 16,
 		RetryFloor: 30, GateRate: 300, PoolShare: 32, RateShare: 10, RetryFloorShare: 10, GateRateShare: 100}
