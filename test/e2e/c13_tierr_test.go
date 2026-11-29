@@ -3,6 +3,8 @@ package e2e
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,19 +26,35 @@ const (
 	tierRRollPause    = 300 * time.Millisecond
 )
 
-func tierRFleetOpts(i int) GatewayOpts {
-	return GatewayOpts{Scenario: "tierr-fleet", Instance: fmt.Sprintf("gw-%d", i+1), MaxStartup: 256, MaxClients: 1024,
+const tierRKilledScenario = "tierr-fleet-killed"
+
+func tierRFleetOpts(i int, scenario string) GatewayOpts {
+	return GatewayOpts{Scenario: scenario, Instance: fmt.Sprintf("gw-%d", i+1), MaxStartup: 256, MaxClients: 1024,
 		Fleet: map[string]any{"instances": FleetN, "backend_connections": tierRFleetBudget, "connect_rate_per_s": 300,
 			"backend_max_connections": tierRFleetMax}}
 }
 
-func startRealFleet(t *testing.T, env *RealEnv) *RealFleet {
+func startRealFleet(t *testing.T, env *RealEnv, scenario string) *RealFleet {
 	t.Helper()
+	if scenario == tierRKilledScenario {
+		t.Cleanup(func() { dropUnfinishedRuns(t, filepath.Join(env.RunDir, scenario)) })
+	}
 	f := &RealFleet{}
 	for i := range FleetN {
-		f.Set(i, gateway(t, env, tierRFleetOpts(i)))
+		f.Set(i, gateway(t, env, tierRFleetOpts(i, scenario)))
 	}
 	return f
+}
+
+func dropUnfinishedRuns(t *testing.T, root string) {
+	dirs, _ := filepath.Glob(filepath.Join(root, "*", "*"))
+	for _, d := range dirs {
+		if _, err := os.Stat(filepath.Join(d, "run.csv")); err != nil {
+			if err := os.RemoveAll(d); err != nil {
+				t.Error(err)
+			}
+		}
+	}
 }
 
 type backendPeak struct {
@@ -170,7 +188,7 @@ func runRealWorkers(env *RealEnv, f *RealFleet, n int, d time.Duration, steps []
 
 func TestTierRFleetStormStaysWithinTheFleetBudget(t *testing.T) {
 	env := tierR(t)
-	f := startRealFleet(t, env)
+	f := startRealFleet(t, env, "tierr-fleet")
 	peak := sampleBackends(t, env)
 	var wg sync.WaitGroup
 	var ok atomic.Int64
@@ -206,7 +224,7 @@ func TestTierRFleetStormStaysWithinTheFleetBudget(t *testing.T) {
 
 func TestTierRFleetKillCutsAndTheSurvivorsServe(t *testing.T) {
 	env := tierR(t)
-	f := startRealFleet(t, env)
+	f := startRealFleet(t, env, tierRKilledScenario)
 	peak := sampleBackends(t, env)
 	start := time.Now()
 	out, _, wait := runRealWorkers(env, f, tierRFleetWorkers, tierRKillFor, []string{tierRFleetSQL})
@@ -229,7 +247,11 @@ func TestTierRFleetKillCutsAndTheSurvivorsServe(t *testing.T) {
 
 func rollingRestart(t *testing.T, env *RealEnv, drainOff bool) (*realOutcomes, []time.Duration) {
 	t.Helper()
-	f := startRealFleet(t, env)
+	scenario := "tierr-fleet"
+	if drainOff {
+		scenario = tierRKilledScenario
+	}
+	f := startRealFleet(t, env, scenario)
 	out, _, wait := runRealWorkers(env, f, tierRFleetWorkers, time.Duration(FleetN+1)*time.Second,
 		[]string{"BEGIN", tierRFleetSQL, "COMMIT"})
 	var exits []time.Duration
@@ -247,7 +269,7 @@ func rollingRestart(t *testing.T, env *RealEnv, drainOff bool) (*realOutcomes, [
 			t.Fatalf("instance %d did not exit within the drain bound %s + %s", i, bound, tierRDrainMargin)
 		}
 		exits = append(exits, time.Since(began))
-		f.Set(i, gateway(t, env, tierRFleetOpts(i)))
+		f.Set(i, gateway(t, env, tierRFleetOpts(i, scenario)))
 	}
 	wait()
 	return out, exits
