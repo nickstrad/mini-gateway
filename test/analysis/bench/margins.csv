@@ -1,0 +1,15 @@
+bench,metric,baseline_arm,aa_arm,candidate_arm,direction,margin_ratio,min_valid_runs,window_ns,foreign_avg_mc,foreign_window_mc,claim
+b1,goodput_per_s,proxy,proxy-aa,direct,not-higher,0.05,10,1000000000,500,1500,direct goodput is not more than 5% above the proxy's at the same open-loop rate
+b2h,levels,strict,strict,strict,none,0,10,1000000000,500,1500,exact read counts only (12-exact.sql and 06-h2.sql)
+b2z,p50_ns,strict,strict-aa,off,higher,0.25,10,1000000000,500,1500,coalescing off raises the median latency by at least 25% over strict
+b2z,p99_ns,strict,strict-aa,off,higher,0.5,10,1000000000,500,1500,coalescing off raises p99 by at least 50% over strict
+b2z,p50_ns,strict,strict-aa,relaxed,lower,0.1,10,1000000000,500,1500,relaxed joins lower the median latency by at least 10% below strict
+b2z,p99_ns,strict,strict-aa,relaxed,lower,0.25,10,1000000000,500,1500,relaxed joins lower p99 by at least 25% below strict
+b3,quiet_p99_ns,full-timeout,full-timeout-aa,fifo,higher,1.0,10,3000000000,500,1500,the quiet tenant's p99 behind one FIFO is at least twice the full stack's (timeout rule)
+b3,quiet_p99_ns,full-control-law,full-control-law-aa,fifo,higher,1.0,10,3000000000,500,1500,the quiet tenant's p99 behind one FIFO is at least twice the full stack's (control-law rule)
+b4,p50_ns,tls-off,tls-off-aa,tls-require,not-higher,0.35,10,1000000000,500,1500,client TLS adds less than 35% to the median statement latency
+b4,p99_ns,tls-off,tls-off-aa,tls-require,not-higher,0.5,10,1000000000,500,1500,client TLS adds less than 50% to p99
+b4s,reconnect_p50_ns,tls-off,tls-off-aa,tls-require,not-higher,0.5,10,1000000000,500,1500,client TLS adds less than 50% to the median reconnect and first statement
+b4s,reconnect_p99_ns,tls-off,tls-off-aa,tls-require,not-higher,1.0,10,1000000000,500,1500,client TLS less than doubles the p99 reconnect and first statement
+b5,levels,overload,overload,overload,none,0,5,1000000000,500,1500,levels only (09-overload.sql)
+soak,levels,segment,segment,segment,none,0,1,1000000000,500,1500,levels only (14-soak.sql)
