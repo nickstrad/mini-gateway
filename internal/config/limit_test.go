@@ -11,6 +11,9 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/proxy"
 )
 
+// TestLimitAndGateKeysFailClosedNamingTheKey proves invalid limit and rate_gate
+// keys (including an unsupported limit.mode and negative burst while off) fail
+// closed with errors naming the offending key.
 func TestLimitAndGateKeysFailClosedNamingTheKey(t *testing.T) {
 	for _, c := range []struct {
 		key  string
@@ -41,6 +44,8 @@ func TestLimitAndGateKeysFailClosedNamingTheKey(t *testing.T) {
 	}
 }
 
+// TestLimitAndGateZeroOrOmittedMeansTheDefault proves omitted or zero limit and
+// rate_gate fields resolve to package defaults in both File and ProxyCaps.
 func TestLimitAndGateZeroOrOmittedMeansTheDefault(t *testing.T) {
 	for _, key := range []string{"limit.floor", "limit.max_step", "limit.min_interval", "limit.threshold", "rate_gate.rate_per_s"} {
 		values := []any{nil, 0}
@@ -75,6 +80,9 @@ func TestLimitAndGateZeroOrOmittedMeansTheDefault(t *testing.T) {
 	}
 }
 
+// TestTheBinaryLimitIsAdaptiveAndItsGateIsOffByDefault proves an Engine built
+// from JSON config enables the adaptive limit by default and installs the rate
+// gate only when rate_per_s is positive.
 func TestTheBinaryLimitIsAdaptiveAndItsGateIsOffByDefault(t *testing.T) {
 	f, err := parseWith(t, "pool.connections", 6)
 	if err != nil {
@@ -112,6 +120,9 @@ func TestTheBinaryLimitIsAdaptiveAndItsGateIsOffByDefault(t *testing.T) {
 	}
 }
 
+// TestRateGateFleetRateIsDividedByTheInstances proves fleet rate division uses
+// integer floor with remainder warnings, refuses per-instance rates below 1,
+// and leaves burst undivided per instance.
 func TestRateGateFleetRateIsDividedByTheInstances(t *testing.T) {
 	f := parseFleet(t, map[string]any{"fleet.instances": 3, "fleet.backend_connections": 12, "fleet.connect_rate_per_s": 30, "rate_gate.rate_per_s": 100})
 	if r := f.ProxyCaps().Rate.Rate; r != 33 {

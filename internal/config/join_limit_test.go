@@ -12,6 +12,10 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/work"
 )
 
+// TestJoinTheBinaryDefaultRunsTheAdaptiveLimitNoGateTheCoalescerTheFairDispatcherAndNoRetries
+// proves the binary default wires the adaptive limit, fair dispatcher, auto
+// strict coalescer, and timeout queue without the rate gate or retries, and
+// builds cleanly with all features enabled together.
 func TestJoinTheBinaryDefaultRunsTheAdaptiveLimitNoGateTheCoalescerTheFairDispatcherAndNoRetries(t *testing.T) {
 	f, err := parseEdited(t, nil)
 	if err != nil {
@@ -56,6 +60,9 @@ func TestJoinTheBinaryDefaultRunsTheAdaptiveLimitNoGateTheCoalescerTheFairDispat
 	}
 }
 
+// TestJoinLimitGateCoalesceRetryAndFairnessKeysAreValidatedTogether proves
+// validation reports errors from limit, rate_gate, coalesce, retry, fairness,
+// and queue keys in one joined error.
 func TestJoinLimitGateCoalesceRetryAndFairnessKeysAreValidatedTogether(t *testing.T) {
 	_, err := parseEdited(t, map[string]any{"limit.floor": -1, "limit.max_step": -4, "rate_gate.burst": -3, "coalesce.mode": "always",
 		"retry.policy": "everything", "fairness.default_weight": -2, "queue.rule": "fifo"})
