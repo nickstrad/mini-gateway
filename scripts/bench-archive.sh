@@ -2,10 +2,13 @@
 # Reduce a benchmark campaign to the rows its SQL reads and pack it as a .tar.gz.
 #
 # Usage: scripts/bench-archive.sh <campaign-dir> <out.tar.gz>
+#        scripts/bench-archive.sh <campaign-dir> <out-dir>     the reduced campaign as a directory, <out-dir>/<campaign>
 # Keeps bench.csv, campaign.json, the calibration files, the margins file the campaign used (if
 # copied in as margins.csv), and per run cpu.csv, pg.csv, db.csv, summary.json, gateway.json and
-# both run.csv files; metrics.csv and histograms.csv keep every flush but only the metrics
-# test/analysis/bench/sql reads. The report over the archive equals the report over the campaign.
+# both run.csv files; metrics.csv keeps every flush but only the metrics test/analysis/bench/sql
+# reads; histograms.csv keeps a bucket's row only at the flushes where its cumulative count changed
+# (the SQL reads the latest row at or before each window edge). The report over the archive
+# equals the report over the campaign.
 # Exit status: 0 written, 1 a step failed, 2 usage error.
 set -u
 set -o pipefail
@@ -50,13 +53,24 @@ while IFS= read -r run; do
     for kind in metrics histograms; do
       [ -f "$d/$kind.csv" ] || continue
       filter=$mf
-      [ "$kind" = histograms ] && filter=$hf
-      printf "COPY (SELECT * FROM read_csv('%s', header = true, all_varchar = true) WHERE %s) TO '%s' (HEADER, DELIMITER ',');\n" \
-        "$d/$kind.csv" "${filter//scenario/\'$scen\'}" "$top/$rel/$kind.csv" >>"$sql"
+      keep=""
+      if [ "$kind" = histograms ]; then
+        filter=$hf
+        keep=" QUALIFY count IS DISTINCT FROM lag(count) OVER (PARTITION BY component, metric, tenant, outcome, reason, mode, bucket_lo ORDER BY flush_seq::BIGINT)
+          ORDER BY flush_seq::BIGINT, component, metric, tenant, bucket_lo::BIGINT"
+      fi
+      printf "COPY (SELECT * FROM read_csv('%s', header = true, all_varchar = true) WHERE %s%s) TO '%s' (HEADER, DELIMITER ',');\n" \
+        "$d/$kind.csv" "${filter//scenario/\'$scen\'}" "$keep" "$top/$rel/$kind.csv" >>"$sql"
     done
   done < <(find "$src/$run" -name run.csv)
 done < <(awk -F, 'NR == 1 { for (i = 1; i <= NF; i++) { if ($i == "dir") c = i; if ($i == "gw_dir") g = i }; next }
   { print $c; if ($g != "" && index($g, $c "/") != 1) { n = split($g, p, "/"); print p[1] "/" p[2] "/" p[3] } }' "$src/bench.csv" | sort -u)
-duckdb -batch -bail :memory: <"$sql" >/dev/null || { echo "bench-archive: duckdb failed" >&2; exit 1; }
-tar -C "$stage" -czf "$dest" "$name" || exit 1
-echo "bench-archive: $dest $(du -h "$dest" | cut -f1) from $(du -sh "$src" | cut -f1)"
+{ echo "SET memory_limit = '1GB'; SET threads = 2;"; cat "$sql"; } | duckdb -batch -bail :memory: >/dev/null || { echo "bench-archive: duckdb failed" >&2; exit 1; }
+case "$dest" in
+  *.tar.gz)
+    tar -C "$stage" -czf "$dest" "$name" || exit 1
+    echo "bench-archive: $dest $(du -h "$dest" | cut -f1) from $(du -sh "$src" | cut -f1)" ;;
+  *)
+    mkdir -p "$dest" && rm -rf "${dest:?}/$name" && mv "$top" "$dest/" || exit 1
+    echo "bench-archive: $dest/$name $(du -sh "$dest/$name" | cut -f1) from $(du -sh "$src" | cut -f1)" ;;
+esac

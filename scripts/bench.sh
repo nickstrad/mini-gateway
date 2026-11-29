@@ -57,7 +57,8 @@ version=$(duckdb --version 2>&1 | head -n1)
 run() { if [ "$verbose" = 1 ]; then "$@"; else "$@" >>"$out/bench.log" 2>&1; fi; }
 sqlq() {
   local file=$1; shift
-  { printf "SET VARIABLE root = '%s';\nSET VARIABLE margins = '%s';\nSET VARIABLE carried = '%s';\n" "${out//\'/\'\'}" "${margins//\'/\'\'}" "$carried"
+  { printf "SET memory_limit = '2GB';\nSET threads = 2;\n"
+    printf "SET VARIABLE root = '%s';\nSET VARIABLE margins = '%s';\nSET VARIABLE carried = '%s';\n" "${out//\'/\'\'}" "${margins//\'/\'\'}" "$carried"
     [ -n "${BENCH_PLANT:-}" ] && printf "SET VARIABLE plant = '%s';\n" "$BENCH_PLANT"
     cat "$sqldir/views.sql" "$file"; } | duckdb -batch -bail "$@" :memory: 2>&1
 }
@@ -117,6 +118,10 @@ else
     tail -n 20 "$out/bench.log"
     [ -f "$out/bench.csv" ] || exit $(( rc == 2 ? 2 : 1 ))
   fi
+  raw=$out
+  "$root/scripts/bench-archive.sh" "$raw" "$raw/reduced" >>"$raw/bench.log" 2>&1 || { echo "bench: reducing the campaign failed (log $raw/bench.log)"; exit 1; }
+  out="$raw/reduced/$(basename "$raw")"
+  echo "bench: the report reads the reduced campaign $out"
 fi
 
 fail=${rc:-0}
@@ -179,7 +184,8 @@ if [ -n "${BENCH_EVIDENCE:-}" ]; then
   sqlq "$sqldir/20-evidence.sql" -csv >"$BENCH_EVIDENCE" || { echo "FAIL: evidence: $(head -c 400 "$BENCH_EVIDENCE")"; fail=1; }
 fi
 if [ -n "${BENCH_ARCHIVE:-}" ]; then
-  "$root/scripts/bench-archive.sh" "$out" "$BENCH_ARCHIVE" || { echo "FAIL: archive"; fail=1; }
+  tar -C "$(dirname "$out")" -czf "$BENCH_ARCHIVE" "$(basename "$out")" && echo "bench: archive $BENCH_ARCHIVE $(du -h "$BENCH_ARCHIVE" | cut -f1)" ||
+    { echo "FAIL: archive"; fail=1; }
 fi
 if [ "$fail" -eq 0 ]; then
   echo "VERDICT: PASS (every check ran and every validity rule held over $(($(wc -l <"$out/bench.csv") - 1)) runs)"

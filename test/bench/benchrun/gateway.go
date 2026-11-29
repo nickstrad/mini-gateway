@@ -53,6 +53,12 @@ func verifiers(n int) (map[string]string, error) {
 	return out, nil
 }
 
+func defaultsConfig(pg *pgEnv, ver map[string]string) map[string]any {
+	cfg := baseConfig(pg, ver, "", "")
+	delete(cfg, "obs")
+	return cfg
+}
+
 func baseConfig(pg *pgEnv, ver map[string]string, csvDir, scenario string) map[string]any {
 	var tenants []map[string]string
 	for i := 0; i < tenantRoles; i++ {

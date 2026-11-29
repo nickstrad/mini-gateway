@@ -218,12 +218,19 @@ SELECT a.dir, a.win, p.flush_seq AS from_seq, a.flush_seq AS to_seq
 FROM last_of a JOIN last_of p ON p.dir = a.dir AND p.win = (SELECT max(win) FROM last_of q WHERE q.dir = a.dir AND q.win < a.win)
 WHERE a.win > 0;
 
+CREATE OR REPLACE VIEW hist_rows AS
+SELECT dir, flush_seq, metric, tenant, bucket_hi, count FROM lgh WHERE metric IN ('latency', 'latency_from_send', 'tenant_latency');
+
 CREATE OR REPLACE VIEW window_hist AS
-SELECT w.dir, w.win, h.metric, h.tenant, h.bucket_hi, h.count - coalesce(p.count, 0) AS n
-FROM lg_windows w
-JOIN lgh h ON h.dir = w.dir AND h.flush_seq = w.to_seq
-LEFT JOIN lgh p ON p.dir = w.dir AND p.flush_seq = w.from_seq AND p.metric = h.metric AND p.tenant = h.tenant AND p.bucket_hi = h.bucket_hi
-WHERE h.metric IN ('latency', 'latency_from_send', 'tenant_latency');
+WITH buckets AS (SELECT DISTINCT dir, metric, tenant, bucket_hi FROM hist_rows),
+pts AS (SELECT w.dir, w.win, w.from_seq, w.to_seq, b.metric, b.tenant, b.bucket_hi FROM lg_windows w JOIN buckets b USING (dir)),
+upto AS (
+  SELECT p.*, h.count AS c_to FROM pts p ASOF LEFT JOIN hist_rows h
+    ON p.dir = h.dir AND p.metric = h.metric AND p.tenant = h.tenant AND p.bucket_hi = h.bucket_hi AND p.to_seq >= h.flush_seq),
+counted AS (
+  SELECT u.*, h.count AS c_from FROM upto u ASOF LEFT JOIN hist_rows h
+    ON u.dir = h.dir AND u.metric = h.metric AND u.tenant = h.tenant AND u.bucket_hi = h.bucket_hi AND u.from_seq >= h.flush_seq)
+SELECT dir, win, metric, tenant, bucket_hi, coalesce(c_to, 0) - coalesce(c_from, 0) AS n FROM counted;
 
 CREATE OR REPLACE VIEW window_q AS
 WITH c AS (
@@ -237,12 +244,13 @@ SELECT dir, win, metric, tenant, max(total) AS samples,
 FROM c GROUP BY dir, win, metric, tenant;
 
 CREATE OR REPLACE VIEW whole_q AS
-WITH f AS (SELECT dir, max(flush_seq) AS s FROM lgh GROUP BY dir),
+WITH latest AS (
+  SELECT dir, metric, tenant, bucket_hi, arg_max(count, flush_seq) AS n FROM hist_rows GROUP BY dir, metric, tenant, bucket_hi),
 c AS (
-  SELECT h.dir, h.metric, h.tenant, h.bucket_hi, h.count AS n,
-    sum(h.count) OVER (PARTITION BY h.dir, h.metric, h.tenant ORDER BY h.bucket_hi ROWS UNBOUNDED PRECEDING) AS cum,
-    sum(h.count) OVER (PARTITION BY h.dir, h.metric, h.tenant) AS total
-  FROM lgh h JOIN f ON f.dir = h.dir AND f.s = h.flush_seq WHERE h.count > 0)
+  SELECT dir, metric, tenant, bucket_hi, n,
+    sum(n) OVER (PARTITION BY dir, metric, tenant ORDER BY bucket_hi ROWS UNBOUNDED PRECEDING) AS cum,
+    sum(n) OVER (PARTITION BY dir, metric, tenant) AS total
+  FROM latest WHERE n > 0)
 SELECT dir, metric, tenant, max(total) AS samples,
   min(bucket_hi) FILTER (WHERE cum * 100 >= total * 50) AS p50,
   min(bucket_hi) FILTER (WHERE cum * 100 >= total * 99) AS p99

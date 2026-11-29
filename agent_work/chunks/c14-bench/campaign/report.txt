@@ -1,0 +1,254 @@
+
+# Benchmark report: main
+
+How the data was collected: host load at setup 2.59 2.76 2.65, 4 CPUs shared with other work; Postgres 17 on its bridge address; a fresh gateway and re-seeded tables per run; lock wait 0 ns.
+Calibration calib-end: capacity 4651/s, stopped by errors, sha256:c9e5ad91b8b1d3a5c244155563353ac67c689456ec997aad8cc0f822ea673201
+Calibration calib-slow-end: capacity 590/s, stopped by errors, sha256:7704e3a7ba33a8f8c7520590b2ae64524f33f1b3d8033409db19eaa51b30f8de
+Calibration calib-slow-start: capacity 590/s, stopped by errors, sha256:24002adeb47f916b19f6a35d6a5dac9a78a8a7d643a002f24dbe38aa119c9055
+Calibration calib-start: capacity 4651/s, stopped by errors, sha256:d8a5c081be955f9a035a85459317cb4acdd21a0cbcd500e92a5fa823227e8a47
+
+## Checks
+ok   inputs (00-inputs.sql)
+ok   interleaving (10-interleave.sql)
+ok   generator against proxy (11-generator-proxy.sql)
+ok   comparison arms (12-exact.sql)
+ok   overload levels (09-overload.sql)
+ok   soak levels (14-soak.sql)
+
+## Invalid runs and why
+   The invalid runs and why: each row is one run and one failed rule (a run can fail several). Invalid runs are dropped from every
+   median and counted per arm in 02-arms.sql.
+┌───────┬────────┬─────┬────────┬───────────────────────────────────┬────────────────────┐
+│ bench │  arm   │ rep │ reason │              detail               │        dir         │
+├───────┼────────┼─────┼────────┼───────────────────────────────────┼────────────────────┤
+│ b2h   │ strict │ 4   │ late   │ late 44 + could not send 0 of 300 │ runs/b2h/strict/r4 │
+│ b2h   │ strict │ 4   │ rate   │ achieved 17066 tenths/s of 20000  │ runs/b2h/strict/r4 │
+└───────┴────────┴─────┴────────┴───────────────────────────────────┴────────────────────┘
+
+## Arms
+   Per benchmark, arm and timed metric over the valid runs: the median of the per-run values (each the median of its windows), the
+   spread (min-max and IQR) and the worst window; beside it the arm's valid and total runs.
+┌───────┬─────────────────────┬──────────────────┬────────────┬────────────┬────────────┬────────────┬────────────┬────────────┬────────────┬──────────────┐
+│ bench │         arm         │      metric      │ runs_valid │ runs_total │   median   │    min     │    max     │    q25     │    q75     │ worst_window │
+├───────┼─────────────────────┼──────────────────┼────────────┼────────────┼────────────┼────────────┼────────────┼────────────┼────────────┼──────────────┤
+│ b1    │ direct              │ goodput_per_s    │ 12         │ 12         │ 279        │ 278        │ 279        │ 278        │ 279        │ 279          │
+│ b1    │ proxy               │ goodput_per_s    │ 12         │ 12         │ 279        │ 278        │ 279        │ 279        │ 279        │ 279          │
+│ b1    │ proxy-aa            │ goodput_per_s    │ 12         │ 12         │ 279        │ 278        │ 279        │ 278        │ 279        │ 279          │
+│ b1    │ direct              │ p50_ns           │ 12         │ 12         │ 1413120    │ 1343488    │ 1658880    │ 1370112    │ 1492992    │ 2056192      │
+│ b1    │ proxy               │ p50_ns           │ 12         │ 12         │ 1902592    │ 1765376    │ 2621440    │ 1823744    │ 1989632    │ 3260416      │
+│ b1    │ proxy-aa            │ p50_ns           │ 12         │ 12         │ 2054144    │ 1839104    │ 2326528    │ 1933312    │ 2142208    │ 3768320      │
+│ b1    │ direct              │ p99_ns           │ 12         │ 12         │ 6373376    │ 3637248    │ 11599872   │ 5050368    │ 8507392    │ 49283072     │
+│ b1    │ proxy               │ p99_ns           │ 12         │ 12         │ 12058624   │ 8716288    │ 23330816   │ 10502144   │ 13107200   │ 84934656     │
+│ b1    │ proxy-aa            │ p99_ns           │ 12         │ 12         │ 13221888   │ 8994816    │ 18219008   │ 11730944   │ 15360000   │ 116391936    │
+│ b2z   │ off                 │ goodput_per_s    │ 12         │ 12         │ 557        │ 557        │ 558        │ 557        │ 557        │ 558          │
+│ b2z   │ relaxed             │ goodput_per_s    │ 12         │ 12         │ 557        │ 555        │ 558        │ 557        │ 557        │ 558          │
+│ b2z   │ strict              │ goodput_per_s    │ 12         │ 12         │ 557        │ 557        │ 558        │ 557        │ 557        │ 558          │
+│ b2z   │ strict-aa           │ goodput_per_s    │ 12         │ 12         │ 557        │ 557        │ 558        │ 557        │ 557        │ 558          │
+│ b2z   │ off                 │ p50_ns           │ 12         │ 12         │ 11993088   │ 11862016   │ 13991936   │ 11952128   │ 12140544   │ 15532032     │
+│ b2z   │ relaxed             │ p50_ns           │ 12         │ 12         │ 11911168   │ 11730944   │ 13008896   │ 11862016   │ 12099584   │ 24379392     │
+│ b2z   │ strict              │ p50_ns           │ 12         │ 12         │ 12763136   │ 12320768   │ 16252928   │ 12509184   │ 13139968   │ 24379392     │
+│ b2z   │ strict-aa           │ p50_ns           │ 12         │ 12         │ 12550144   │ 12288000   │ 13533184   │ 12369920   │ 12836864   │ 17039360     │
+│ b2z   │ off                 │ p99_ns           │ 12         │ 12         │ 31129600   │ 26738688   │ 40108032   │ 29278208   │ 34095104   │ 89653248     │
+│ b2z   │ relaxed             │ p99_ns           │ 12         │ 12         │ 28573696   │ 24969216   │ 47448064   │ 26279936   │ 32096256   │ 153092096    │
+│ b2z   │ strict              │ p99_ns           │ 12         │ 12         │ 34078720   │ 30474240   │ 48234496   │ 32227328   │ 36339712   │ 135266304    │
+│ b2z   │ strict-aa           │ p99_ns           │ 12         │ 12         │ 32735232   │ 30015488   │ 37617664   │ 31834112   │ 35487744   │ 73924608     │
+│ b3    │ fifo                │ goodput_per_s    │ 12         │ 12         │ 374        │ 358        │ 381        │ 370        │ 378        │ 381          │
+│ b3    │ full-control-law    │ goodput_per_s    │ 12         │ 12         │ 366        │ 334        │ 368        │ 360        │ 366        │ 368          │
+│ b3    │ full-control-law-aa │ goodput_per_s    │ 12         │ 12         │ 365        │ 342        │ 370        │ 362        │ 367        │ 370          │
+│ b3    │ full-timeout        │ goodput_per_s    │ 12         │ 12         │ 361        │ 341        │ 367        │ 356        │ 366        │ 367          │
+│ b3    │ full-timeout-aa     │ goodput_per_s    │ 12         │ 12         │ 364        │ 345        │ 369        │ 356        │ 367        │ 369          │
+│ b3    │ fifo                │ p50_ns           │ 12         │ 12         │ 5695864832 │ 5603590144 │ 5922357248 │ 5666504704 │ 5792333824 │ 8522825728   │
+│ b3    │ full-control-law    │ p50_ns           │ 12         │ 12         │ 2457862144 │ 2373976064 │ 2667577344 │ 2413821952 │ 2468347904 │ 3053453312   │
+│ b3    │ full-control-law-aa │ p50_ns           │ 12         │ 12         │ 2411724800 │ 2332033024 │ 2650800128 │ 2388656128 │ 2443182080 │ 3372220416   │
+│ b3    │ full-timeout        │ p50_ns           │ 12         │ 12         │ 429916160  │ 96993280   │ 1176502272 │ 274726912  │ 625737728  │ 2063597568   │
+│ b3    │ full-timeout-aa     │ p50_ns           │ 12         │ 12         │ 301989888  │ 116654080  │ 1656750080 │ 194314240  │ 694419456  │ 2281701376   │
+│ b3    │ fifo                │ p99_ns           │ 12         │ 12         │ 6559891456 │ 6459228160 │ 6811549696 │ 6505365504 │ 6681526272 │ 9395240960   │
+│ b3    │ full-control-law    │ p99_ns           │ 12         │ 12         │ 3170893824 │ 3036676096 │ 3447717888 │ 3137339392 │ 3221225472 │ 3707764736   │
+│ b3    │ full-control-law-aa │ p99_ns           │ 12         │ 12         │ 3154116608 │ 3070230528 │ 3305111552 │ 3110076416 │ 3233808384 │ 3942645760   │
+│ b3    │ full-timeout        │ p99_ns           │ 12         │ 12         │ 1172307968 │ 545259520  │ 2294284288 │ 1018167296 │ 1634729984 │ 3607101440   │
+│ b3    │ full-timeout-aa     │ p99_ns           │ 12         │ 12         │ 1135607808 │ 516947968  │ 2944401408 │ 846725120  │ 1681915904 │ 3674210304   │
+│ b3    │ fifo                │ quiet_p99_ns     │ 12         │ 12         │ 105906176  │ 95158272   │ 135790592  │ 100073472  │ 109051904  │ 167772160    │
+│ b3    │ full-control-law    │ quiet_p99_ns     │ 12         │ 12         │ 36536320   │ 28246016   │ 46399488   │ 32866304   │ 42795008   │ 78643200     │
+│ b3    │ full-control-law-aa │ quiet_p99_ns     │ 12         │ 12         │ 32768000   │ 29163520   │ 43122688   │ 30375936   │ 37289984   │ 117440512    │
+│ b3    │ full-timeout        │ quiet_p99_ns     │ 12         │ 12         │ 37617664   │ 27000832   │ 68812800   │ 32882688   │ 40108032   │ 76546048     │
+│ b3    │ full-timeout-aa     │ quiet_p99_ns     │ 12         │ 12         │ 32210944   │ 25296896   │ 53346304   │ 30326784   │ 39649280   │ 81264640     │
+│ b4    │ tls-off             │ goodput_per_s    │ 12         │ 12         │ 1161       │ 1150       │ 1161       │ 1159       │ 1161       │ 1161         │
+│ b4    │ tls-off-aa          │ goodput_per_s    │ 12         │ 12         │ 1161       │ 1161       │ 1167       │ 1161       │ 1161       │ 1167         │
+│ b4    │ tls-require         │ goodput_per_s    │ 12         │ 12         │ 1161       │ 1160       │ 1162       │ 1161       │ 1161       │ 1162         │
+│ b4    │ tls-off             │ p50_ns           │ 12         │ 12         │ 1374208    │ 1150976    │ 4079616    │ 1253376    │ 1484800    │ 20709376     │
+│ b4    │ tls-off-aa          │ p50_ns           │ 12         │ 12         │ 1249280    │ 1150976    │ 1339392    │ 1214464    │ 1269760    │ 2260992      │
+│ b4    │ tls-require         │ p50_ns           │ 12         │ 12         │ 1343488    │ 1208320    │ 1921024    │ 1248256    │ 1459200    │ 2637824      │
+│ b4    │ tls-off             │ p99_ns           │ 12         │ 12         │ 26542080   │ 21168128   │ 57933824   │ 24657920   │ 27623424   │ 193986560    │
+│ b4    │ tls-off-aa          │ p99_ns           │ 12         │ 12         │ 22577152   │ 20709376   │ 25493504   │ 21823488   │ 23412736   │ 98041856     │
+│ b4    │ tls-require         │ p99_ns           │ 12         │ 12         │ 23363584   │ 19857408   │ 33226752   │ 21839872   │ 26034176   │ 49283072     │
+│ b4s   │ tls-off             │ reconnect_p50_ns │ 12         │ 12         │ 168296448  │ 145752064  │ 175112192  │ 151781376  │ 172228608  │ 175112192    │
+│ b4s   │ tls-off-aa          │ reconnect_p50_ns │ 12         │ 12         │ 168296448  │ 144703488  │ 214958080  │ 160956416  │ 176160768  │ 214958080    │
+│ b4s   │ tls-require         │ reconnect_p50_ns │ 12         │ 12         │ 222298112  │ 200278016  │ 262144000  │ 216793088  │ 228065280  │ 262144000    │
+│ b4s   │ tls-off             │ reconnect_p99_ns │ 12         │ 12         │ 217055232  │ 192937984  │ 574619648  │ 202113024  │ 277872640  │ 574619648    │
+│ b4s   │ tls-off-aa          │ reconnect_p99_ns │ 12         │ 12         │ 222822400  │ 191889408  │ 304087040  │ 213123072  │ 254017536  │ 304087040    │
+│ b4s   │ tls-require         │ reconnect_p99_ns │ 12         │ 12         │ 315621376  │ 255852544  │ 387973120  │ 274202624  │ 340262912  │ 387973120    │
+│ b4s   │ tls-off             │ statement_p50_ns │ 12         │ 12         │ 23658496   │ 20971520   │ 30408704   │ 22773760   │ 25690112   │ 30408704     │
+│ b4s   │ tls-off-aa          │ statement_p50_ns │ 12         │ 12         │ 24379392   │ 20578304   │ 30539776   │ 23134208   │ 26214400   │ 30539776     │
+│ b4s   │ tls-require         │ statement_p50_ns │ 12         │ 12         │ 23920640   │ 20447232   │ 29622272   │ 21725184   │ 26050560   │ 29622272     │
+│ b5    │ overload            │ goodput_per_s    │ 12         │ 12         │ 682        │ 624        │ 705        │ 676        │ 696        │ 705          │
+│ b5    │ overload            │ p50_ns           │ 12         │ 12         │ 25886720   │ 22937600   │ 35651584   │ 24576000   │ 27394048   │ 110624768    │
+│ b5    │ overload            │ p99_ns           │ 12         │ 12         │ 100401152  │ 99090432   │ 102236160  │ 99483648   │ 100794368  │ 268435456    │
+└───────┴─────────────────────┴──────────────────┴────────────┴────────────┴────────────┴────────────┴────────────┴────────────┴────────────┴──────────────┘
+
+## A/A noise floor
+   The A/A noise floor per benchmark and metric: F = |median(A/A arm) - median(baseline)|, and F as a share of the baseline.
+┌───────┬──────────────────┬──────────────────┬─────────────────────┬───────────┬───────────┬─────────┬─────────────┬────────┬─────────┬───────────┬───────────┬───────────┬───────────┐
+│ bench │      metric      │   baseline_arm   │       aa_arm        │ baseline  │    aa     │  floor  │ floor_ratio │ x_runs │ aa_runs │   x_lo    │   x_hi    │   aa_lo   │   aa_hi   │
+├───────┼──────────────────┼──────────────────┼─────────────────────┼───────────┼───────────┼─────────┼─────────────┼────────┼─────────┼───────────┼───────────┼───────────┼───────────┤
+│ b1    │ goodput_per_s    │ proxy            │ proxy-aa            │ 279       │ 279       │ 0       │ 0.0         │ 12     │ 12      │ 278       │ 279       │ 278       │ 279       │
+│ b2z   │ p50_ns           │ strict           │ strict-aa           │ 12763136  │ 12550144  │ 212992  │ 0.017       │ 12     │ 12      │ 12320768  │ 16252928  │ 12288000  │ 13533184  │
+│ b2z   │ p99_ns           │ strict           │ strict-aa           │ 34078720  │ 32735232  │ 1343488 │ 0.039       │ 12     │ 12      │ 30474240  │ 48234496  │ 30015488  │ 37617664  │
+│ b3    │ quiet_p99_ns     │ full-timeout     │ full-timeout-aa     │ 37617664  │ 32210944  │ 5406720 │ 0.144       │ 12     │ 12      │ 27000832  │ 68812800  │ 25296896  │ 53346304  │
+│ b3    │ quiet_p99_ns     │ full-control-law │ full-control-law-aa │ 36536320  │ 32768000  │ 3768320 │ 0.103       │ 12     │ 12      │ 28246016  │ 46399488  │ 29163520  │ 43122688  │
+│ b4    │ p50_ns           │ tls-off          │ tls-off-aa          │ 1374208   │ 1249280   │ 124928  │ 0.091       │ 12     │ 12      │ 1150976   │ 4079616   │ 1150976   │ 1339392   │
+│ b4    │ p99_ns           │ tls-off          │ tls-off-aa          │ 26542080  │ 22577152  │ 3964928 │ 0.149       │ 12     │ 12      │ 21168128  │ 57933824  │ 20709376  │ 25493504  │
+│ b4s   │ reconnect_p50_ns │ tls-off          │ tls-off-aa          │ 168296448 │ 168296448 │ 0       │ 0.0         │ 12     │ 12      │ 145752064 │ 175112192 │ 144703488 │ 214958080 │
+│ b4s   │ reconnect_p99_ns │ tls-off          │ tls-off-aa          │ 217055232 │ 222822400 │ 5767168 │ 0.027       │ 12     │ 12      │ 192937984 │ 574619648 │ 191889408 │ 304087040 │
+└───────┴──────────────────┴──────────────────┴─────────────────────┴───────────┴───────────┴─────────┴─────────────┴────────┴─────────┴───────────┴───────────┴───────────┴───────────┘
+
+## Headline 1
+   Headline 1: per arm over valid runs, clients connected and refused, the peak of database backends Postgres saw (pg_stat_activity,
+   sampled every 100 ms), the pool's high-water mark and goodput; each count's spread over runs (0 expected).
+┌──────────┬────────────────────┬────────────┬────────┬──────┬──────┬────────┐
+│   arm    │       metric       │ runs_valid │ median │ min  │ max  │ spread │
+├──────────┼────────────────────┼────────────┼────────┼──────┼──────┼────────┤
+│ direct   │ backends_peak      │ 12         │ 196    │ 196  │ 196  │ 0      │
+│ proxy    │ backends_peak      │ 12         │ 7      │ 5    │ 10   │ 5      │
+│ proxy-aa │ backends_peak      │ 12         │ 8      │ 6    │ 9    │ 3      │
+│ direct   │ connected          │ 12         │ 196    │ 196  │ 196  │ 0      │
+│ proxy    │ connected          │ 12         │ 500    │ 500  │ 500  │ 0      │
+│ proxy-aa │ connected          │ 12         │ 500    │ 500  │ 500  │ 0      │
+│ direct   │ goodput_per_s      │ 12         │ 279    │ 278  │ 279  │ 1      │
+│ proxy    │ goodput_per_s      │ 12         │ 279    │ 278  │ 279  │ 1      │
+│ proxy-aa │ goodput_per_s      │ 12         │ 279    │ 278  │ 279  │ 1      │
+│ direct   │ ok                 │ 12         │ 5580   │ 5580 │ 5580 │ 0      │
+│ proxy    │ ok                 │ 12         │ 5580   │ 5580 │ 5580 │ 0      │
+│ proxy-aa │ ok                 │ 12         │ 5580   │ 5575 │ 5580 │ 5      │
+│ proxy    │ pool_peak          │ 12         │ 7      │ 5    │ 10   │ 5      │
+│ proxy-aa │ pool_peak          │ 12         │ 8      │ 6    │ 9    │ 3      │
+│ direct   │ refused_at_connect │ 12         │ 304    │ 304  │ 304  │ 0      │
+│ proxy    │ refused_at_connect │ 12         │ 0      │ 0    │ 0    │ 0      │
+│ proxy-aa │ refused_at_connect │ 12         │ 0      │ 0    │ 0    │ 0      │
+└──────────┴────────────────────┴────────────┴────────┴──────┴──────┴────────┘
+
+## Headline 2
+   Headline 2: database reads for one burst of identical reads per arm, exact per run; under Zipf, database reads as a share of
+   answered reads per arm; then the timed verdicts.
+┌─────────┬───────────┬────────────────┬────────────┬─────────┬─────────┬─────────┬────────┐
+│  part   │    arm    │     metric     │ runs_valid │ median  │   min   │   max   │ spread │
+├─────────┼───────────┼────────────────┼────────────┼─────────┼─────────┼─────────┼────────┤
+│ hot-key │ off       │ hot_reads      │ 12         │ 300     │ 300     │ 300     │ 0      │
+│ hot-key │ relaxed   │ hot_reads      │ 12         │ 4       │ 4       │ 4       │ 0      │
+│ hot-key │ strict    │ hot_reads      │ 11         │ 8       │ 6       │ 8       │ 2      │
+│ hot-key │ off       │ ok             │ 12         │ 300     │ 300     │ 300     │ 0      │
+│ hot-key │ relaxed   │ ok             │ 12         │ 300     │ 300     │ 300     │ 0      │
+│ hot-key │ strict    │ ok             │ 11         │ 300     │ 300     │ 300     │ 0      │
+│ hot-key │ off       │ requests       │ 12         │ 300     │ 300     │ 300     │ 0      │
+│ hot-key │ relaxed   │ requests       │ 12         │ 300     │ 300     │ 300     │ 0      │
+│ hot-key │ strict    │ requests       │ 11         │ 300     │ 300     │ 300     │ 0      │
+│ zipf    │ off       │ goodput_per_s  │ 12         │ 557     │ 557     │ 558     │ 1      │
+│ zipf    │ relaxed   │ goodput_per_s  │ 12         │ 557     │ 555     │ 558     │ 3      │
+│ zipf    │ strict    │ goodput_per_s  │ 12         │ 557     │ 557     │ 558     │ 1      │
+│ zipf    │ strict-aa │ goodput_per_s  │ 12         │ 557     │ 557     │ 558     │ 1      │
+│ zipf    │ off       │ ok             │ 12         │ 8202    │ 8110    │ 8213    │ 103    │
+│ zipf    │ relaxed   │ ok             │ 12         │ 8270    │ 8262    │ 8286    │ 24     │
+│ zipf    │ strict    │ ok             │ 12         │ 8260    │ 8236    │ 8271    │ 35     │
+│ zipf    │ strict-aa │ ok             │ 12         │ 8256    │ 8223    │ 8265    │ 42     │
+│ zipf    │ off       │ read_share_ppm │ 12         │ 1000000 │ 1000000 │ 1000000 │ 0      │
+│ zipf    │ relaxed   │ read_share_ppm │ 12         │ 781364  │ 751269  │ 785766  │ 34497  │
+│ zipf    │ strict    │ read_share_ppm │ 12         │ 894903  │ 872348  │ 905361  │ 33013  │
+│ zipf    │ strict-aa │ read_share_ppm │ 12         │ 896008  │ 884835  │ 906272  │ 21437  │
+│ zipf    │ off       │ zipf_reads     │ 12         │ 8202    │ 8110    │ 8213    │ 103    │
+│ zipf    │ relaxed   │ zipf_reads     │ 12         │ 6462    │ 6213    │ 6492    │ 279    │
+│ zipf    │ strict    │ zipf_reads     │ 12         │ 7382    │ 7196    │ 7481    │ 285    │
+│ zipf    │ strict-aa │ zipf_reads     │ 12         │ 7400    │ 7276    │ 7484    │ 208    │
+└─────────┴───────────┴────────────────┴────────────┴─────────┴─────────┴─────────┴────────┘
+
+## Headline 3 and shed attribution
+   Headline 3 and shed attribution: per arm the quiet tenant's answered and intended requests (exact per run), the flooder's share of
+   refusals in parts per million, goodput; the quiet tenant's p99 ratio FIFO / full stack per queue rule comes from 04-verdict.sql.
+┌─────────────────────┬────────────────────────┬────────────┬─────────┬─────────┬─────────┬────────┐
+│         arm         │         metric         │ runs_valid │ median  │   min   │   max   │ spread │
+├─────────────────────┼────────────────────────┼────────────┼─────────┼─────────┼─────────┼────────┤
+│ full-control-law    │ flooder_shed_share_ppm │ 12         │ 1000000 │ 1000000 │ 1000000 │ 0      │
+│ full-control-law-aa │ flooder_shed_share_ppm │ 12         │ 1000000 │ 1000000 │ 1000000 │ 0      │
+│ full-timeout        │ flooder_shed_share_ppm │ 12         │ 1000000 │ 1000000 │ 1000000 │ 0      │
+│ full-timeout-aa     │ flooder_shed_share_ppm │ 12         │ 1000000 │ 1000000 │ 1000000 │ 0      │
+│ fifo                │ goodput_per_s          │ 12         │ 374     │ 358     │ 381     │ 23     │
+│ full-control-law    │ goodput_per_s          │ 12         │ 366     │ 334     │ 368     │ 34     │
+│ full-control-law-aa │ goodput_per_s          │ 12         │ 365     │ 342     │ 370     │ 28     │
+│ full-timeout        │ goodput_per_s          │ 12         │ 361     │ 341     │ 367     │ 26     │
+│ full-timeout-aa     │ goodput_per_s          │ 12         │ 364     │ 345     │ 369     │ 24     │
+│ fifo                │ limit_lowest           │ 12         │ 0       │ 0       │ 0       │ 0      │
+│ full-control-law    │ limit_lowest           │ 12         │ 8       │ 8       │ 8       │ 0      │
+│ full-control-law-aa │ limit_lowest           │ 12         │ 8       │ 7       │ 8       │ 1      │
+│ full-timeout        │ limit_lowest           │ 12         │ 8       │ 7       │ 8       │ 1      │
+│ full-timeout-aa     │ limit_lowest           │ 12         │ 8       │ 7       │ 8       │ 1      │
+│ fifo                │ quiet_intended         │ 12         │ 300     │ 300     │ 300     │ 0      │
+│ full-control-law    │ quiet_intended         │ 12         │ 300     │ 300     │ 300     │ 0      │
+│ full-control-law-aa │ quiet_intended         │ 12         │ 300     │ 300     │ 300     │ 0      │
+│ full-timeout        │ quiet_intended         │ 12         │ 300     │ 300     │ 300     │ 0      │
+│ full-timeout-aa     │ quiet_intended         │ 12         │ 300     │ 300     │ 300     │ 0      │
+│ fifo                │ quiet_ok               │ 12         │ 300     │ 300     │ 300     │ 0      │
+│ full-control-law    │ quiet_ok               │ 12         │ 300     │ 300     │ 300     │ 0      │
+│ full-control-law-aa │ quiet_ok               │ 12         │ 300     │ 300     │ 300     │ 0      │
+│ full-timeout        │ quiet_ok               │ 12         │ 300     │ 300     │ 300     │ 0      │
+│ full-timeout-aa     │ quiet_ok               │ 12         │ 300     │ 300     │ 300     │ 0      │
+│ fifo                │ refused                │ 12         │ 0       │ 0       │ 0       │ 0      │
+│ full-control-law    │ refused                │ 12         │ 6474    │ 6082    │ 6570    │ 488    │
+│ full-control-law-aa │ refused                │ 12         │ 6463    │ 5982    │ 6553    │ 571    │
+│ full-timeout        │ refused                │ 12         │ 6800    │ 6030    │ 7299    │ 1269   │
+│ full-timeout-aa     │ refused                │ 12         │ 6782    │ 6059    │ 7030    │ 971    │
+└─────────────────────┴────────────────────────┴────────────┴─────────┴─────────┴─────────┴────────┘
+
+## TLS
+   TLS on against off: cost per statement (b4, p50 and p99 of latency from the intended send) and per reconnect (b4s, closed loop,
+   latency from the cycle start), y - x with the A/A floor and the verdict; the certificate's key type.
+┌───────┬──────────────────┬───────────────┬───────────┬─────────────┬──────────┬─────────┬───────────┬────────┬────────┬─────────┬─────────────┐
+│ bench │      metric      │    verdict    │  tls_off  │ tls_require │ cost_ns  │  floor  │  margin   │ x_runs │ y_runs │ aa_runs │  key_type   │
+├───────┼──────────────────┼───────────────┼───────────┼─────────────┼──────────┼─────────┼───────────┼────────┼────────┼─────────┼─────────────┤
+│ b4    │ p50_ns           │ no difference │ 1374208   │ 1343488     │ -30720   │ 124928  │ 480973    │ 12     │ 12     │ 12      │ ECDSA P-256 │
+│ b4    │ p99_ns           │ no difference │ 26542080  │ 23363584    │ -3178496 │ 3964928 │ 13271040  │ 12     │ 12     │ 12      │ ECDSA P-256 │
+│ b4s   │ reconnect_p50_ns │ no difference │ 168296448 │ 222298112   │ 54001664 │ 0       │ 84148224  │ 12     │ 12     │ 12      │ ECDSA P-256 │
+│ b4s   │ reconnect_p99_ns │ no difference │ 217055232 │ 315621376   │ 98566144 │ 5767168 │ 217055232 │ 12     │ 12     │ 12      │ ECDSA P-256 │
+└───────┴──────────────────┴───────────────┴───────────┴─────────────┴──────────┴─────────┴───────────┴────────┴────────┴─────────┴─────────────┘
+
+## Verdicts
+   One verdict per margins row, first match wins: fewer valid runs than declared in any of the three arms -> invalid; margin M =
+   margin_ratio x baseline median <= 2 F -> inconclusive; |y - x| < M -> no difference; the difference in the declared direction
+   (higher, lower, or for not-higher a lower y) -> in our favour; otherwise against.
+┌───────┬──────────────────┬──────────────────┬───────────────┬────────────┬───────────────┬───────────┬───────────┬───────┬──────────┬───────────┬─────────┬────────┬────────┬─────────┬───────────┬───────────┬───────────┬───────────┬───────────┬───────────┬──────────────────────────────────────────────────────────────────────────────────────────────┐
+│ bench │      metric      │   baseline_arm   │ candidate_arm │ direction  │    verdict    │ baseline  │ candidate │ ratio │   diff   │  margin   │  floor  │ x_runs │ y_runs │ aa_runs │   x_lo    │   x_hi    │   y_lo    │   y_hi    │  x_worst  │  y_worst  │                                            claim                                             │
+├───────┼──────────────────┼──────────────────┼───────────────┼────────────┼───────────────┼───────────┼───────────┼───────┼──────────┼───────────┼─────────┼────────┼────────┼─────────┼───────────┼───────────┼───────────┼───────────┼───────────┼───────────┼──────────────────────────────────────────────────────────────────────────────────────────────┤
+│ b1    │ goodput_per_s    │ proxy            │ direct        │ not-higher │ no difference │ 279       │ 279       │ 1.0   │ 0        │ 14        │ 0       │ 12     │ 12     │ 12      │ 278       │ 279       │ 278       │ 279       │ 279       │ 279       │ direct goodput is not more than 5% above the proxy's at the same open-loop rate              │
+│ b2z   │ p50_ns           │ strict           │ off           │ higher     │ no difference │ 12763136  │ 11993088  │ 0.94  │ -770048  │ 3190784   │ 212992  │ 12     │ 12     │ 12      │ 12320768  │ 16252928  │ 11862016  │ 13991936  │ 24379392  │ 15532032  │ coalescing off raises the median latency by at least 25% over strict                         │
+│ b2z   │ p50_ns           │ strict           │ relaxed       │ lower      │ no difference │ 12763136  │ 11911168  │ 0.933 │ -851968  │ 1276314   │ 212992  │ 12     │ 12     │ 12      │ 12320768  │ 16252928  │ 11730944  │ 13008896  │ 24379392  │ 24379392  │ relaxed joins lower the median latency by at least 10% below strict                          │
+│ b2z   │ p99_ns           │ strict           │ off           │ higher     │ no difference │ 34078720  │ 31129600  │ 0.913 │ -2949120 │ 17039360  │ 1343488 │ 12     │ 12     │ 12      │ 30474240  │ 48234496  │ 26738688  │ 40108032  │ 135266304 │ 89653248  │ coalescing off raises p99 by at least 50% over strict                                        │
+│ b2z   │ p99_ns           │ strict           │ relaxed       │ lower      │ no difference │ 34078720  │ 28573696  │ 0.838 │ -5505024 │ 8519680   │ 1343488 │ 12     │ 12     │ 12      │ 30474240  │ 48234496  │ 24969216  │ 47448064  │ 135266304 │ 153092096 │ relaxed joins lower p99 by at least 25% below strict                                         │
+│ b3    │ quiet_p99_ns     │ full-timeout     │ fifo          │ higher     │ in our favour │ 37617664  │ 105906176 │ 2.815 │ 68288512 │ 37617664  │ 5406720 │ 12     │ 12     │ 12      │ 27000832  │ 68812800  │ 95158272  │ 135790592 │ 76546048  │ 167772160 │ the quiet tenant's p99 behind one FIFO is at least twice the full stack's (timeout rule)     │
+│ b3    │ quiet_p99_ns     │ full-control-law │ fifo          │ higher     │ in our favour │ 36536320  │ 105906176 │ 2.899 │ 69369856 │ 36536320  │ 3768320 │ 12     │ 12     │ 12      │ 28246016  │ 46399488  │ 95158272  │ 135790592 │ 78643200  │ 167772160 │ the quiet tenant's p99 behind one FIFO is at least twice the full stack's (control-law rule) │
+│ b4    │ p50_ns           │ tls-off          │ tls-require   │ not-higher │ no difference │ 1374208   │ 1343488   │ 0.978 │ -30720   │ 480973    │ 124928  │ 12     │ 12     │ 12      │ 1150976   │ 4079616   │ 1208320   │ 1921024   │ 20709376  │ 2637824   │ client TLS adds less than 35% to the median statement latency                                │
+│ b4    │ p99_ns           │ tls-off          │ tls-require   │ not-higher │ no difference │ 26542080  │ 23363584  │ 0.88  │ -3178496 │ 13271040  │ 3964928 │ 12     │ 12     │ 12      │ 21168128  │ 57933824  │ 19857408  │ 33226752  │ 193986560 │ 49283072  │ client TLS adds less than 50% to p99                                                         │
+│ b4s   │ reconnect_p50_ns │ tls-off          │ tls-require   │ not-higher │ no difference │ 168296448 │ 222298112 │ 1.321 │ 54001664 │ 84148224  │ 0       │ 12     │ 12     │ 12      │ 145752064 │ 175112192 │ 200278016 │ 262144000 │ 175112192 │ 262144000 │ client TLS adds less than 50% to the median reconnect and first statement                    │
+│ b4s   │ reconnect_p99_ns │ tls-off          │ tls-require   │ not-higher │ no difference │ 217055232 │ 315621376 │ 1.454 │ 98566144 │ 217055232 │ 5767168 │ 12     │ 12     │ 12      │ 192937984 │ 574619648 │ 255852544 │ 387973120 │ 574619648 │ 387973120 │ client TLS less than doubles the p99 reconnect and first statement                           │
+└───────┴──────────────────┴──────────────────┴───────────────┴────────────┴───────────────┴───────────┴───────────┴───────┴──────────┴───────────┴─────────┴────────┴────────┴─────────┴───────────┴───────────┴───────────┴───────────┴───────────┴───────────┴──────────────────────────────────────────────────────────────────────────────────────────────┘
+
+Go benchmark format: <campaign>/bench.txt (22 lines)
+
+VERDICT: b1 goodput_per_s direct against proxy: no difference
+VERDICT: b2z p50_ns off against strict: no difference
+VERDICT: b2z p50_ns relaxed against strict: no difference
+VERDICT: b2z p99_ns off against strict: no difference
+VERDICT: b2z p99_ns relaxed against strict: no difference
+VERDICT: b3 quiet_p99_ns fifo against full-timeout: in our favour
+VERDICT: b3 quiet_p99_ns fifo against full-control-law: in our favour
+VERDICT: b4 p50_ns tls-require against tls-off: no difference
+VERDICT: b4 p99_ns tls-require against tls-off: no difference
+VERDICT: b4s reconnect_p50_ns tls-require against tls-off: no difference
+VERDICT: b4s reconnect_p99_ns tls-require against tls-off: no difference
+VERDICT: PASS (every check ran and every validity rule held over 264 runs)

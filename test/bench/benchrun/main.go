@@ -205,7 +205,7 @@ func (c *campaign) setup() error {
 	if c.ver, err = verifiers(tenantRoles); err != nil {
 		return err
 	}
-	if c.defaults, err = resolvedSettings(baseConfig(pg, c.ver, "", ""), c.o.out); err != nil {
+	if c.defaults, err = resolvedSettings(defaultsConfig(pg, c.ver), c.o.out); err != nil {
 		return err
 	}
 	c.cpu = newSampler(pg.cgroup)

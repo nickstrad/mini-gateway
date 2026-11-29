@@ -148,6 +148,7 @@ func (c *campaign) queries(files ...string) map[string][][]string {
 		c.t.Fatal(err)
 	}
 	var in strings.Builder
+	fmt.Fprintf(&in, "SET memory_limit = '1GB';\nSET threads = 2;\n")
 	fmt.Fprintf(&in, "SET VARIABLE root = '%s';\nSET VARIABLE margins = '%s';\nSET VARIABLE carried = '%s';\n", c.dir, c.margins, carried)
 	if c.plant != "" {
 		fmt.Fprintf(&in, "SET VARIABLE plant = '%s';\n", c.plant)
@@ -671,10 +672,12 @@ func TestTheGoBenchmarkTextParsesUnderTheTestingFormat(t *testing.T) {
 		if n, err := strconv.Atoi(f[1]); err != nil || n < 1 || len(f)%2 != 0 {
 			t.Fatalf("iterations or value-unit pairs: %q", line)
 		}
+		units := map[string]bool{}
 		for i := 2; i < len(f); i += 2 {
-			if _, err := strconv.ParseFloat(f[i], 64); err != nil || strings.ContainsAny(f[i+1], " \t") {
-				t.Fatalf("pair %q %q in %q", f[i], f[i+1], line)
+			if _, err := strconv.ParseFloat(f[i], 64); err != nil || strings.ContainsAny(f[i+1], " \t") || units[f[i+1]] {
+				t.Fatalf("pair %q %q in %q (a unit may appear once)", f[i], f[i+1], line)
 			}
+			units[f[i+1]] = true
 		}
 	}
 	if benchLine.MatchString("BenchmarkB4/tls-off 1 12 p50-ns 13") || benchLine.MatchString("benchmarkB4 1 2 x") {

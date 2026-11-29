@@ -17,7 +17,8 @@ bench_cond AS (
     || '; pool ' || coalesce(max(r.pool)::VARCHAR, 'n/a (direct)') || '; coalesce ' || coalesce(nullif(max(r.coalesce_mode), ''), 'n/a') || '/' || coalesce(nullif(max(r.coalesce_join), ''), 'n/a')
     || '; client TLS ' || max(r.client_tls) || '; retry ' || coalesce(nullif(max(r.retry_mode), ''), 'n/a') || '; process ' || max(r.kind) || coalesce(' ' || nullif(max(r.edit), ''), '')
     || CASE WHEN bool_or(r.closed_loop) THEN '; closed loop' ELSE '; open loop' END
-    || '; departures from shipped defaults: ' || coalesce(nullif(max(r.departures), ''), 'none') || '; 1 instance' AS cond
+    || '; departures from shipped defaults: ' || coalesce(nullif(max(r.departures), ''), 'none')
+    || CASE WHEN max(r.kind) <> 'direct' THEN '; obs.detail=true and obs.csv set in every gateway run' ELSE '' END || '; 1 instance' AS cond
   FROM r LEFT JOIN statement s USING (bench) LEFT JOIN manifest m ON m.dir = r.dir
   LEFT JOIN (SELECT dir, CASE WHEN coalesce(limit_decreases, 0) > 0 OR limit_lowest < limit_ceiling THEN 1 ELSE 0 END AS limit_moved FROM gw_totals) e ON e.dir = r.dir
   GROUP BY r.bench, r.arm),
@@ -69,7 +70,7 @@ verdict_rows AS (
   LEFT JOIN arm_runs nb ON nb.bench = v.bench AND nb.arm = v.baseline_arm LEFT JOIN arm_runs ny ON ny.bench = v.bench AND ny.arm = v.candidate_arm
   LEFT JOIN arm_runs na ON na.bench = v.bench AND na.arm = v.aa_arm),
 floor_rows AS (
-  SELECT f.bench || '.' || f.metric || '.aa_floor' AS id, '7' AS claim, coalesce(f.floor::BIGINT::VARCHAR, 'not measured') AS number, 'ns (or the metric unit)' AS unit,
+  SELECT f.bench || '.' || f.baseline_arm || '.' || f.metric || '.aa_floor' AS id, '7' AS claim, coalesce(f.floor::BIGINT::VARCHAR, 'not measured') AS number, 'ns (or the metric unit)' AS unit,
     'measured-real-timed' AS kind, c.cond AS conditions, f.baseline_arm || ' against ' || f.aa_arm AS arms,
     f.baseline_arm || ' ' || coalesce(f.x_runs, 0) || ', ' || f.aa_arm || ' ' || coalesce(f.aa_runs, 0) AS runs_valid, 'see arms' AS runs_total,
     'medians ' || coalesce(f.x::BIGINT::VARCHAR, '?') || ' / ' || coalesce(f.x_aa::BIGINT::VARCHAR, '?') || '; floor ' || coalesce(round(100 * f.floor_ratio, 1)::VARCHAR, '?') || '% of the baseline' AS spread,
@@ -90,7 +91,7 @@ level_rows AS (
     CASE WHEN l.metric LIKE 'heap%' THEN 'measured-real-timed' ELSE 'measured-real-exact' END AS kind,
     max(c.cond) || '; points a third, two thirds and the end of the load; tolerance ' || max(round(l.tol)) AS conditions, max(l.bench) AS arms,
     count(*)::VARCHAR AS runs_valid, count(*)::VARCHAR AS runs_total,
-    'levels a, b, c: ' || string_agg(l.a || ', ' || l.b || ', ' || l.c, '; ') AS spread, 'n/a' AS aa_floor, 'tolerance ' || max(round(l.tol)) AS margin,
+    'levels a, b, c: ' || string_agg(l.a || ', ' || l.b || ', ' || l.c, '; ' ORDER BY v.rep) AS spread, 'n/a' AS aa_floor, 'tolerance ' || max(round(l.tol)) AS margin,
     CASE WHEN bool_and(l.level = 'ok') THEN 'no difference' ELSE 'against' END AS verdict, max(d.d) AS run_dirs,
     'three-point growth on the real binary; wrong if growth is slower than the run can show; medium: one machine, run length minutes' AS confidence,
     CASE l.bench WHEN 'b5' THEN '09-overload.sql' ELSE '14-soak.sql' END || ' level_checks' AS source
@@ -99,7 +100,7 @@ level_rows AS (
 after_rows AS (
   SELECT 'overload.goroutines_after_load' AS id, '17' AS claim, max(l.after - l.before)::VARCHAR AS number, 'goroutines above the count before the load' AS unit,
     'measured-real-exact' AS kind, max(c.cond) || '; before = the last flush before the load, after = the last flush after the idle period' AS conditions, 'overload' AS arms,
-    count(*)::VARCHAR AS runs_valid, count(*)::VARCHAR AS runs_total, 'before, after: ' || string_agg(l.before || ', ' || l.after, '; ') AS spread, 'n/a' AS aa_floor,
+    count(*)::VARCHAR AS runs_valid, count(*)::VARCHAR AS runs_total, 'before, after: ' || string_agg(l.before || ', ' || l.after, '; ' ORDER BY v.rep) AS spread, 'n/a' AS aa_floor,
     '2 x pool + 16 = ' || max(2 * v.pool + 16) AS margin, CASE WHEN bool_and(l.after <= l.before + 2 * v.pool + 16) THEN 'no difference' ELSE 'against' END AS verdict,
     max(d.d) AS run_dirs, 'measured-real-exact count of goroutines; wrong if idle pool connections hide a leak of the same size; medium' AS confidence,
     '09-overload.sql goroutines-after-load' AS source
