@@ -11,6 +11,9 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs/poolsrc"
 )
 
+// TestJoinTheLimitHealthRuleRunsBesideEveryOtherChunksRule proves CheckLimit is
+// registered once alongside database, breaker, admission, and coalescer rules
+// and degrades alone when the limit reaches its floor.
 func TestJoinTheLimitHealthRuleRunsBesideEveryOtherChunksRule(t *testing.T) {
 	var names []string
 	for _, r := range enginesrc.HealthRules() {
