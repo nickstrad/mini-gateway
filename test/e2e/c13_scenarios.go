@@ -35,7 +35,7 @@ func fleetReadService(d time.Duration) fakepg.Service {
 
 func FleetStormSpec(arm FleetArm) FleetSpec {
 	sp := FleetSpec{Scenario: "fleet-storm", Arm: arm, Budget: FleetBudget{Connections: stormBudget, RatePerS: stormRate, Max: stormMax},
-		Tenants: 4, Rows: fleetRows(), Service: fleetReadService(20 * time.Millisecond), Duration: 6 * time.Second, Fake: 1024}
+		Tenants: 4, Rows: fleetRows(), Service: fleetReadService(20 * time.Millisecond), Duration: 6 * time.Second, Fake: 1024, Flush: 2 * time.Second}
 	n := stormPerInstance * FleetN
 	for i := range n {
 		sp.Clients = append(sp.Clients, FleetClientSpec{Tenant: i % 4, Start: time.Duration(i%50) * 100 * time.Microsecond, Count: 2,

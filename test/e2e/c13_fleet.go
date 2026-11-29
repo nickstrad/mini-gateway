@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"time"
 
@@ -85,6 +86,10 @@ type FleetSpec struct {
 	Duration time.Duration
 	Flush    time.Duration
 	Fake     int
+	Gate     string
+	Limits   bool
+	Settle   time.Duration
+	OnStart  func(*FleetResult)
 }
 
 type FleetResult struct {
@@ -101,6 +106,16 @@ type FleetResult struct {
 	Signalled []sim.Time
 	errs      []error
 	clients   []*fleetClient
+	rng       *rand.Rand
+	Allows    [][]sim.Time
+	gateSeen  []int64
+	LimitLow  []int64
+	LimitSum  int64
+	Ceilings  int64
+	Ceiling   []sim.Time
+	lowSeen   []bool
+	Merged    int
+	Sizes     [][]int64
 }
 
 type fleetSample struct {
@@ -251,12 +266,70 @@ func (r *FleetResult) watch() error {
 	var dials int64
 	for i := range r.Fleet.Proxies {
 		for _, h := range r.Fleet.Generations(i) {
-			s, _ := h.Engine.PoolSnapshot()
-			dials += s.Dials
+			dials += h.Engine.PoolDials()
 		}
 	}
 	for int64(len(r.Dials)) < dials {
 		r.Dials = append(r.Dials, r.Fleet.S.Now())
+	}
+	if r.Spec.Gate != "" {
+		r.watchGate()
+	}
+	if r.Spec.Limits {
+		return r.watchLimits()
+	}
+	return nil
+}
+
+func (r *FleetResult) watchGate() {
+	n := len(r.Fleet.Proxies)
+	if r.Allows == nil {
+		r.Allows, r.gateSeen = make([][]sim.Time, n), make([]int64, n)
+	}
+	for i, h := range r.Fleet.Proxies {
+		g := h.Engine.RateGate()
+		if g == nil {
+			continue
+		}
+		var allows int64
+		for _, row := range g.Snapshot().PerTenant {
+			if row.Tenant == r.Spec.Gate {
+				allows = row.Allows
+			}
+		}
+		for ; r.gateSeen[i] < allows; r.gateSeen[i]++ {
+			r.Allows[i] = append(r.Allows[i], r.Fleet.S.Now())
+		}
+	}
+}
+
+func (r *FleetResult) watchLimits() error {
+	n := len(r.Fleet.Proxies)
+	if r.LimitLow == nil {
+		r.LimitLow, r.Ceiling, r.lowSeen = make([]int64, n), make([]sim.Time, n), make([]bool, n)
+	}
+	var sum, ceilings int64
+	for i, h := range r.Fleet.Proxies {
+		l := h.Engine.AdaptiveLimit()
+		if l == nil {
+			continue
+		}
+		s := l.Snapshot()
+		sum += s.Limit
+		ceilings += s.Ceiling
+		if r.LimitLow[i] == 0 || s.Limit < r.LimitLow[i] {
+			r.LimitLow[i] = s.Limit
+		}
+		if s.Limit < s.Ceiling {
+			r.lowSeen[i] = true
+			r.Ceiling[i] = 0
+		} else if r.lowSeen[i] && r.Ceiling[i] == 0 {
+			r.Ceiling[i] = r.Fleet.S.Now()
+		}
+	}
+	r.LimitSum, r.Ceilings = max(r.LimitSum, sum), ceilings
+	if sum > ceilings {
+		return fmt.Errorf("fleet: the adaptive limits sum to %d, above the sum of their ceilings %d", sum, ceilings)
 	}
 	return nil
 }
@@ -292,6 +365,9 @@ func RunFleet(spec FleetSpec, seed int64, dir, replay string) (*FleetResult, err
 	run := func() error {
 		r.startClients()
 		r.schedule()
+		if spec.OnStart != nil {
+			spec.OnStart(r)
+		}
 		if err := r.Fleet.S.RunFor(spec.Duration); err != nil {
 			return err
 		}
@@ -321,10 +397,25 @@ func RunFleet(spec FleetSpec, seed int64, dir, replay string) (*FleetResult, err
 	if err != nil {
 		return r, err
 	}
-	return r, r.Flush.Check()
+	if err := r.Flush.Check(); err != nil {
+		return r, err
+	}
+	flushed, err := FlushedFinals(r.Flush.RunDir, r.Flush.Final)
+	if err != nil {
+		return r, err
+	}
+	r.Merged, err = WriteMerge(r.Flush.RunDir, r.Flush.RunID, r.Flush.Collectors[0].Registry(), flushed)
+	return r, err
 }
 
-func (s FleetSpec) settle() time.Duration { return DefaultSettle }
+const fleetSettle = 5 * time.Second
+
+func (s FleetSpec) settle() time.Duration {
+	if s.Settle > 0 {
+		return s.Settle
+	}
+	return fleetSettle
+}
 
 func (r *FleetResult) schedule() {
 	f := r.Fleet

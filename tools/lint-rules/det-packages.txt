@@ -53,3 +53,5 @@ internal/retry
 internal/retry/retrytest
 # Chunk 12: the retry snapshot mapping.
 internal/obs/retrysrc
+# Chunk 13: the fleet settings mapping.
+internal/obs/fleetsrc

@@ -23,6 +23,7 @@ const (
 	OutcomeServed   = "served"
 	OutcomeCut      = "cut"
 	OutcomeRefusedC = "53M05"
+	OutcomeCrossed  = "crossed"
 )
 
 type FleetClientSpec struct {
@@ -36,6 +37,8 @@ type FleetClientSpec struct {
 	SQL       func(client, op int) []string
 	Reconnect bool
 	Vanish    bool
+	Jitter    time.Duration
+	Rehome    time.Duration
 }
 
 type FleetOp struct {
@@ -44,6 +47,7 @@ type FleetOp struct {
 	Instance int
 	Outcome  string
 	Steps    int
+	Rows     string
 }
 
 type FleetClientResult struct {
@@ -85,6 +89,8 @@ type fleetClient struct {
 	timer    sim.Timer
 	n        int
 	gotReply bool
+	home     int
+	since    sim.Time
 }
 
 func SpreadInstance(client, n int) int { return client % n }
@@ -93,12 +99,13 @@ func (r *FleetResult) startClients() {
 	r.Clients = make([]FleetClientResult, len(r.Spec.Clients))
 	n := len(r.Fleet.Proxies)
 	r.clients = r.clients[:0]
+	r.rng = r.Fleet.S.Stream("e2e/fleet-clients")
 	for i, cs := range r.Spec.Clients {
 		inst := SpreadInstance(i, n)
 		if cs.Pinned {
 			inst = cs.Instance % n
 		}
-		c := &fleetClient{r: r, idx: i, spec: cs, res: &r.Clients[i], inst: inst}
+		c := &fleetClient{r: r, idx: i, spec: cs, res: &r.Clients[i], inst: inst, home: inst}
 		r.clients = append(r.clients, c)
 		c.timer = r.Fleet.S.At(sim.Time(cs.Start), c.dial)
 	}
@@ -133,6 +140,7 @@ func (c *fleetClient) onEvent(e *simnet.End, ev simnet.Event) {
 	switch ev {
 	case simnet.EvConnected:
 		c.tried = 0
+		c.since = c.r.Fleet.S.Now()
 		params := []testclient.Param{{Name: "user", Value: proxysim.TenantName(c.spec.Tenant)}, {Name: "database", Value: proxysim.Database}}
 		c.send(c.sess.Startup(nil, params))
 	case simnet.EvRefused:
@@ -193,10 +201,21 @@ func (c *fleetClient) drain() bool {
 		if !ok {
 			return true
 		}
+		c.gotReply = true
 		switch m.Type {
 		case testclient.MsgError:
 			if c.code == "" {
 				c.code = m.Code
+			}
+		case testclient.MsgDataRow:
+			if c.op != nil {
+				for _, v := range m.Values {
+					c.op.Rows += string(v) + ";"
+				}
+			}
+		case testclient.MsgCommand:
+			if c.op != nil {
+				c.op.Rows += m.Tag + "|"
 			}
 		case testclient.MsgReady:
 			if !c.ready {
@@ -223,7 +242,24 @@ func (c *fleetClient) next() {
 		c.finish()
 		return
 	}
-	c.timer = c.r.Fleet.S.After(c.spec.Think, c.newOp)
+	if c.spec.Rehome > 0 && c.inst != c.home && c.r.Fleet.S.Now().Sub(c.since) >= c.spec.Rehome {
+		c.rehome()
+		return
+	}
+	think := c.spec.Think
+	if c.spec.Jitter > 0 {
+		think += time.Duration(c.r.rng.Int64N(int64(c.spec.Jitter)))
+	}
+	c.timer = c.r.Fleet.S.After(think, c.newOp)
+}
+
+func (c *fleetClient) rehome() {
+	c.send(testclient.EncodeTerminate(nil))
+	_ = c.end.Close()
+	c.end = nil
+	c.inst = c.home
+	c.res.Reconnects++
+	c.timer = c.r.Fleet.S.After(fleetRedial, c.dial)
 }
 
 func (c *fleetClient) newOp() {
@@ -239,6 +275,7 @@ func (c *fleetClient) newOp() {
 
 func (c *fleetClient) sendStep() {
 	c.code = ""
+	c.gotReply = false
 	c.send(c.sess.Query(nil, c.steps[c.step]))
 }
 
@@ -283,6 +320,9 @@ func (c *fleetClient) lost() {
 	c.end = nil
 	if c.op != nil {
 		c.op.Outcome, c.op.Done = OutcomeCut, c.r.Fleet.S.Now()
+		if !c.inTx && !c.gotReply {
+			c.op.Outcome = OutcomeCrossed
+		}
 		c.res.Ops = append(c.res.Ops, *c.op)
 		c.op = nil
 	}
@@ -352,6 +392,8 @@ func (r *FleetResult) ClientTotals() (served, cut, refused, other int) {
 				served++
 			case OutcomeCut:
 				cut++
+			case OutcomeCrossed:
+				other++
 			case OutcomeRefusedC:
 				refused++
 			default:

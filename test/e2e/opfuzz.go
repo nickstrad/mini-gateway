@@ -59,6 +59,7 @@ const (
 	OpDBFirstByte
 	OpDBReset
 	OpBadReset
+	OpDrain
 	opEnd
 )
 
@@ -67,7 +68,7 @@ const NumOps = int(opEnd - OpConnect)
 
 var opNames = [NumOps]string{"connect", "read", "write", "begin", "commit", "rollback", "reject", "extended",
 	"slow-read", "big-read", "disconnect", "vanish", "stop-reading", "resume-reading", "cancel", "advance",
-	"db-fragment", "db-first-byte", "db-reset", "bad-reset"}
+	"db-fragment", "db-first-byte", "db-reset", "bad-reset", "drain"}
 
 // OpNames returns the KindName table used to format and parse shrunk scenario files.
 func OpNames() []sim.KindName {
@@ -253,6 +254,8 @@ func (ow *opWorld) apply(op sim.Fault) {
 	case OpBadReset:
 		ow.tamper.mode = TamperError + Tamper(op.Arg1%int64(NumTampers-TamperError))
 		ow.tamper.done = false
+	case OpDrain:
+		ow.w.Proxy.Post(proxy.Event{Kind: proxy.EvDraining, On: true})
 	}
 }
 
