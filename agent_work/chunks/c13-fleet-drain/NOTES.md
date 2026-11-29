@@ -63,6 +63,16 @@ Base merged first: `324c1f1` (chunk 10 with its gate repair), merge commit `c9c9
 | `TestAdv_21_TimeoutNesting` | **fixed** by R6 (passes) |
 | `TestAdv_28_RetryMeasurement` | **fixed** by R4 (passes) |
 
+### Adversarial harness at the end of the round
+
+`go test -count=1 -timeout 30m -v ./agent_work/adversarial/c13-fleet-drain/...` on `HEAD` of this
+round: **82 pass, 5 fail, 2 skip**. Fail: `TestAdv_3_StrictBurst`, `TestAdv_3_SingleStrictBurst`
+(claim 3, narrowed), `TestAdv_16_DefaultQueueFirst`, `…Second`, `…Third` (claim 16, narrowed);
+these tests assert the claims as first written and stay failing by design. Now passing:
+`TestAdv_21_TimeoutNesting` (the refusal), `TestAdv_28_RetryMeasurement` (the measured row).
+Skipped by default: `TestAdv_16_LongDrainCampaign`, `TestAdv_26_CrossProcessLong`; with
+`ADV_LONG=1` both pass. No harness file was edited.
+
 ### Narrowed claims
 
 - **Claim 3 (hot key).** With connections spread over all N instances, a burst of identical reads
