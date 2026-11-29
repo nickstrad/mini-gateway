@@ -7,30 +7,130 @@ was re-checked on this base with grep and matched (`File.rateGate`, `rateGateWar
 `admission.Limit`/`Gate`, `StallSpec`, `RunLimit`, `limit-defaults-stall` pattern
 `BinaryDefaults`); `proxy.Plant` bits 6–11 were free.
 
-New fuzz target: none (FuzzEngineOps gained an operation; FuzzPoolOps gained a decoded byte).
+New fuzz target: none (FuzzEngineOps gained an operation; FuzzPoolOps is unchanged: no byte decodes
+to the drain operation, `TestPoolDrainIsNotDecodedFromFuzzInput`).
 The inventory of simulator-dependent targets is unchanged.
 
 Simulator change requests: none. Nothing under `internal/sim` changed; `proxysim` and `test/e2e`
 were extended additively.
 
-## SPLIT-REQUEST
+## SPLIT-REQUEST (withdrawn in the repair round)
 
-Done and green: every item of the brief's split priority list down to "the generated document
-with the rows measured so far", "the remaining tier S scenarios" (all but one) and "tier R".
-Remaining, for a follow-up item:
+The first build split off three items. The orchestrator declined the split (repair decision b);
+all three are built in the repair round: the retry storm at 3 (claim 7), the story report's fleet
+section and the `mgctl` drain step. See "Repair round".
 
-1. **Retry storm at 3** (claim 7). Not built: chunk 12's fault relay (`retryRelay`,
-   `test/e2e/c12_relay.go`) sits between one engine and the fake; the fleet world has no
-   `DBAddr`/`BeforeProxy` hook yet. Needed: add `DBAddr` and `BeforeProxy` to
-   `proxysim.FleetConfig` (two fields, as `WorldConfig` has), give `FleetSpec` a `Relay`, and
-   reuse `retryClient` with an address per client. The guarantees document says "not measured"
-   with this reason; `internal/config` tests the division of `retry.floor`.
-2. **The story report's fleet section** (`scripts/report.sh`, `test/analysis/report/`): not
-   built. The merged view exists as `merge.csv`/`merge_hist.csv` in every fleet run directory
-   (written by `test/e2e/c13_merge.go`), which the report can read.
-3. **`mgctl` drain step** in `TestMgctlSeededModelAgainstTheSimulatedGateway`: not built. The
-   drain rule and gauges already reach `mgctl health` and `mgctl stats` (they are ordinary health
-   rules and engine metrics; no new subcommand is needed).
+## Repair round (review 1, adversarial results)
+
+Base merged first: `324c1f1` (chunk 10 with its gate repair), merge commit `c9c9dc0`; no conflict
+(STATE.md already equal to theirs; the simrun baseline merged cleanly).
+
+### Orchestrator decisions for this round (each open to Nick's veto)
+
+- (a) Findings 1, 2, 3, 5, 7, 8, 9 and every part of 10: fixed, each with a test that fails before
+  the fix (SQL: a mutation of the flushed CSV, listed below).
+- (b) Finding 4, the split request: declined; all three items built in this round.
+- (c) Finding 6 / `TestAdv_21_TimeoutNesting`: the loader (`internal/config`) refuses a
+  drain-nesting violation naming the key; `docs/timeout-budget.md` ("refuses the file otherwise")
+  is now true as generated. The engine-level `proxy.Config` used directly by unit tests stays
+  unchecked (not the user-facing contract). The shipped defaults and `example.json` load.
+- (d) Claim 3 narrowed (accepted), (e) claim 16 narrowed (accepted): see "Narrowed claims".
+- (f) The nine heavy three-instance scenarios run once on 30 seeds (see "Seed sweeps"); the gate's
+  sweep keeps 2.
+- (g) Gate time: see "Gate times and sizes".
+
+### One line per finding and per broken attack
+
+| Item | Result |
+| --- | --- |
+| R1 MAJOR endDrain / Shutdown dispatch a queued write | **fixed** `5852b8e`: `dispatch` and `dialMore` do nothing once `dr.done` or `stopping` (`Engine.closingDown`). Regression: `TestDrainBoundForwardsNoQueuedWriteWhileItClosesTheClients`, `TestShutdownForwardsNoQueuedWriteWhileItClosesTheClients` (`internal/proxy/drain_repair_test.go`; both failed before: "the queued write was forwarded to database connection 2"). The randomized drain test now fails any client statement written after the engine began closing its clients (`drainOpsRig.watch`); with the fix reverted it fails at seed 46 ("BEGIN forwarded to database connection 4") |
+| R2 MAJOR fleet SQL fail open | **fixed** `31a97ab`: spread/pinned under one scenario `fleet-fair` (arms base, pinned); `fleet-gate` (base, pinned, undivided) with the undivided arm required to exceed the base arm's fleet bound by seed and the pinned tenant on at most one instance; hot key counts `fakepg.statements{mode=read}` and requires the coalesce-off and one arms; `fleet-kill` checks join from `runs` with `coalesce(sum, 0)`; every file has a per-seed missing-arm row. Mutations below |
+| R3 MAJOR no steady-state SQL | **fixed** `31a97ab`: `test/analysis/fleet-steady-state/sizes.sql`; the scenario flushes at its three sample points (`FleetSpec.FlushAt`); `fleet-steady-state` added to `FleetScenarioNames()` |
+| R4 MAJOR split request | **declined by the orchestrator; built**: retry storm at 3 `8149321`, `9a18d1b`, `e5670ee` (row measured, `TestAdv_28_RetryMeasurement` passes); report fleet section `dba96c0` (`scripts/report.sh` section 4.10, `test/analysis/report`, 9 tests); mgctl drain step `c961e4c` |
+| R5 MAJOR fleet invariant ignores the fake | **fixed** `c0a4816`: `proxysim.fleet` also holds the fake's `ConnsOpen` minus every engine's (live and gone) cancel connections to `Budget` at every event (skipped for a direct arm, `FleetConfig.DirectClients`). Regression `TestFleetInvariantRefusesADatabaseHoldingMoreThanTheBudget` (3 raw connections to the fake, budget 2). All fleet scenarios pass with it (seed 1, seed 7, 30-seed sweep) |
+| R6 MAJOR nesting warns | **fixed** (decision c) `992117c`: `File.validateDrainNesting`; `TestFleetTimeoutsNestInsideTheDrainBound` (refusal at equality, naming the key; one nanosecond below loads), `TestFleetDrainNestingRefusesEveryViolationAtOnce`. Earlier configs adjusted `cd06e6c` (below) |
+| R7 MINOR shell ordering and timer leak | **fixed** `5791906`: `beginDrain` steps without the drained check, publishes, closes the listener, arms the bound, then checks; `engineExit` stops the bound. `TestDrainWithNothingInProgressPublishesAndClosesTheListenerBeforeItEnds`, `TestDrainSecondSignalStopsTheBoundTimer` (both failed before) |
+| R7b (found while fixing R7) the last replies of a drain were lost | **fixed** `80e687e`: when a drain ended by itself, `RunDrain` called `Close`, which aborts every connection, so a reply still queued for writing (a `53M01`, a served reply) was dropped; `TestDrainSignalDegradesHealth…` failed 5 of 40 runs for this. The shell now waits, until the drain bound at most, for the writers of the client connections the engine closed. `TestDrainEndWritesTheLastRepliesBeforeItCloses` (deterministic: a client that reads late; failed before), `TestDrainEndAtTheBoundWaitsForNoWrite` (exit still exactly at the bound); the old test 0 of 40 failures after |
+| R8 MINOR NOTES on FuzzPoolOps | **fixed** (this file and `docs/knowledge/fleet-drain.md`): FuzzPoolOps does not decode the drain |
+| R9 MINOR results.sql, gate-pinned | **fixed** `31a97ab`: `fleet-results/results.sql` requires the engines' completed requests (summed over instances, arm base) to equal the database's client statements (all kinds but `discard`) of the direct arm, same seed (528 = 528 at seed 7), and every tenant served via a join from `runs`; the pinned gate tenant must be let through on at most one instance per interval and at all |
+| R10a `-check` remainders untested | **fixed** `78ba3c8`: `TestCheckPrintsEveryRemainder` (connections, rate, retry floor, gate rate, cancel reserve; one `warning:` line per `Warnings()` entry) |
+| R10b 13 seeds, gate not re-run | **fixed**: 30-seed sweep (below); the full gate runs once at the end of this round |
+| R10c per-flight keys shown as fleet sums | **fixed** `e5670ee`: `coalesce.max_waiters`, `coalesce.max_reply_bytes`, `limit.max_step` read "N per flight / per shared reply / per decrease on every instance; a bound on each one, not a fleet total" |
+| R10d early return on `budgetUnset` | **fixed** `5d2b02a`: the other fleet keys are still checked and joined; `TestFleetErrorsJoinWhenThePoolLeavesTheBudgetUnset` (failed before: 2 keys not named) |
+| R10e signal window | **fixed** `78ba3c8`: one `signal.Notify` channel counts both signals (`signalContext` returns the drain and stop contexts); `TestSignalsEndTheRunContext` checks that one signal drains and does not stop and the second stops |
+| `TestAdv_3_StrictBurst`, `TestAdv_3_SingleStrictBurst` | **narrowed** (decision d) |
+| `TestAdv_16_DefaultQueueFirst/Second/Third` | **narrowed** (decision e) |
+| `TestAdv_21_TimeoutNesting` | **fixed** by R6 (passes) |
+| `TestAdv_28_RetryMeasurement` | **fixed** by R4 (passes) |
+
+### Narrowed claims
+
+- **Claim 3 (hot key).** With connections spread over all N instances, a burst of identical reads
+  inside one flight's lifetime costs at most **two reads per instance (2N over the fleet) with
+  strict joins** (a held flight is promoted when the leader's flight ends) and **one per instance
+  (N) with relaxed joins**. Measured at seed 1: relaxed 3 (N = 1: 1), strict 6 (N = 1: 2),
+  coalescer off 12. Same text in the generated "One read per hot key" row.
+- **Claim 16 (accepted work finishes).** Work accepted before the drain began gets its normal
+  reply if it ends inside the drain bound **and the queue rule does not shed it first**: the queue
+  rule (and every other ordinary exit: cancel, client gone, Postgres error) stays in force while
+  draining. The adversary's default-queue attacks are this case (two `53M01` sheds under the
+  shipped 5 ms target, zero cuts). Same text in the generated "Graceful drain" row.
+
+### Earlier chunks' configs adjusted for the refusal (decision c)
+
+- Chunk 11 tier R gateways (`c11GatewayOpts`, `test/e2e/c11_tierr_test.go`): `timeouts.statement`
+  60 s beside their 60 s queue wait (drain bound 61 s). The hot-key reads are milliseconds, so the
+  statement deadline never fires; the test still proves one read per hot key per instance against
+  real Postgres and the coalescer-off arm's shedding at its 60 s queue wait.
+- Chunk 6 silent-database tier R gateway (`silentStatementOpts`, `test/e2e/tierr_test.go`):
+  statement 1 s (bound 2 s) with queue_wait 1.9 s, database_connect 1.5 s (queue_wait must
+  outlast it), idle_in_transaction 1.9 s, client_write 1.9 s. The test still proves the 1 s
+  statement deadline answers `08007` within 1–3 s and the next query recovers.
+- `TestTierRGatewayTimeoutsNestInsideTheDrainBound` (`test/e2e/c13_nesting_test.go`, no Docker)
+  loads both through `config.Parse` and shows the old chunk 11 options are refused naming
+  `timeouts.queue_wait`. No other gateway config, fixture or example needed a change; the
+  retry storm at 3 uses statement 5 s (its own scenario, below).
+
+### SQL mutations (each on a scratch copy of flushed seed-7 runs; every one FAILED the file)
+
+| Mutation | File | Result |
+| --- | --- | --- |
+| M8 pinned arm's tenant3 served = 999999 | fleet-fair/share.sql | "pinned share 999999/1001452 not below spread 891/1779" |
+| pinned arm deleted | fleet-fair/share.sql | "seed 7: no pinned run" |
+| M9 undivided `tenant_gate_allows` = 0 | fleet-gate/gate.sql | "let tenant3 through nothing"; "undivided rates allowed at most 0 … within the fleet bound 36" |
+| pinned tenant's allows copied to a second instance | fleet-gate/gate.sql | "let through on 2 instances in one interval" |
+| M10 kill base arm: connection-lost and crossed rows deleted | fleet-kill/kill.sql | "no request was cut at the kill" |
+| … and survivors' `requests_shed` rows deleted | fleet-kill/kill.sql | "the survivors shed nothing" |
+| M11 coalesce-off arm deleted | fleet-hot-key-relaxed/reads.sql | "seed 7: no coalesce-off run" |
+| base arm's fakepg reads +5 | fleet-hot-key-strict/reads.sql | "10 database reads … want 1 to 6" |
+| coalesce-off arm's reads = 1 | fleet-hot-key-strict/reads.sql | "read the database 1 times, within the bound 6" |
+| one instance's `requests_completed` − 1 | fleet-results/results.sql | "engines completed 527 requests, the database executed 528" |
+| tenant0's workload rows deleted | fleet-results/results.sql | "tenant0 was served nothing" |
+| clients_connected +20 at the third sample | fleet-steady-state/sizes.sql | "8, 8, 28: the last step is beyond the tolerance 8" |
+| gate_states +5 per sample | fleet-steady-state/sizes.sql | last step beyond tolerance; "keeps growing" |
+| one sample flush deleted | fleet-steady-state/sizes.sql | "2 sample flushes, want 3" |
+| retry storm: 14 mutations (undivided arm deleted, one instance's retries +10, an instance dropped, a flush dropped, budget refusals zeroed, `run.csv` instances 4, a floor share doubled, …) | fleet-retry-storm/*.sql | all fail (script kept in the work log) |
+
+### Retry storm at 3 (claim 7), as built
+
+- `proxysim.FleetConfig.DBAddr` / `BeforeProxy` put chunk 12's `retryRelay` between the three
+  engines and the fake (a restarted engine dials it too); `FleetSpec.Relay`, `FleetSpec.Watch`
+  (a per-event check), `FleetArm.RetryPlant`.
+- `FleetRetrySpec` (`test/e2e/c13_retry.go`): 24 clients, i mod 3, 4 tenants, pool 4 per instance
+  (fleet budget 12), `retry.policy` pre-forward-once, `retry.floor` 10 as a fleet value (3 per
+  instance, remainder warned). Eight refusal bursts at 100–450 ms with one spender per instance
+  draw the floor; then a one-second fault window; recovery from 7.3 s.
+- Departures from defaults: `timeouts.statement` 5 s (a write swallowed by a doom ends only at
+  its deadline; 5 s is the smallest whose drain bound outlasts the default 5 s inner waits);
+  settle 1 s. The undivided arm sets `retry.floor` 30 so each instance gets 10.
+- Bounds (tenths of a token: a first attempt deposits 1, a retry takes 10): per instance at every
+  event 10·R_w ≤ A_w + L(t0), L ≤ cap; draw from the start ≤ floor share; fleet draw ≤ Σ shares
+  = 90 ≤ fleet floor 100 (undivided arm must exceed 100); fleet ratio in any window
+  ≤ 1/10 + N·cap/A_w. `TestScenarioFleetRetryStorm` (base, undivided),
+  `TestCanaryFleetRetryStormCatchesAPolicyThatIgnoresReached` (`retry.PlantIgnoreReached`).
+- Measured, seeds 1/2/3: worst 1 s window 15/60, 15/60, 15/61; per instance over the run
+  4–7 %; fleet draw 90, 90, 89 of the floor 100; undivided 189, 189, 188; 18–19 s wall and
+  7.1–7.2 MB per seed (base twice for the replay, undivided once).
 
 ## What was built
 
@@ -46,7 +146,7 @@ Remaining, for a follow-up item:
   `Shutdown` counting the cut, four plants.
 - **Pool core** (`internal/pool/drain.go`): `Drain`, `Undrain`, `Queued`, `Counts`,
   `CloseDrain`, `Snapshot.Draining`, the invariant, `PlantDrainKeepsIdle`; the reference model
-  and `FuzzPoolOps` decode the drain operation from byte `0xFF`.
+  covers the drain (`TestPoolDrainAgreesWithTheModel`); `FuzzPoolOps` does not decode it.
 - **Shell and binary** (`internal/shell/drain.go`; `shell.go`, `engine.go`, `admin.go`;
   `cmd/mini-gateway/main.go`): `Shell.Drain`, `RunDrain`, listener-only close, the listener
   check degraded (not failed) while draining, the shell's bound timer, second signal; the binary
@@ -78,13 +178,13 @@ Remaining, for a follow-up item:
    No existing config, fixture or test changed validation outcome.
 3. Drain bound = `timeouts.statement + 1s` (`proxy.Timeouts.DrainBound`, saturating). Nesting
    rows added for queue_wait, idle_in_transaction, client_write, cleanup, reset; they appear in
-   `Nesting()` and the generated timeout budget. **Deviation:** a row that does not hold is a
-   `Warnings()` line ("... must end before the drain ...: a drain cuts what still waits at its
-   bound"), not a refusal, and `proxy.Config.Validate` does not check them. Refusing broke
-   earlier chunks' own configurations — the coalescer's tier R gateways (`queue_wait` 60 s), the
-   silent-database tier R gateway (`statement` 1 s) and 60+ engine tests with a short statement
-   deadline — which the brief's "no existing config may start failing" forbids. The orchestrator
-   may choose refusal instead (Nick's veto); the code change is one line in `validate.go`.
+   `Nesting()` and the generated timeout budget. Repair round (orchestrator decision c, open to
+   Nick's veto): `internal/config` REFUSES a file where a row does not hold, naming the inner key
+   (`File.validateDrainNesting`), as PLAN 8.1 ("validation fails closed; timeouts nest") and the
+   generated `docs/timeout-budget.md` say. The engine-level `proxy.Config.Validate`, which unit
+   tests build directly, does not check the drain rows: it is not the user-facing contract, and
+   60+ engine tests run a statement deadline shorter than their queue wait. The shipped defaults
+   (statement 30 s, bound 31 s) and `internal/config/testdata/example.json` load unchanged.
 4. Per component: engine — new work from idle clients `53M05`, all accepted work finishes;
    retry — unchanged (refuses with reason `draining`); pool core — idle connections close at
    drain start, a released one closes after its reset when nothing waits, no dial or half-open
@@ -169,13 +269,13 @@ Numbers from the sweep (`DST_SEEDS=3 RUN_DIR=…`, seeds 1–3) and the document
 
 | # | Claim | Test (file) | Condition | Measured |
 | --- | --- | --- | --- | --- |
-| 1 | Hard cap | `TestScenarioFleetStorm` (`test/e2e/c13_fleet_test.go`), `TestFleetInvariantRefusesMoreThanTheBudgetAndItsPlantMissesIt` (proxysim), SQL `fleet-storm/bound.sql`, `ablation.sql` | pools from the fleet budget; cancel connections outside | budget 24, fleet peak 24, per instance 8/8/8, sessions 24; undivided arm 72 |
+| 1 | Hard cap | `TestScenarioFleetStorm` (`test/e2e/c13_fleet_test.go`), `TestFleetInvariantRefusesMoreThanTheBudgetAndItsPlantMissesIt`, `TestFleetInvariantRefusesADatabaseHoldingMoreThanTheBudget` (proxysim), SQL `fleet-storm/bound.sql`, `ablation.sql` | pools from the fleet budget; cancel connections outside | budget 24, fleet peak 24, per instance 8/8/8, sessions 24; undivided arm 72 |
 | 2 | Creation rate | `TestScenarioFleetColdStart`, `fleet-cold-start/dials.sql` | per instance ⌊30/3⌋ = 10/s | busiest 1 s: 30 ≤ 33; undivided 82–85 |
 | 3 | Hot key | `TestScenarioFleetHotKey`, `fleet-hot-key-*/reads.sql` | spread over 3; burst within a flight; relaxed ≤ N, strict ≤ 2N | relaxed 3 (N=1: 1), strict 6 (N=1: 2), off 12 |
 | 4 | Queue-wait bound | `checkFleetKill` (survivors) | per instance, the shipped timeout rule | 94.8–98.3 ms ≤ 100 ms |
 | 5 | Fair share | `TestScenarioFleetFairShare`, `fleet-fair-*/share.sql` | heavy 24 clients vs 3 × 6 | spread 892/1779, pinned 298/1743 (p99 88 vs 95 ms) |
 | 6 | Rate gate | `TestScenarioFleetRateGate`, `fleet-gate-*/gate.sql` | burst not divided | spread 33 ≤ 36, pinned 11 ≤ 12, undivided 93 |
-| 7 | Retry budget | — | — | not measured (SPLIT-REQUEST 1) |
+| 7 | Retry budget | `TestScenarioFleetRetryStorm`, `TestCanaryFleetRetryStorm…` (`test/e2e/c13_retry_test.go`), `fleet-retry-storm/{budget,floor,ratio}.sql` | chunk 12 narrowed claim 5 per instance; floor as a fleet value divided by 3 | worst 1 s window 15/60; fleet draw 90 of floor 100; undivided 189 (repair round) |
 | 8 | Adaptive limit | `TestScenarioFleetStall`, `fleet-stall/limit.sql`, the invariant `e2e.fleet-dials` (sum ≤ ceilings at every event) | stall shorter than `queue.interval` | lowest 2/2/2, sum ≤ 12 of 12, back at 4.13 s |
 | 9 | Safety, contract, TLS | every scenario's `proxy.engine` invariants; `TestScenarioFleetResultsEqualDirect`, `fleet-results/results.sql` | — | 240 operations, 0 differences; transactions on one backend |
 | 10 | Metrics | `TestMergeEqualsAnIndependentReferenceForOneToEightInstances`, `TestMergeLawsAgainstTheReference`, `TestTheMergeReferenceCatchesAWrongMerge` (`internal/obs`), `fleet-*/merge.sql` | — | 300 + 1,200 cases; merge rows = SQL in every fleet run |
@@ -184,15 +284,15 @@ Numbers from the sweep (`DST_SEEDS=3 RUN_DIR=…`, seeds 1–3) and the document
 | 13 | Health | `TestDrainSignalDegradesHealthClosesTheListenerAndRefusesNewWorkUntilWorkEnds`, `TestDrainAdminAnswersAndHealthzStays200` (shell), `TestDrainingHealthIsDegradedWithItsReason` | — | degraded in the publish of the drain event; 200 |
 | 14 | No new connection | same shell test; `TestDrainLetsAClientInStartupFinishThenRefusesItsFirstRequest` | — | Dial → `net.ErrClosed` |
 | 15 | Refused fast | `TestDrainFinishesAcceptedWorkRefusesNewWorkAndEndsWhenNothingIsLeft` (both pools) | — | `53M05`, counted, never queued |
-| 16 | Accepted work finishes | same; `TestDrainRandomStages…` (300 sequences) | inside the bound | queued, active, transaction all served |
+| 16 | Accepted work finishes (narrowed) | same; `TestDrainRandomStages…` (300 sequences) | inside the bound AND not shed first by the queue rule, which stays in force while draining | queued, active, transaction all served |
 | 17 | Bounded | `TestDrainBoundCutsATransactionStillOpenAndNotBefore`, `TestDrainEndsAtTheBoundAndCountsTheCut` (shell, exact), `TestDrainWithNothingInProgressEndsAtOnce`, tier R rolling | bound 31 s | exact at bound; not at bound − 1 ns; tier R exits 0.25–0.34 s |
 | 18 | Idle DB connections close | `TestDrainClosesIdlePoolConnectionsAtOnceAndReleasedOnesAsTheyFreeUp`, `TestPoolDrain*` | pool core only | 2 closed by drain, 0 open, 2 dials |
 | 19 | Three classes | `TestDrainSnapshotConservationLine`, `TestDrainRandomStages…`, `TestDrainSecondSignalCutsWorkInProgressAndConserves`, `TestShutdownWithoutDrainCountsWhatItCuts` | every exit path | — |
 | 20 | Rolling restart | `TestScenarioFleetRollingRestart`, `fleet-rolling-restart/cut.sql`, `TestTierRFleetRollingRestartWithDrainCutsNothing` | — | drain: cut 0, refused fast 6–12, timed out 0, exits 11–22 ms; drain off: cut 5–7; tier R cut 0, SIGKILL arm cut+crossed > 0 |
-| 21 | Validation | `internal/config/fleet_test.go` (9 tests) | — | — |
+| 21 | Validation | `internal/config/fleet_test.go` (11 tests), `TestCheckPrintsEveryRemainder`, `TestTierRGatewayTimeoutsNestInsideTheDrainBound` | drain nesting refused at load (repair decision c) | — |
 | 22 | Static | `TestFleetIsStaticTheEngineAndShellNeverReadTheFleetBlock` | — | — |
 | 23 | Merge | claim 10 | — | — |
-| 24 | Steady state | `TestScenarioFleetSteadyState`, `TestSoakFleetSteadyStateLong` | 64 tenants, 4 active | 30 s: [12 2 2 4 0 8 11 8 0] at 10 s, [12 0 0 2 0 8 10 8 0] at 20 s, [12 2 2 4 0 8 11 8 0] at 30 s; 300 s: see "Seed sweeps" |
+| 24 | Steady state | `TestScenarioFleetSteadyState`, `fleet-steady-state/sizes.sql`, `TestSoakFleetSteadyStateLong` | 64 tenants, 4 active | 30 s: [12 2 2 4 0 8 11 8 0] at 10 s, [12 0 0 2 0 8 10 8 0] at 20 s, [12 2 2 4 0 8 11 8 0] at 30 s; 300 s: see "Seed sweeps" |
 | 25 | Invariant blocks | `TestDrainInvariantsCatchANewRequestLentWhileDraining`, `…AnUnwrittenRequestLeftUncounted`, `…AClassCounterMissedOnTheCoalescedReplyPath` (exact messages), `TestFleetInvariantRefuses…` | — | — |
 | 26 | Replay and flush | `runFleetReplayed` (digests and all instances' files byte-identical); `FleetRun.Check` (round trip per instance) | — | every fleet scenario |
 | 27 | Fuzz | `FuzzEngineOps` with `OpDrain`; `scripts/fuzz-plant.sh` `drain-unwritten` | seed constant | found after 2 s of 20 s; no committed seed reaches it |
@@ -228,6 +328,15 @@ undivided budgets (storm, cold start, gate), coalescer off, drain off, SIGKILL.
 
 ## Seed sweeps
 
+- **Repair round, decision f (run once, outside the gate)**: the nine heavy three-instance scenarios
+  (Storm, ColdStart, HotKey both joins, Kill, RollingRestart, FairShare, RateGate, Stall,
+  ResultsEqualDirect) on seeds 1–30 in one process (`DST_SEEDS=30 MG_FLEET_SEEDS=30`, `-parallel 3`,
+  binary built from the committed tree `31a97ab`): **all 30 seeds pass for each** (hot key 30 per
+  join), 48 min 31 s wall on the loaded host, 2.4 GB flushed; `scripts/csv-assert.sh` over those
+  runs: every `fleet-*` SQL file passes (21 files, 30–90 runs each), 949 s. The retry storm at 3
+  (new in this round) on seeds 1–30: 30/30 pass, 304 s; its three SQL files pass over 60 runs.
+- First build (for the record):
+
 - Engine: `TestDrainRandomStages…` 300 sequences (40 under `-short`); every stage reached
   (startup 200, idle 288, queued 241, active 105, held 29, coalesced 137 of 300 drain starts;
   retry pending 4, held by the limit 18, mid-reply 45, resetting 52; endings 110/94/96).
@@ -243,13 +352,23 @@ undivided budgets (storm, cold start, gate), coalescer off, drain off, SIGKILL.
 
 ## Gate times and sizes
 
-- Sweep (G4) share: the nine three-instance scenarios at 3 seeds, in parallel: 480 s on the
-  loaded host (storm 97 s, cold start 157, hot key 90, kill 199, rolling restart 422, fair 89,
-  gate 294, stall 196, results 82; per-test times overlap); steady state adds 75 s (1 seed).
-  **Over the 10-minute share when run alone on a loaded host**; reduced by a 5 s settle, 2 s
-  flushes and histogram-free invariant checks (from about 3 × that).
-- G8: the guarantees generator 51 s.
-- CSV: 12 scenarios × 3 seeds × 1–3 arms; see "Gate run" for MB and seconds.
+Repair round (decision g), measured on this host (load 7–10) at the gate's own settings
+(`DST_SEEDS=200 RUN_DIR=…`, every `^TestScenarioFleet` test, `fleetSeeds` = 2):
+
+- **G4 sweep share: 238 s** wall (was 480 s plus 75 s for the steady state). Per test, overlapping
+  (`t.Parallel`): rate gate 120 s, stall 120 s, steady state 196 s, rolling restart 115 s, kill
+  77 s, storm 33 s, fair 33 s, retry storm 24 s, cold start 16 s, hot key 9 s, results 7 s.
+- **G7 CSV share: 174 s** for every `fleet-*` SQL file over those runs (was 5,331 s for the whole
+  stage at 759 MB); **177 MB** flushed (was 759 MB).
+- How: 2 gate seeds for every three-instance scenario (was 3); the replay law (a second run, digests
+  and flushed files compared) only on the first seed of the list (`replayedSeed`), every other
+  seed runs once; a fleet run stops its periodic flush once the load has ended and settled
+  (`simrun.Options.StopFlushing`: the pool's 180 s idle timeout used to keep the simulator busy and
+  flush every interval: the hot key wrote 91 flushes for 2 s of load, the steady state 47 for
+  30 s; now 4 and 8). The final flush is unchanged.
+- G8: the guarantees generator 56 s (21 scenario runs plus the retry storm's two, 4 in parallel).
+- G3: `internal/obs/simrun` 740 s alone on this host (unchanged by this round; it timed out at a
+  30 min limit only while the 30-seed sweep loaded the host); the new unit tests add under 10 s.
 
 ## Gate run
 
@@ -278,6 +397,13 @@ will be the first full run of `HEAD`.
 
 ## Changes to earlier chunks' tests
 
+- Repair round: `test/e2e/c06a_mgctl_test.go` `runMgctlModel` appends four drain steps after the
+  60 model steps (health degraded `draining`, drain gauges, a query refused `53M05`, the refused
+  class counter); the transcript check also looks for `53M05`. `test/e2e/c11_tierr_test.go` and
+  `test/e2e/tierr_test.go`: timeouts adjusted for the drain-nesting refusal (see "Repair round").
+  `internal/shell/drain_test.go`: `startDrainShellOn` (an optional listener wrapper) beside
+  `startDrainShell`.
+
 - `internal/proxy/engine_test.go` `TestDrainingRefusesNewWorkWith53M05AndClosesWhenIdle`: a
   transaction is now open while the idle client asks, because a drain with nothing in progress
   ends at once and closes the idle client (decision 7) before it could ask.
@@ -299,6 +425,16 @@ will be the first full run of `HEAD`.
 `agent_work/INDEX.md`. Chunk 10 files touched: none of chunk 10's own Go files
 (`internal/{admission,config,proxy}/limit*.go` unchanged).
 
+Repair round, also touched: `internal/proxy/{lease,dbconn}.go` (the closing-down guard);
+`internal/shell/engine.go`; `internal/config/validate.go`; `internal/obs/simrun/{simrun,fleet}.go`
+(`Options.StopFlushing`); `internal/proxy/proxysim/fleet.go` (`DirectClients`, `DBAddr`,
+`BeforeProxy`); `cmd/mini-gateway/main.go` (`signalContext`); `scripts/report.sh` and
+`test/analysis/report/` (fleet section; `narrow()` now sets `run_files` for a scenario's SQL
+session, so the fleet `merge.sql` files run in the report); `test/e2e/c06a_mgctl_test.go`
+(chunk 6: drain steps appended after the model's steps); `test/e2e/c11_tierr_test.go` (chunk 11:
+`c11GatewayOpts`, statement 60 s); `test/e2e/tierr_test.go` (chunk 6: `silentStatementOpts`).
+Chunk 10 files: none.
+
 ## Stated limits
 
 - Unique instance ids are the operator's job; nothing checks them across processes.
@@ -308,12 +444,18 @@ will be the first full run of `HEAD`.
 - The fleet's banked retry credit is N × `retry.bucket_cap`; the gate's fleet burst is
   N × `rate_gate.burst`; fairness and the gate are per instance, so a tenant concentrated on one
   instance loses its fleet share (measured, claim 5).
-- Hot key: strict join allows 2 reads per instance per burst (a held flight is promoted).
+- Hot key: strict join allows 2 reads per instance per burst inside one flight lifetime (a held
+  flight is promoted), 2N over the fleet; relaxed join 1 per instance, N (narrowed claim 3).
+- Accepted work finishes only if the queue rule does not shed it first: the queue rule (and every
+  other ordinary exit) stays in force while draining (narrowed claim 16).
 - A request that crosses the close of an idle client at the end of a drain is lost before any
   reply (counted `crossed` by the test clients, never accepted by the proxy); clients must retry
   it elsewhere. A static fleet cannot avoid this without a balancer.
-- The drain-nesting rows only warn; a queue wait or idle-in-transaction wait longer than the
-  bound is cut at the bound.
+- The drain-nesting rows refuse at load only through `internal/config`; an engine built directly
+  from a `proxy.Config` with a queue wait or idle-in-transaction wait longer than the bound cuts
+  what still waits at the bound.
+- When a drain ends by itself the shell waits for the last replies to be written until the drain
+  bound at most; a client that does not read them by then loses them as the shell closes.
 - A static fleet re-divides nothing at run time: losing an instance leaves its share of every
   budget unused until it returns; a restarted instance gets clients back only as they reconnect.
 - Pool `CloseDrain` closes idle connections only when the engine's queue is empty; a request
@@ -322,9 +464,6 @@ will be the first full run of `HEAD`.
 
 ## Deviations
 
-- Drain-nesting rows are warnings, not refusals (decision 3 above).
-- Retry storm at 3, the report's fleet section and the `mgctl` drain step not built
-  (SPLIT-REQUEST).
 - No workload front listener (decision 9): not needed.
 - Departures from the binary's defaults in scenarios: `limit.floor` = pool share in cold start
   (the limit would otherwise hide the dial rate); `queue.interval` 500 ms in the stall (chunk 10
@@ -341,7 +480,12 @@ will be the first full run of `HEAD`.
 
 - Fast: `go test -short ./internal/config/... ./internal/proxy/... ./internal/pool/... ./internal/shell/...`
 - Drain unit and canaries: `agent_work/chunks/c13-fleet-drain/gate/extra.sh`
-- Fleet scenarios: `RUN_DIR=/tmp/run DST_SEEDS=3 go test -run '^TestScenarioFleet' ./test/e2e -v`
+- Fleet scenarios: `RUN_DIR=/tmp/run DST_SEEDS=2 go test -run '^TestScenarioFleet' ./test/e2e -v`
+  (a hand sweep of N seeds: `DST_SEEDS=N MG_FLEET_SEEDS=N`)
+- Repair-round regressions: `go test -count=1 -run 'ForwardsNoQueuedWrite|TestDrainRandomStages' ./internal/proxy/`,
+  `go test -count=1 -run 'TestDrain' ./internal/shell/`, `go test -count=1 ./internal/config/ ./cmd/mini-gateway/`,
+  `go test -count=1 -run 'TestFleetInvariant' ./internal/proxy/proxysim/`, `go test -count=1 -run 'TestMgctl|TestTierRGatewayTimeouts|TestCanaryFleetRetryStorm' ./test/e2e/`,
+  `go test -count=1 ./test/analysis/report/`
   (or one with `-seed=N`); then `scripts/csv-assert.sh /tmp/run`
 - Long steady state: `go test -run '^TestSoakFleetSteadyStateLong$' ./test/e2e -seed=1 -v`
 - Tier R: `scripts/tier-r.sh` (includes `^TestTierRFleet`)
