@@ -1141,3 +1141,69 @@ Commands: `go test -count=1 -timeout 10m -run '^TestScenarioLimitSlow' ./test/e2
 `scripts/tier-r.sh` for the chunk 11 tier R tests (`TestTierRCoalesce*`).
 
 Commits: `5ffe442` (chunk 11 tier R threshold), `46de841` (tier S tests), `cb69b75` (knowledge), and this NOTES commit.
+
+### Second repair: the -short baseline and headline 3's retries (2026-11-29)
+
+Brief: `/root/briefs/zgateway-p2-c10-gate-repair2.md`. No product code changed.
+
+#### Item 1: `TestEveryDeclaredMetricIsEmittedAndEveryEmittedOneDocumented` red under `-short`
+
+Cause: `admission.tenant_gate_arrivals`, `tenant_gate_allows` and `tenant_gate_refused` are emitted only when the rate
+gate is on (with `Detail`), and only the chunk 10 limit scenarios turn it on. `internal/obs/simrun`'s `engineRuns` calls
+`e2e.LimitBaseline(dir, !testing.Short())`, and `LimitBaseline` returned no runs at all when its `run` flag was false, so
+under `-short` no baseline run had the gate on. Main passed only because chunk 10 (which adds the three metrics) had not
+landed there yet.
+
+Fix (`test/e2e/c10_limit.go`): `LimitBaseline` now runs `limitShortBaselineSpecs()` = `GateSpec(LimitArmGateOn)` (seed 1)
+under `-short` and the full `limitBaselineSpecs()` otherwise. The registry test is unchanged and proves the same thing in
+both modes; no metric is exempted. Cost: the test went from failing to passing in 10 s under `-short`. `limit-rate-gate`
+stays on simrun's `shortSkipped()` list for the CSV assertions, because its SQL requires the gate-off and gate-on-coalesce
+arms as well, and those run only in the full baseline.
+
+Checks: `go test -count=1 -short -timeout 10m ./internal/obs/simrun` ok (176.5 s, on a host at load about 6);
+`go test -count=1 -timeout 20m ./internal/obs/simrun` ok (393.4 s). `scripts/ci-fast.sh` whole, sha `250b783`, 4 min 38 s:
+
+```
+gate: chunk=ci sha=250b7831b30c0fb870d237d73b4b9fd85491bd45 stage=build dirty_tree=false only=G0,G1,G3
+G0  tools        pass               1s 
+G0  gofmt        pass               1s 
+G0  build        pass               1s 
+G0  vet          pass               1s 
+G0  tools-vet    pass               0s 
+G0  tools-test   pass               4s 
+G0  tidy         pass               0s 
+G1  detlint      pass               3s 32 package patterns
+G1  importlint   pass               0s 
+G1  boundlint    pass               3s 
+G1  paniccheck   pass               1s 
+G3  unit         pass             222s short run (go test -short); does not count for landing
+G3  counted      pass               1s -tags clscount -run Linearly: 5 tests passed
+G3  race         pass              38s 8 package patterns under the race detector
+gate: overall=pass counts_for_landing=false -> agent_work/ci/gate/result.json
+```
+
+#### Item 2: headline 3 under machine load
+
+`TestTierRHeadline3QuietP99FIFOAgainstTheFullStack` (`test/e2e/c10_tierr_test.go`) now runs up to
+`tierRHeadlineAttempts` = 3 attempts per arm pair (FIFO arm, then full-stack arm, both new gateways, via
+`tierRHeadline3Arms`). It passes for a rule as soon as one attempt has a FIFO quiet p99 at least `tierRHeadlineMargin` (2)
+times the full stack's. It logs every attempt's numbers and, when no attempt meets the bound, fails with all of them.
+The count check (`full.quietOK == 60`) runs on every attempt, so a single attempt with a shed quiet request fails the test.
+The claim, sample count, margin and arms are unchanged. The decision to allow retries is the orchestrator's, and Nick can veto it.
+
+Verification:
+- The test alone three times (a scratch copy of `tier-r.sh` with `-run '^TestTierRHeadline3' ./test/e2e/`). All three
+  passed on attempt 1. Timeout rule: 5.0x, 10.4x, 5.4x. Control law: 8.8x, 7.4x, 4.7x. Quiet ok 60/60 every time.
+  The first run overlapped the full simrun package tests on this host.
+- The retry and failure path, checked once with the margin set to 1000 temporarily (reverted, not committed): three
+  attempts were logged (5.7x, 8.7x, 11.7x), and the test failed with all three lines in the message.
+- `scripts/tier-r.sh` whole, at the end (sha `250b783`): `tier-r: 62 passed, 0 failed, 0 skipped`. Headline 3 passed on
+  attempt 1 (8.5x and 9.7x).
+
+A cleaner form, offered as a suggestion and not implemented: interleave the arms in each attempt (FIFO, full, FIFO, full)
+and compare medians of the per-attempt p99s. This measures the same claim, and load that shifts between the two arms
+cancels out. But it always pays for every attempt, so it costs more than retry-on-failure. The retry form re-runs only
+when an attempt misses. It can mask a real regression only if that regression misses the bound on fewer than all three
+attempts in a row.
+
+Commits: `b1318ba` (short baseline), `250b783` (headline 3 attempts), and this NOTES commit.
