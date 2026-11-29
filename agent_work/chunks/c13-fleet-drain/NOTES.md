@@ -260,7 +260,21 @@ coalescer-off arm of 1,000 clients sheds `53M01` at its 60 s queue wait); **the 
 identically on the base commit `5ff89dd`** on this host (checked by running tier R on a
 checkout of the base), so it is load or environment, not this chunk. G7 failed on the
 SIGKILLed tier R gateways' unfinished run directories; fixed (the killed arm's unfinished runs
-are removed, `dropUnfinishedRuns`). The final gate result is in the summary below.
+are removed, `dropUnfinishedRuns`).
+
+Final full gate, `2f4c5d8` (clean tree, build stage, 9,062 s on the loaded host): G0–G2 pass;
+G3 unit 652–663 s pass, race 87 s pass; G4 sweep 1,884 s pass; G5 fuzz 537 s pass (24 targets,
+0 seed sweeps); **G6 tier R fail only on `TestTierRCoalesceHotKey`** (pre-existing, fails the
+same way on the base commit, see above; every `TestTierRFleet*` passed: storm peak 24 of 24,
+kill cut + crossed 10, rolling restart cut 0 with drain and 60 with SIGKILL, exits 0.17–0.22 s);
+**G7 CSV fail on one file of 313**, `fleet-kill/kill.sql`: the clients count a connection lost
+before any reply byte as `crossed` (an error code), not `connection-lost`, so the SQL saw no cut
+at the kill. Fixed in the next commit (the SQL counts both); verified with
+`scripts/csv-assert.sh` over a fresh `TestScenarioFleetKill` run (6 runs, 0 failures). G7 took
+5,331 s over 759 MB of sweep runs on the loaded host (chunk 10's join: 3,737 s), so this
+chunk's CSV share is over its 8-minute budget on this host. G8 33 s, G9, G10 15 s pass. The gate
+was not rerun after the SQL fix (each run is 2.5 hours here); the orchestrator's landing gate
+will be the first full run of `HEAD`.
 
 ## Changes to earlier chunks' tests
 
