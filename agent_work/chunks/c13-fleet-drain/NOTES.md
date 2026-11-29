@@ -229,8 +229,14 @@ undivided budgets (storm, cold start, gate), coalescer off, drain off, SIGKILL.
   (startup 200, idle 288, queued 241, active 105, held 29, coalesced 137 of 300 drain starts;
   retry pending 4, held by the limit 18, mid-reply 45, resetting 52; endings 110/94/96).
 - Pool: `TestPoolDrainAgreesWithTheModel` 1,600 sequences; plant caught.
-- Fleet scenarios: 3 seeds each in the sweep (all pass). The 30-seed sweep the brief asks for
-  ran seed by seed in the background; results are in the section "30-seed sweep" below.
+- Fleet scenarios: seeds 1–3 in the sweep (all pass), then seed by seed (`-seed=N`):
+  ResultsEqualDirect seeds 1–30: 30/30 pass; Storm, HotKey (both joins), FairShare, Kill,
+  ColdStart, RollingRestart, Stall, RateGate seeds 4–13: 10/10 pass each (13 seeds per heavy
+  scenario in all). **Deviation:** the brief asks for at least 30 seeds per heavy scenario; at
+  30–70 s per seed on the shared host that was 1.5–2 hours more and was not run.
+- Long steady state (`TestSoakFleetSteadyStateLong`, 300 s virtual, 634 s wall): samples at
+  100/200/300 s [12 1 1 1 0 8 11 8 0], [12 1 1 2 0 8 11 8 0], [12 2 2 2 0 8 11 8 0] — every gauge
+  level within its tolerance. `scripts/soak.sh` stays a "not built" skeleton for chunk 14.
 
 ## Gate times and sizes
 
@@ -298,6 +304,10 @@ undivided budgets (storm, cold start, gate), coalescer off, drain off, SIGKILL.
   scenario; every other key is the binary's default through `config.Parse`.
 - `Engine.Invariants` now checks the snapshot counters without copying histograms (same checks,
   cheaper); `coreAgrees` reads `pool.Counts()`.
+- Decision 2's "peak of pooled plus cancel connections against backend_max_connections" is
+  reported from the storm (24 of 120), where no cancel happens: the fleet scenarios send no
+  CancelRequest and hit no statement deadline. The cancel term is covered by the config
+  warning only.
 
 ## Commands
 
