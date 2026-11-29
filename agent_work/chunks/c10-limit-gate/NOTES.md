@@ -892,10 +892,11 @@ because `proxy.Config`'s zero value keeps them (decision 3).
     that keeps the database saturated (claim 7's shape) the limit oscillates on the flood itself, and a stall
     adds little to that.
 14. **A workload whose statements are all slower than `limit.threshold` holds the limit at its floor for as
-    long as it runs.** Every completion is then a latency sample over the threshold, so the limit falls by one
-    decrease per `limit.min_interval` to `limit.floor`. It never gets the sample at or under the threshold that an
+    long as it runs.** Every completion that is not an error reply is then a latency sample over the threshold (an error reply
+    over the threshold is no signal either way), so the limit falls by at most one decrease per
+    `limit.min_interval` to `limit.floor`. It never gets the sample at or under the threshold that an
     increase needs, so it stays at the floor while such statements run and through any idle time after them. It
-    rises only once statements finish under the threshold again with `2 x in flight >= limit`. Under the shipped
+    rises only once statements finish at or under the threshold again with `2 x in flight >= limit`. Under the shipped
     defaults (threshold `min(100ms, timeouts.statement / 2)`, floor `min(2, pool.connections)`), any workload of
     statements over 100 ms on a pool of more than 2 connections runs at 2 leases, and the queue rule sheds
     the backlog (53M01) instead of letting it wait. It does not apply when `pool.connections <= 2` (the floor

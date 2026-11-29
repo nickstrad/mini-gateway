@@ -133,6 +133,8 @@ func tierRLimitRun(t *testing.T, env *RealEnv, g *Gateway, scenario string, floo
 	out.floodOK, out.floodShed = floodOK.Load(), floodShed.Load()
 	if scenario != "" {
 		out.final = stopAndRead(t, env, g, scenario)
+	} else {
+		_ = g.Stop()
 	}
 	return out
 }
