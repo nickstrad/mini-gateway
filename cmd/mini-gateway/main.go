@@ -32,7 +32,7 @@ const usage = `mini-gateway is a PostgreSQL gateway: it holds a fixed set of dat
 lends one to a client for each transaction.
 
 Usage:
-  mini-gateway -config <file>                 run until SIGTERM or SIGINT
+  mini-gateway -config <file>                 run until SIGTERM or SIGINT; the first drains, a second stops at once
   mini-gateway -config <file> -check          validate the config, print its fingerprint
   mini-gateway -verifier -password <pw|->     print a SCRAM-SHA-256 verifier for the tenant table
                [-iterations N]                ("-" reads the password from the first line of stdin)
@@ -47,6 +47,8 @@ const (
 	saltLen     = pgwire.ScramSaltLen
 	maxPassword = 1 << 10
 	revisionLen = 12
+
+	signalsToStop = 2
 )
 
 type cryptoRandom struct{}
@@ -107,7 +109,30 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, ctxFn context
 	}
 	ctx, cancel := ctxFn()
 	defer cancel()
-	return serve(ctx, f, stdout, stderr)
+	stop, stopNow := secondSignal()
+	defer stopNow()
+	return serve(ctx, stop, f, stdout, stderr)
+}
+
+func secondSignal() (context.Context, context.CancelFunc) {
+	stop, cancel := context.WithCancel(context.Background())
+	sigs := make(chan os.Signal, signalsToStop)
+	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT)
+	go func() {
+		defer signal.Stop(sigs)
+		for seen := 0; ; {
+			select {
+			case <-sigs:
+				if seen++; seen >= signalsToStop {
+					cancel()
+					return
+				}
+			case <-stop.Done():
+				return
+			}
+		}
+	}()
+	return stop, cancel
 }
 
 func printVerifier(password string, iterations int, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -134,7 +159,7 @@ func printVerifier(password string, iterations int, stdin io.Reader, stdout, std
 	return exitOK
 }
 
-func serve(ctx context.Context, f *config.File, stdout, stderr io.Writer) int {
+func serve(ctx, stop context.Context, f *config.File, stdout, stderr io.Writer) int {
 	for _, w := range f.Warnings() {
 		fmt.Fprintf(stderr, "mini-gateway: warning: %s\n", w)
 	}
@@ -169,7 +194,7 @@ func serve(ctx context.Context, f *config.File, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "mini-gateway %s listening on %s, admin on %s, config fingerprint %s\n", f.Instance, ln.Addr(),
 		admin.Addr(), f.Fingerprint())
-	if err := sh.Run(ctx); err != nil {
+	if err := sh.RunDrain(ctx, stop); err != nil {
 		fmt.Fprintf(stderr, "mini-gateway: %v\n", err)
 		return exitRuntime
 	}

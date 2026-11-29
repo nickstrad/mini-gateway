@@ -1,0 +1,113 @@
+package shell
+
+import (
+	"context"
+	"time"
+
+	"github.com/nickstrad/mini-gateway/internal/obs"
+	"github.com/nickstrad/mini-gateway/internal/proxy"
+)
+
+const listenerDrainingReason = "closed for the drain: no new clients; live connections continue"
+
+type drainer interface {
+	Drained() bool
+}
+
+type drainState struct {
+	bell     chan struct{}
+	done     chan struct{}
+	started  bool
+	finished bool
+	bound    *time.Timer
+	boundC   <-chan time.Time
+	keepOpen bool
+}
+
+func newDrainState() drainState {
+	return drainState{bell: make(chan struct{}, bellCap), done: make(chan struct{})}
+}
+
+func (s *Shell) Drain() {
+	select {
+	case s.dr.bell <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Shell) DrainDone() <-chan struct{} { return s.dr.done }
+
+func (s *Shell) beginDrain() {
+	if s.dr.started {
+		return
+	}
+	s.dr.started = true
+	s.listenerDraining.Store(true)
+	s.step(proxy.Event{Kind: proxy.EvDraining, On: true})
+	s.publish()
+	if !s.dr.keepOpen {
+		_ = s.cfg.Listener.Close()
+	}
+	s.dr.bound = time.NewTimer(s.cfg.Timeouts.DrainBound())
+	s.dr.boundC = s.dr.bound.C
+	s.checkDrained()
+}
+
+func (s *Shell) checkDrained() {
+	if !s.dr.started || s.dr.finished {
+		return
+	}
+	if d, ok := s.core.(drainer); ok && d.Drained() {
+		s.endDrain()
+	}
+}
+
+func (s *Shell) endDrain() {
+	if s.dr.finished {
+		return
+	}
+	s.dr.finished = true
+	s.dr.boundC = nil
+	if s.dr.bound != nil {
+		s.dr.bound.Stop()
+	}
+	close(s.dr.done)
+}
+
+func (s *Shell) RunDrain(drain, stop context.Context) error {
+	if err := s.Start(); err != nil {
+		return err
+	}
+	drainC := drain.Done()
+	var lost bool
+	for done := false; !done; {
+		select {
+		case <-drainC:
+			drainC = nil
+			s.Drain()
+		case <-stop.Done():
+			done = true
+		case <-s.dr.done:
+			done = true
+		case <-s.lost:
+			lost, done = true, true
+		}
+	}
+	err := s.Close()
+	if lost {
+		return errListenerDown(err)
+	}
+	return err
+}
+
+func (s *Shell) listenerCheck() obs.CheckResult {
+	l := obs.CheckResult{Name: CheckListener, State: obs.StateOK, Reason: listenerUpReason}
+	switch {
+	case s.listenerUp.Load():
+	case s.listenerDraining.Load():
+		l.State, l.Reason = obs.StateDegraded, listenerDrainingReason
+	default:
+		l.State, l.Reason = obs.StateFailed, listenerDownReason
+	}
+	return l
+}

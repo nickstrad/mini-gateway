@@ -138,7 +138,10 @@ type Shell struct {
 
 	listenerUp atomic.Bool
 	nextClient atomic.Int64
-	stats      counters
+
+	listenerDraining atomic.Bool
+	dr               drainState
+	stats            counters
 }
 
 // New validates cfg, wires observability adapters, and returns an unstarted Shell.
@@ -162,7 +165,7 @@ func New(core Core, cfg Config) (*Shell, error) {
 	s := &Shell{cfg: cfg, core: core, base: time.Now(),
 		mailbox: make(chan envelope, cfg.MailboxCap), stop: make(chan struct{}, bellCap), lost: make(chan struct{}, bellCap),
 		live: make(map[*conn]struct{}), clients: make(map[proxy.ConnID]*conn), dbs: make(map[proxy.ConnID]*conn),
-		cancels: make(map[proxy.ConnID]context.CancelFunc)}
+		cancels: make(map[proxy.ConnID]context.CancelFunc), dr: newDrainState()}
 	if err := s.wireObs(); err != nil {
 		return nil, err
 	}
@@ -227,10 +230,12 @@ func (s *Shell) Run(ctx context.Context) error {
 	}
 	err := s.Close()
 	if lost {
-		return errors.Join(ErrListenerDown, err)
+		return errListenerDown(err)
 	}
 	return err
 }
+
+func errListenerDown(err error) error { return errors.Join(ErrListenerDown, err) }
 
 // ListenerLost returns a channel closed if the client listener exits unexpectedly.
 func (s *Shell) ListenerLost() <-chan struct{} { return s.lost }
@@ -357,7 +362,7 @@ func (s *Shell) pause(d time.Duration) bool {
 
 func (s *Shell) listenerGone() {
 	s.listenerUp.Store(false)
-	if !s.stopping() {
+	if !s.stopping() && !s.listenerDraining.Load() {
 		close(s.lost)
 	}
 }

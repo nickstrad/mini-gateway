@@ -97,10 +97,7 @@ func (s *Shell) Health() obs.Health {
 		h.State = obs.StateDegraded
 		h.Checks = append(h.Checks, obs.CheckResult{Name: obs.CheckCollector, State: obs.StateDegraded, Reason: notPublishedYet})
 	}
-	l := obs.CheckResult{Name: CheckListener, State: obs.StateOK, Reason: listenerUpReason}
-	if !s.listenerUp.Load() {
-		l.State, l.Reason = obs.StateFailed, listenerDownReason
-	}
+	l := s.listenerCheck()
 	h.Checks = append(h.Checks, l)
 	h.State = max(h.State, l.State)
 	return h
