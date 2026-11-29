@@ -251,6 +251,17 @@ undivided budgets (storm, cold start, gate), coalescer off, drain off, SIGKILL.
 - G8: the guarantees generator 51 s.
 - CSV: 12 scenarios × 3 seeds × 1–3 arms; see "Gate run" for MB and seconds.
 
+## Gate run
+
+Earlier full runs on this branch (2026-11-29): G3 unit 652 s (pass), G4 sweep 1645 s (the
+chunk 10 join measured 1528 s, so this chunk added about 2–5 minutes depending on load), G5
+540 s, G8 35 s, G10 16 s, all pass. G6 tier R failed on `TestTierRCoalesceHotKey` (chunk 11: the
+coalescer-off arm of 1,000 clients sheds `53M01` at its 60 s queue wait); **the same test fails
+identically on the base commit `5ff89dd`** on this host (checked by running tier R on a
+checkout of the base), so it is load or environment, not this chunk. G7 failed on the
+SIGKILLed tier R gateways' unfinished run directories; fixed (the killed arm's unfinished runs
+are removed, `dropUnfinishedRuns`). The final gate result is in the summary below.
+
 ## Changes to earlier chunks' tests
 
 - `internal/proxy/engine_test.go` `TestDrainingRefusesNewWorkWith53M05AndClosesWhenIdle`: a
