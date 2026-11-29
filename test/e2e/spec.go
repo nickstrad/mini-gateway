@@ -72,6 +72,7 @@ type Spec struct {
 	Path      *PathPlan
 	Flush     time.Duration
 	Admission admission.Config
+	Limit     admission.LimitConfig
 	Coalesce  coalesce.Config
 	KeyScope  work.KeyScope
 	Retry     retry.Config

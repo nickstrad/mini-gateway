@@ -2,12 +2,12 @@
 
 Reference notes for chunks 10, 13, and 14 before changing the dispatcher, the concurrency limit, or the fairness scenarios. Full record: `agent_work/chunks/c09-fairness/NOTES.md`.
 
-## Where chunk 10 sets the limit
+## Where the limit is set (chunk 10)
 
-- The limit is a single integer inside `admission.Fair` (`internal/admission/fair.go`). Update it with `Queues.SetLimit(now, n)` (`1` to `admission.MaxFairLimit`; out-of-range values return `false` and leave the limit unchanged) and read it back with `Queues.Limit()`. From the engine, call `AdmissionQueue.SetLimit(now, n)` (`internal/proxy/fairness.go`); the engine holds the queue in `e.seams.Queue.(*AdmissionQueue)`, and `Engine.admissionCore()` returns the underlying `*admission.Queues`.
-- Until chunk 10 drives the limit dynamically, its static value comes from `proxy.Config.Fairness.Limit`, which defaults to `Config.Connections` (`pool.connections`) and has no JSON config key. `FairConfig.MaxLeases` always equals `Connections` and caps dispatcher state.
-- `SetLimit` follows the deadline rule ("time passes before the event"): it accounts `tenant_time_at_share` and `saturated_time` up to `now` under the old limit before installing the new one. Lowering the limit below current in-flight leases preempts nothing; the dispatcher simply stops lending until in-flight leases drop below the new limit.
-- Chunk 10's AIMD signal (statement round-trip time) is not read here; `Fair` enforces whatever integer limit it is given.
+- The limit is a single integer inside `admission.Fair` (`internal/admission/fair.go`). With the adaptive limit attached (`Queues.SetAdaptive`), it is moved only by the `Queues.Limit*` operations (see `docs/knowledge/adaptive-limit.md`), within `limit.floor` and `pool.connections`. The binary always attaches it. `Queues.SetLimit(now, n)` (`1` to `admission.MaxFairLimit`) and `Queues.Limit()` remain. If `SetLimit` is called behind an attached adaptive limit, `Queues.Check` fails.
+- With `proxy.Config.Limit.Adaptive` false, which the zero value is (a tier S comparison arm), the limit stays static at `proxy.Config.Fairness.Limit`, which defaults to `Config.Connections`. `FairConfig.MaxLeases` always equals `Connections`. The JSON keys are `limit.floor`, `limit.threshold`, `limit.max_step` and `limit.min_interval`. There is no key for a static limit.
+- `SetLimit` follows the deadline rule: it accounts `tenant_time_at_share` and `saturated_time` up to `now` under the old limit. Lowering the limit preempts nothing.
+- After the first decrease the limit is usually below `pool.connections`, so `checkoutDemand` is live in every scenario that uses the binary's stack.
 
 ## The rule (as built)
 

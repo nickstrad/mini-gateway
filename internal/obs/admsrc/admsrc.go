@@ -61,7 +61,7 @@ func Metrics() []obs.MetricDesc {
 		obs.GaugeDesc("tenant_load", lt, "This tenant queue's 0-100 load gauge."),
 		obs.GaugeDesc("tenant_shedding", lt, "1 while this tenant queue shed within the last interval."),
 		obs.HistogramDesc("tenant_queue_wait", lt, obs.UnitNs, "Time a served request of this tenant waited."),
-	}, fairMetrics()...)
+	}, append(fairMetrics(), limitMetrics()...)...)
 }
 
 func b(v bool) int64 {
@@ -106,6 +106,8 @@ func Map(s admission.Snapshot, e *obs.Emitter) {
 	e.Gauge("load", none, s.Load)
 	e.Gauge(MetricShedding, none, s.Shedding)
 	mapFair(s.Fair, e)
+	mapLimit(s.Limit, e)
+	mapGate(s.Gate, e)
 	if e.Detail() {
 		e.Histogram("queue_wait", none, s.QueueWait)
 		for _, t := range s.PerTenant {
@@ -152,5 +154,5 @@ func HealthRules() []obs.Rule {
 			return obs.StateDegraded, "admission: a tenant queue is shedding"
 		}
 		return obs.StateOK, "admission: no queue is shedding"
-	}}}
+	}}, limitHealthRule()}
 }

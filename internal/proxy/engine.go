@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/nickstrad/mini-gateway/internal/admission"
 	"github.com/nickstrad/mini-gateway/internal/coalesce"
 	"github.com/nickstrad/mini-gateway/internal/obs"
 	"github.com/nickstrad/mini-gateway/internal/pgwire"
@@ -54,6 +55,7 @@ type Engine struct {
 	cancelConns []ConnID
 	keys        map[pgwire.BackendKey]*client
 	poolT       *timer
+	gate        *admission.Gate
 
 	coal       FlightTable
 	coalT      *timer
@@ -96,6 +98,9 @@ func New(cfg Config) (*Engine, error) {
 	if e.seams.Breaker == nil {
 		e.seams.Breaker = ClosedBreaker{}
 	}
+	if err := e.initGate(); err != nil {
+		return nil, err
+	}
 	if e.seams.Rate == nil {
 		e.seams.Rate = OpenRate{}
 	}
@@ -121,6 +126,9 @@ func New(cfg Config) (*Engine, error) {
 	}
 	if sq, ok := e.seams.Queue.(ShedQueue); ok {
 		e.shedQ = sq
+	}
+	if err := e.initLimit(); err != nil {
+		return nil, err
 	}
 	if e.seams.Pool == nil {
 		e.seams.Pool = NewFixedSet(cfg.Connections)
@@ -174,6 +182,7 @@ func (e *Engine) Shutdown(now Instant, out []Action) []Action {
 	// Remove empty tenant queues and cancel tAdmission so Quiesce sees no pending timer.
 	e.closeAdmission()
 	e.coalShutdown()
+	e.gateShutdown()
 	return e.finish()
 }
 
@@ -253,6 +262,8 @@ func (e *Engine) begin(now Instant, out []Action) {
 		e.now = now
 	}
 	e.out = out
+	// Advance time-at-floor on every event so quiet periods and shutdown are accounted.
+	e.limitAccount()
 }
 
 func (e *Engine) finish() []Action {
@@ -392,6 +403,7 @@ func (e *Engine) Quiesce() error {
 		errs = append(errs, fmt.Errorf("%d retries pending", n))
 	}
 	errs = append(errs, e.admissionQuiet())
+	errs = append(errs, e.gateQuiet())
 	errs = append(errs, e.coalQuiet())
 	return errors.Join(errs...)
 }
@@ -440,6 +452,9 @@ func (e *Engine) Invariants() error {
 		return err
 	}
 	if err := e.fairnessCheck(); err != nil {
+		return err
+	}
+	if err := e.limitAndGateCheck(); err != nil {
 		return err
 	}
 	if err := e.retryCheck(); err != nil {

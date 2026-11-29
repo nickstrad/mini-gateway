@@ -118,6 +118,7 @@ type Queues struct {
 	c          counters
 	round      int64
 	fair       *Fair
+	limit      *Limit
 }
 
 type counters struct {
@@ -203,6 +204,8 @@ func (q *Queues) Sweep(now Time) { q.advance(now) }
 // timestamps match waking on each timer individually.
 func (q *Queues) advance(now Time) {
 	q.lastPop.ok = false
+	// Account time at floor on queue sweeps even when no statement signals arrive.
+	q.LimitAccount(now)
 	for range q.stepBudget() {
 		at := q.Next()
 		if at == 0 || at > now {
@@ -644,6 +647,9 @@ func (q *Queues) Check() error {
 	if err := q.fairCheck(); err != nil {
 		return err
 	}
+	if err := q.limitCheck(); err != nil {
+		return err
+	}
 	return q.light().Check()
 }
 
@@ -656,5 +662,8 @@ func (q *Queues) Quiesce() error {
 	if at := q.Next(); at != 0 {
 		return fmt.Errorf("admission: a deadline is still armed at %d", at)
 	}
-	return q.fairQuiesce()
+	if err := q.fairQuiesce(); err != nil {
+		return err
+	}
+	return q.limitQuiesce()
 }

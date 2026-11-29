@@ -18,5 +18,7 @@
   "coalesce": {"mode": "auto", "key_scope": "all-tenants", "join": "strict", "max_flights": 1024, "max_waiters": 1024,
                "max_reply_bytes": 65536, "no_share_for": "10s", "no_share_max": 256, "hot_keys": 0},
   "obs": {"publish_interval": "1s", "detail": true, "csv": {"dir": "", "max_bytes": 0}},
-  "fleet": {"instances": 1, "backend_connections": 4, "connect_rate_per_s": 10, "backend_max_connections": 100}
+  "fleet": {"instances": 1, "backend_connections": 4, "connect_rate_per_s": 10, "backend_max_connections": 100},
+  "limit": {"floor": 2, "threshold": "100ms", "max_step": 8, "min_interval": "100ms"},
+  "rate_gate": {"rate_per_s": 0, "burst": 1, "max_tenants": 4096}
 }

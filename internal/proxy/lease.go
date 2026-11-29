@@ -33,6 +33,8 @@ func (e *Engine) startRequest(c *client, body []byte) {
 		e.forward(c)
 		return
 	}
+	// Run gates before coalescing (and outside in-tx bypass and retry rerun) so a
+	// 53M02 refusal never joins a flight and retries are never gated twice.
 	if !e.gates(c) {
 		return
 	}
@@ -187,8 +189,15 @@ func (e *Engine) forward(c *client) {
 	req.sent = e.now
 	req.start = d.queued
 	req.relayed = 0
+	// Reset per-attempt limit state here so a granted retry starts fresh;
+	// a flight handoff never re-enters forward and preserves sent/paused/errored.
+	req.paused = 0
+	req.errored = false
 	d.got = 0
 	d.cycle.QuerySent()
+	// Report every forward (including retries) so limit statements equal forwards;
+	// coalesced followers are never forwarded and never counted.
+	e.limitSent()
 	e.attempted(req)
 	e.writeDB(d, req.msg)
 	e.t.arm(&d.stmtT, e.retryClamp(req, e.after(e.cfg.Timeouts.Statement)), tDBStatement, nil, d)
@@ -256,6 +265,7 @@ func (e *Engine) relayed(c *client, seg []byte) {
 	e.writeClient(c, append([]byte(nil), seg...))
 	if d := c.db; d != nil && !d.paused && c.out > int64(e.cfg.ReplyBufferCap-MaxRead) {
 		d.paused = true
+		e.notePause(d)
 		e.snap.RelayPauses++
 		e.emit(Action{Kind: ActDBPause, Conn: d.id})
 	}
@@ -263,6 +273,7 @@ func (e *Engine) relayed(c *client, seg []byte) {
 
 func (e *Engine) resumeDB(d *dbConn) {
 	if d.paused {
+		e.noteResume(d)
 		d.paused = false
 		e.emit(Action{Kind: ActDBResume, Conn: d.id})
 	}
@@ -283,6 +294,7 @@ func (e *Engine) relayEvents(d *dbConn, evs []pgwire.CycleEvent, held []byte) {
 				e.leaseFailed(d, CloseDBServerFatal)
 				return
 			}
+			e.noteErrorReply(c)
 			e.coalSawError(c)
 			e.relayed(c, held)
 		case pgwire.CycleParameterStatus:
@@ -308,6 +320,7 @@ func (e *Engine) replyDone(d *dbConn, c *client, status byte) {
 	e.retryEnded(req, RetryEndCompleted)
 	e.snap.Completed++
 	e.snap.InFlight.Add(-1)
+	e.limitReplied(d, req)
 	e.stmtHist.Record(int64(e.now - req.sent))
 	c.status = status
 	if status == pgwire.StatusIdle || e.cfg.Plant&PlantReleaseOnAnyReady != 0 {
@@ -387,6 +400,9 @@ func (e *Engine) leaseFailed(d *dbConn, reason CloseReason) {
 		e.snap.NonRequestReplies++
 		e.reply(c, pgwire.ErrRowLostInTransaction)
 	case cpActive:
+		// Report connection loss before statementLost may grant a retry: a zero-byte
+		// write refusal still signals a broken database path to the adaptive limit.
+		e.limitLost(reason)
 		e.statementLost(c, d)
 	}
 }

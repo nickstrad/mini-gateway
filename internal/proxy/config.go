@@ -170,6 +170,7 @@ type Timeouts struct {
 	IdleInTx         time.Duration
 	Cleanup          time.Duration
 	CheckTimeout     time.Duration
+	LimitThreshold   time.Duration
 }
 
 // Default timeout budget values (PLAN.md section 9.2).
@@ -186,6 +187,7 @@ const (
 	DefaultIdleInTx         = 5 * time.Second
 	DefaultCleanup          = time.Second
 	DefaultCheckTimeout     = 250 * time.Millisecond
+	DefaultLimitThreshold   = 100 * time.Millisecond
 )
 
 // DefaultTimeouts returns the initial timeout budget before tuning.
@@ -193,7 +195,8 @@ func DefaultTimeouts() Timeouts {
 	return Timeouts{ClientStartup: DefaultClientStartup, ClientMidMessage: DefaultClientMidMessage,
 		ClientIdle: DefaultClientIdle, QueueWait: DefaultQueueWait, DBConnect: DefaultDBConnect,
 		Statement: DefaultStatement, Reset: DefaultReset, ClientWrite: DefaultClientWrite,
-		RedialDelay: DefaultRedialDelay, IdleInTx: DefaultIdleInTx, Cleanup: DefaultCleanup, CheckTimeout: DefaultCheckTimeout}
+		RedialDelay: DefaultRedialDelay, IdleInTx: DefaultIdleInTx, Cleanup: DefaultCleanup, CheckTimeout: DefaultCheckTimeout,
+		LimitThreshold: DefaultLimitThreshold}
 }
 
 // Default and hard-limit capacity constants (docs/capacity-table.md).
@@ -233,6 +236,8 @@ type Config struct {
 	Coalesce       coalesce.Config
 	Retry          retry.Config
 	Fairness       admission.FairConfig
+	Limit          admission.LimitConfig
+	Rate           admission.GateConfig
 }
 
 func (c Config) admissionConfig() admission.Config {
@@ -283,6 +288,9 @@ func (c Config) WithDefaults() Config {
 			*p.v = p.def
 		}
 	}
+	if t.LimitThreshold == 0 {
+		t.LimitThreshold = limitThresholdDefault(d.LimitThreshold, t.Statement)
+	}
 	c.Coalesce = c.coalesceDefaults()
 	return c
 }
@@ -328,6 +336,7 @@ func (c Config) Validate() error {
 		errs = append(errs, c.admissionConfig().Validate())
 		errs = append(errs, c.fairConfig().Validate())
 	}
+	errs = append(errs, c.validateLimit()...)
 	errs = append(errs, c.coalesceErrors()...)
 	errs = append(errs, c.Retry.WithDefaults().Validate())
 	return errors.Join(errs...)
@@ -360,6 +369,7 @@ func (t Timeouts) Nesting() []TimeoutNest {
 		n("client idle inside a transaction", "client idle between transactions", "timeouts.idle_in_transaction", "timeouts.client_idle", t.IdleInTx, t.ClientIdle),
 		n("cancel and clean-up of a dirty connection", "client idle between transactions", "timeouts.cleanup", "timeouts.client_idle", t.Cleanup, t.ClientIdle),
 		n("check before reuse", "database statement", "pool.check_timeout", "timeouts.statement", t.CheckTimeout, t.Statement),
+		n("adaptive limit's latency threshold", "database statement", "limit.threshold", "timeouts.statement", t.LimitThreshold, t.Statement),
 	}
 }
 
@@ -374,7 +384,8 @@ func (t Timeouts) Validate() []error {
 		{"timeouts.client_idle", t.ClientIdle}, {"timeouts.queue_wait", t.QueueWait},
 		{"timeouts.database_connect", t.DBConnect}, {"timeouts.statement", t.Statement}, {"timeouts.reset", t.Reset},
 		{"timeouts.client_write", t.ClientWrite}, {"timeouts.redial_delay", t.RedialDelay},
-		{"timeouts.idle_in_transaction", t.IdleInTx}, {"timeouts.cleanup", t.Cleanup}, {"pool.check_timeout", t.CheckTimeout}} {
+		{"timeouts.idle_in_transaction", t.IdleInTx}, {"timeouts.cleanup", t.Cleanup}, {"pool.check_timeout", t.CheckTimeout},
+		{"limit.threshold", t.LimitThreshold}} {
 		if f.v <= 0 || f.v > maxTimeout {
 			errs = append(errs, fmt.Errorf("%w: %s: must be above 0 and at most %s, got %s", ErrConfig, f.key, maxTimeout, f.v))
 		}

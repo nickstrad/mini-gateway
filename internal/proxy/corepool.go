@@ -650,6 +650,7 @@ func (e *Engine) statementDeadline(d *dbConn) {
 	inTx := c.req.inTx || c.status != pgwire.StatusIdle
 	e.setInTx(c, false)
 	e.coreDirty(d, pool.EndStatementDeadline, true, inTx)
+	e.limitTimedOut()
 	e.statementLost(c, d)
 }
 

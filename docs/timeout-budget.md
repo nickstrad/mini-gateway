@@ -32,6 +32,8 @@ One rule holds for every deadline: time passes before the event. When an event a
 | Control law: sojourn above target before dropping starts; then the next drop after interval/sqrt(count) | admission, tenant queue (head sweep at the drop time) | `queue.target, queue.interval` | 100ms | ERROR 53M01 (shed, reason rule) for the oldest request at each drop; no per-request bound (timeouts.queue_wait and the capacity bound it) |
 | Adaptive LIFO hold: newest-first service ends only after the rule reported no overload for this long | admission, tenant queue | `queue.lifo_hold` | 1s | Service returns to oldest first |
 | Quiet tenant queue removal (16 intervals empty) | admission | `16 x queue.interval` | 1.6s | The tenant queue and its rule state are removed |
+| Adaptive limit's latency threshold: a statement round trip (send to ReadyForQuery, less time paused for a slow client) above it lowers the limit | admission, adaptive limit (at each completion) | `limit.threshold` | 100ms | Not a timer: the limit decreases (at most once per limit.min_interval); the statement itself runs on to timeouts.statement; when omitted it defaults to min(100ms, timeouts.statement / 2) |
+| Minimum interval between two decreases of the adaptive limit | admission, adaptive limit | `limit.min_interval` | 100ms | Not a timer: a decrease cause inside the interval is counted and ignored |
 | Coalesced flight, from the request that starts it (independent of every waiter) | coalescer, flight table (swept at the deadline) | `timeouts.statement` | 30s | Every waiter gets one shared error: ERROR 53M01 if the flight never reached the database, else the statement's 08006 or 08007 (the connection goes to the dirty-connection table); a reply at the deadline is late |
 | No-share list: a key whose reply passed coalesce.max_reply_bytes is not shared again for this long | coalescer, no-share list (swept at the expiry) | `coalesce.no_share_for` | 10s | The key is shared again |
 | A request's deadline for a retry by the proxy (from the request's arrival) | engine, retry at the loss of a statement | `timeouts.statement` | 30s | No retry at or after it; a retry's queue wait and statement deadline end at it (ERROR 53M01, or 08006/08007) |
@@ -53,5 +55,6 @@ An inner wait must end before the outer one; `internal/config` refuses the file 
 | client idle inside a transaction | `timeouts.idle_in_transaction` | 5s | client idle between transactions | `timeouts.client_idle` | 10m0s | true |
 | cancel and clean-up of a dirty connection | `timeouts.cleanup` | 1s | client idle between transactions | `timeouts.client_idle` | 10m0s | true |
 | check before reuse | `pool.check_timeout` | 250ms | database statement | `timeouts.statement` | 30s | true |
+| adaptive limit's latency threshold | `limit.threshold` | 100ms | database statement | `timeouts.statement` | 30s | true |
 
 Not yet built: drain (chunk 13).

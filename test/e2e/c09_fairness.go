@@ -89,6 +89,7 @@ type FairSpec struct {
 	FloodService time.Duration
 	QuietEvery   time.Duration
 	SyncQuiet    int
+	Stack        bool
 }
 
 // FairRun holds the snapshots, flush handle, and invariant watch results of one
@@ -172,6 +173,9 @@ func (s FairSpec) engine() proxy.Config {
 	}
 	if s.Kind == FairHeld {
 		c.Admission.Target, c.Admission.Interval = admission.Second, 5*admission.Second
+	}
+	if s.Stack {
+		fullStack(&c)
 	}
 	return c
 }

@@ -64,6 +64,10 @@ type Snapshot struct {
 	PerTenant      []TenantSnapshot
 	// Fair holds the fair dispatcher snapshot when a Fair dispatcher is attached.
 	Fair FairSnapshot
+	// Limit holds the adaptive concurrency limit snapshot when a Limit is attached.
+	Limit LimitSnapshot
+	// Gate holds the rate-gate snapshot populated by callers that own a Gate.
+	Gate GateSnapshot
 }
 
 // ShedTotal returns the sum of sheds across all reasons.
@@ -113,6 +117,12 @@ func (s Snapshot) Check() error {
 		}
 	}
 	if err := s.Fair.check(s.PerTenant); err != nil {
+		return err
+	}
+	if err := s.Limit.Check(); err != nil {
+		return err
+	}
+	if err := s.Gate.Check(); err != nil {
 		return err
 	}
 	if depth != s.Queued.Value || pushes != s.Pushes || served != s.Served || removed != s.Removed || shed != s.Shed {
@@ -179,6 +189,9 @@ func (q *Queues) Snapshot() Snapshot {
 		s.PerTenant = append(s.PerTenant, ts)
 	}
 	q.fairSnapshot(&s)
+	if q.limit != nil {
+		s.Limit = q.limit.Snapshot()
+	}
 	slices.SortFunc(s.PerTenant, func(a, b TenantSnapshot) int { return strings.Compare(a.Tenant, b.Tenant) })
 	return s
 }

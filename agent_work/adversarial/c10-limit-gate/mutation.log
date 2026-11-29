@@ -1,0 +1,9 @@
+--- FAIL: TestAdv_18_UnreportedStatementDetected (0.00s)
+    integration_test.go:253: seed=1801 REPLAY: go test -count=1 -run '^TestAdv_18_UnreportedStatementDetected$' ./agent_work/adversarial/c10-limit-gate
+    integration_test.go:260: engine accepted phantom outstanding statement
+--- FAIL: TestAdv_18_UnreportedGateDecisionDetected (0.00s)
+    integration_test.go:272: seed=1803 REPLAY: go test -count=1 -run '^TestAdv_18_UnreportedGateDecisionDetected$' ./agent_work/adversarial/c10-limit-gate
+    integration_test.go:276: engine accepted gate allow with no passed-stage count
+FAIL
+FAIL	github.com/nickstrad/mini-gateway/agent_work/adversarial/c10-limit-gate	0.010s
+FAIL

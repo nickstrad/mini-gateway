@@ -30,6 +30,10 @@ const (
 	c11ZipfReads     = 30
 	c11ZipfExponent  = 1100
 	c11ZipfSeed      = 11
+	// c11LimitAbove sets limit.threshold above these gateways' 0.5s and 2s test
+	// reads (and below timeouts.statement) so the adaptive limit stays at its
+	// ceiling while the coalescer is measured.
+	c11LimitAbove = "2500ms"
 )
 
 func c11Setup(t *testing.T, env *RealEnv) {
@@ -74,7 +78,7 @@ func c11Gateway(t *testing.T, env *RealEnv, scenario, mode, join string) *Gatewa
 	return gateway(t, env, GatewayOpts{Scenario: scenario, Conns: c11Conns, QueueCap: 1024, Tenants: 4, MaxStartup: 1024,
 		MaxClients: 2048, Timeouts: map[string]string{"queue_wait": "60s"},
 		Queue:    map[string]any{"rule": "timeout", "interval": "60s", "target": "30s", "tenant_capacity": 1024},
-		Coalesce: map[string]any{"mode": mode, "join": join}})
+		Coalesce: map[string]any{"mode": mode, "join": join}, Limit: map[string]any{"threshold": c11LimitAbove}})
 }
 
 type burstResult struct {

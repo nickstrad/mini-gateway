@@ -34,6 +34,8 @@ type request struct {
 	sent    Instant
 	start   int64
 	relayed int64
+	paused  Instant
+	errored bool
 	fl      coalesce.FlightID
 	store   bool
 	stored  []byte
@@ -509,6 +511,8 @@ func (e *Engine) activeGone(c *client) {
 		return
 	}
 	e.snap.InFlight.Add(-1)
+	// Client disappearance or shutdown closes the outstanding statement as not-a-signal.
+	e.limitClientGone()
 	e.retryEnded(req, RetryEndGone)
 	e.failNoReply(req, reachedFor(d, req))
 	c.req = nil

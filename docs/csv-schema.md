@@ -73,6 +73,17 @@ Every metric a component may export. Kind `histogram` rows go to `histograms.csv
 | `admission` | `capacity` | gauge | — | count | sum | Total capacity across the tenant queues (queue.capacity). |
 | `admission` | `fair_states` | gauge | — | count | sum | Tenants with a lease in flight, each holding one dispatcher state. |
 | `admission` | `fair_states_peak` | gauge | — | count | max | Most tenants with a lease in flight at once. |
+| `admission` | `gate_allows` | counter | — | count | sum | Requests the rate gate let through. |
+| `admission` | `gate_arrivals` | counter | — | count | sum | Requests that reached the rate gate. |
+| `admission` | `gate_burst` | gauge | — | count | sum | Requests a tenant may start at once (rate_gate.burst). |
+| `admission` | `gate_max_states` | gauge | — | count | sum | Cap on rate gate tenant states (rate_gate.max_tenants). |
+| `admission` | `gate_on` | gauge | — | count | sum | 1 when the per-tenant rate gate is configured (rate_gate.rate_per_s above 0). |
+| `admission` | `gate_rate` | gauge | — | count | sum | Requests per second each tenant may start on this instance (rate_gate.rate_per_s / fleet.instances). |
+| `admission` | `gate_refused` | counter | reason | count | sum | Requests the rate gate refused with ERROR 53M02 (reason: rate, cap: every state held debt). |
+| `admission` | `gate_states` | gauge | — | count | sum | Rate gate tenant states held now. |
+| `admission` | `gate_states_created` | counter | — | count | sum | Rate gate tenant states created. |
+| `admission` | `gate_states_evicted` | counter | — | count | sum | Rate gate tenant states evicted once their debt was paid. |
+| `admission` | `gate_states_peak` | gauge | — | count | max | Most rate gate tenant states at once. |
 | `admission` | `held` | counter | reason | count | sum | Selections that lent nothing, by reason (limit: the limit is reached; share: one lease short of the limit, every waiting tenant is at or above its share while an active tenant is below its share). |
 | `admission` | `in_flight` | gauge | — | count | sum | Leases in flight now across tenants; a transaction held open counts until its lease ends. |
 | `admission` | `in_flight_peak` | gauge | — | count | max | Most leases in flight at once. |
@@ -81,7 +92,25 @@ Every metric a component may export. Kind `histogram` rows go to `histograms.csv
 | `admission` | `lifo_adaptive` | gauge | — | count | sum | 1 when adaptive LIFO is on (queue.lifo adaptive), 0 when off. |
 | `admission` | `lifo_switches` | counter | mode | count | sum | Adaptive LIFO switches (mode: on, off). |
 | `admission` | `lifo_tenants` | gauge | — | count | sum | Tenant queues serving newest first now. |
-| `admission` | `limit` | gauge | — | count | sum | Most leases in flight at once across tenants (the fair limit; pool.connections). |
+| `admission` | `limit` | gauge | — | count | sum | Most leases in flight at once across tenants now (the adaptive limit, between limit.floor and pool.connections; pool.connections when it does not adapt). |
+| `admission` | `limit_adaptive` | gauge | — | count | sum | 1 when the limit adapts to database round-trip time (AIMD), 0 when it stays at pool.connections. |
+| `admission` | `limit_at_floor` | gauge | — | count | sum | 1 while the adaptive limit sits at its floor below its ceiling. |
+| `admission` | `limit_ceiling` | gauge | — | count | sum | Highest value the adaptive limit may take (pool.connections). |
+| `admission` | `limit_decrease_steps` | counter | — | count | sum | Sum of the steps of every decrease of the adaptive limit. |
+| `admission` | `limit_decreases` | counter | reason | count | sum | Decreases of the adaptive limit, by cause (reason: latency, timeout, connection). |
+| `admission` | `limit_floor` | gauge | — | count | sum | Lowest value the adaptive limit may take (limit.floor). |
+| `admission` | `limit_held` | counter | reason | count | sum | Signals that moved nothing (reason: interval, floor, ceiling, in-flight below half the limit). |
+| `admission` | `limit_increases` | counter | — | count | sum | Increases of the adaptive limit, one step each. |
+| `admission` | `limit_lowest` | gauge | — | count | sum | Lowest value the adaptive limit has reached since start; it never rises. |
+| `admission` | `limit_max_step` | gauge | — | count | sum | Largest decrease of the adaptive limit at once (limit.max_step). |
+| `admission` | `limit_min_interval` | gauge | — | ns | sum | Shortest time between two decreases of the adaptive limit (limit.min_interval). |
+| `admission` | `limit_not_signal` | counter | reason | count | sum | Statement outcomes that are not a signal (reason: error-reply over the threshold, client gone, shutdown). |
+| `admission` | `limit_outstanding` | gauge | — | count | sum | Statements forwarded whose outcome the adaptive limit has not seen yet. |
+| `admission` | `limit_reversals` | counter | — | count | sum | Changes of direction of the adaptive limit (a decrease after an increase or the reverse). |
+| `admission` | `limit_signals` | counter | outcome | count | sum | Statement outcomes the adaptive limit reads (outcome: under, over the threshold, timeout, connection lost). |
+| `admission` | `limit_statements` | counter | — | count | sum | Statements forwarded to the database, each reported to the adaptive limit. |
+| `admission` | `limit_threshold` | gauge | — | ns | sum | Statement round trip above which the adaptive limit decreases (limit.threshold). |
+| `admission` | `limit_time_at_floor` | counter | — | ns | sum | Time the adaptive limit spent at its floor below its ceiling. |
 | `admission` | `load` | gauge | — | count | sum | Highest 0-100 load gauge over the tenant queues: 100 x min queue delay of the interval / (2 x target). |
 | `admission` | `max_tenants` | gauge | — | count | sum | Cap on tenant queues (queue.max_tenants). |
 | `admission` | `oldest_age` | gauge | — | ns | sum | Age of the oldest queued request at the last queue operation. |
@@ -103,6 +132,9 @@ Every metric a component may export. Kind `histogram` rows go to `histograms.csv
 | `admission` | `shedding` | gauge | — | count | sum | Tenant queues that shed within the last interval. |
 | `admission` | `tenant_capacity` | gauge | tenant | count | sum | Capacity of this tenant's queue. |
 | `admission` | `tenant_depth` | gauge | tenant | count | sum | Requests waiting in this tenant's queue now. |
+| `admission` | `tenant_gate_allows` | counter | tenant | count | sum | Requests of this tenant the rate gate let through. |
+| `admission` | `tenant_gate_arrivals` | counter | tenant | count | sum | Requests of this tenant that reached the rate gate. |
+| `admission` | `tenant_gate_refused` | counter | tenant, reason | count | sum | Requests of this tenant the rate gate refused with ERROR 53M02, by reason. |
 | `admission` | `tenant_in_flight` | gauge | tenant | count | sum | Leases this tenant holds now, held transactions included. |
 | `admission` | `tenant_lifo` | gauge | tenant | count | sum | 1 while this tenant queue serves newest first. |
 | `admission` | `tenant_lifo_switches` | counter | tenant, mode | count | sum | Adaptive LIFO switches of this tenant (mode: on, off). |

@@ -57,7 +57,7 @@ func fragmented(o simnet.Options) simnet.Options {
 func (spec Spec) engineConfig() proxy.Config {
 	c := proxy.Config{Connections: spec.Conns, QueueCap: spec.QueueCap, Timeouts: spec.Timeouts,
 		ReplyBufferCap: spec.ReplyCap, Plant: spec.Plant, MaxClients: 1024, MaxStartup: 1024, Admission: spec.Admission,
-		Coalesce: spec.Coalesce, KeyScope: spec.KeyScope, Retry: spec.Retry, Fairness: spec.Fairness}
+		Coalesce: spec.Coalesce, KeyScope: spec.KeyScope, Retry: spec.Retry, Fairness: spec.Fairness, Limit: spec.Limit}
 	if spec.Pool != nil {
 		pc := *spec.Pool
 		c.Pool = &pc

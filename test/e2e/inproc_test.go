@@ -27,6 +27,15 @@ func (cryptoRandom) Uint64() uint64 {
 
 func startInProcess(t *testing.T, env *RealEnv, o GatewayOpts, noReset bool) *Gateway {
 	t.Helper()
+	return startInProcessWith(t, env, o, func(pc *proxy.Config) {
+		if noReset {
+			pc.Plant |= proxy.PlantNoReset
+		}
+	})
+}
+
+func startInProcessWith(t *testing.T, env *RealEnv, o GatewayOpts, edit func(*proxy.Config)) *Gateway {
+	t.Helper()
 	b, err := json.Marshal(env.gatewayConfig(o, t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
@@ -39,9 +48,7 @@ func startInProcess(t *testing.T, env *RealEnv, o GatewayOpts, noReset bool) *Ga
 	if err != nil {
 		t.Fatal(err)
 	}
-	if noReset {
-		pc.Plant |= proxy.PlantNoReset
-	}
+	edit(&pc)
 	eng, err := proxy.New(pc)
 	if err != nil {
 		t.Fatal(err)
