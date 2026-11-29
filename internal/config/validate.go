@@ -362,6 +362,8 @@ func (f *File) validateFleet() error {
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
+	// When pool.connections was out of range, backend_connections was left unset
+	// rather than multiplied; still validate the remaining independent fleet keys.
 	if f.res.budgetUnset {
 		if fl.ConnectRatePerS < fl.Instances {
 			return bad("fleet.connect_rate_per_s", "%d over fleet.instances %d leaves less than 1 per instance", fl.ConnectRatePerS, fl.Instances)

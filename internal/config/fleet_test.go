@@ -54,6 +54,8 @@ func refusedNaming(t *testing.T, edits map[string]any, key string) error {
 	return err
 }
 
+// TestFleetDivisionIsExactAtTheEdges proves floor division of connection and dial-rate
+// budgets across boundary instance counts never exceeds the fleet budget.
 func TestFleetDivisionIsExactAtTheEdges(t *testing.T) {
 	r := &fixedRandom{}
 	for _, c := range []struct {
@@ -88,6 +90,8 @@ func TestFleetDivisionIsExactAtTheEdges(t *testing.T) {
 	}
 }
 
+// TestFleetRefusesNMoreThanABudgetNamingTheKey proves invalid instance counts or budgets
+// smaller than fleet.instances are refused with an error naming the offending key.
 func TestFleetRefusesNMoreThanABudgetNamingTheKey(t *testing.T) {
 	refusedNaming(t, fleetEdits(5, 4, 10, 100), "fleet.backend_connections")
 	refusedNaming(t, fleetEdits(5, 10, 4, 100), "fleet.connect_rate_per_s")
@@ -100,6 +104,8 @@ func TestFleetRefusesNMoreThanABudgetNamingTheKey(t *testing.T) {
 	refusedNaming(t, map[string]any{"fleet.instances": 3, "pool.connections": proxy.MaxConnections + 1}, "pool.connections")
 }
 
+// TestFleetErrorsJoinAndEachNamesItsKey proves multiple fleet validation failures are
+// joined and every failing key is named.
 func TestFleetErrorsJoinAndEachNamesItsKey(t *testing.T) {
 	err := refusedNaming(t, map[string]any{"fleet.instances": 4, "fleet.backend_connections": 3, "fleet.connect_rate_per_s": 2,
 		"pool.max_connecting": -1}, "fleet.backend_connections")
@@ -110,6 +116,8 @@ func TestFleetErrorsJoinAndEachNamesItsKey(t *testing.T) {
 	}
 }
 
+// TestFleetDerivedBudgetHasNoOverflow proves deriving fleet.backend_connections handles
+// maximum bounds cleanly and avoids blaming the derived budget when pool.connections overflows.
 func TestFleetDerivedBudgetHasNoOverflow(t *testing.T) {
 	f := mustParse(t, map[string]any{"fleet.instances": proxy.MaxConnections, "pool.connections": proxy.MaxConnections,
 		"fleet.backend_max_connections": proxy.MaxConnections*proxy.MaxConnections + config.BackendReserve,
@@ -123,6 +131,8 @@ func TestFleetDerivedBudgetHasNoOverflow(t *testing.T) {
 	}
 }
 
+// TestFleetReserveIsExactAtItsLimit proves backend_max_connections accepts exactly
+// backend_connections + BackendReserve and refuses one less.
 func TestFleetReserveIsExactAtItsLimit(t *testing.T) {
 	quiet := map[string]any{"pool.max_cancels": 1}
 	mustParse(t, merge(fleetEdits(3, 96, 30, 96+config.BackendReserve), quiet))
@@ -133,6 +143,8 @@ func TestFleetReserveIsExactAtItsLimit(t *testing.T) {
 	}
 }
 
+// TestFleetCancelConnectionsWarnBesideTheReserve proves the cancel-connection warning
+// triggers whenever pooled + instances*max_cancels + reserve exceeds backend_max_connections.
 func TestFleetCancelConnectionsWarnBesideTheReserve(t *testing.T) {
 	plan := mustParse(t, fleetEdits(3, 96, 30, 120))
 	w := strings.Join(plan.Warnings(), "\n")
@@ -160,6 +172,8 @@ func TestFleetCancelConnectionsWarnBesideTheReserve(t *testing.T) {
 	}
 }
 
+// TestFleetEveryDividedBudgetReportsItsRemainder proves every fleet budget that leaves a
+// floor-division remainder emits a warning naming the remainder and per-instance share.
 func TestFleetEveryDividedBudgetReportsItsRemainder(t *testing.T) {
 	f := mustParse(t, merge(fleetEdits(3, 100, 31, 200), map[string]any{"retry.policy": "pre-forward-once", "retry.floor": 10,
 		"rate_gate.rate_per_s": 50, "pool.max_cancels": 1}))
@@ -174,6 +188,8 @@ func TestFleetEveryDividedBudgetReportsItsRemainder(t *testing.T) {
 	}
 }
 
+// TestFleetUnusedBudgetIsReported proves an explicit pool.connections below the fleet share
+// emits an unused-budget warning, while a derived fleet budget does not.
 func TestFleetUnusedBudgetIsReported(t *testing.T) {
 	f := mustParse(t, merge(fleetEdits(3, 96, 30, 120), map[string]any{"pool.connections": 20, "pool.max_cancels": 1}))
 	want := "pool.connections 20 is below the per-instance share 32 of fleet.backend_connections 96 over 3 instances; the fleet opens at most 60 and leaves 36 unused"
@@ -191,6 +207,8 @@ func TestFleetUnusedBudgetIsReported(t *testing.T) {
 	}
 }
 
+// TestFleetTimeoutsNestInsideTheDrainBound proves the loader refuses inner waits at or
+// above the drain bound, accepts 1ns below, and saturates DrainBound on overflow.
 func TestFleetTimeoutsNestInsideTheDrainBound(t *testing.T) {
 	bound := proxy.DefaultStatement + proxy.DrainSlack
 	if got := proxy.DefaultTimeouts().DrainBound(); got != bound {
@@ -222,6 +240,8 @@ func TestFleetTimeoutsNestInsideTheDrainBound(t *testing.T) {
 	}
 }
 
+// TestFleetDrainNestingRefusesEveryViolationAtOnce proves all waits exceeding the drain
+// bound are reported together in one joined error.
 func TestFleetDrainNestingRefusesEveryViolationAtOnce(t *testing.T) {
 	_, err := parseEdited(t, map[string]any{"timeouts.statement": "2s", "timeouts.queue_wait": "32s", "timeouts.idle_in_transaction": "32s"})
 	if err == nil {
@@ -234,6 +254,8 @@ func TestFleetDrainNestingRefusesEveryViolationAtOnce(t *testing.T) {
 	}
 }
 
+// TestFleetRetryFloorIsDividedOnlyWhileOn proves retry.floor divides across instances
+// without overflow when retries are enabled.
 func TestFleetRetryFloorIsDividedOnlyWhileOn(t *testing.T) {
 	on := mustParse(t, merge(fleetEdits(3, 12, 30, 100), map[string]any{"retry.policy": "pre-forward-once", "retry.floor": 30}))
 	if on.RetryFloorPerInstance() != 10 {
@@ -245,6 +267,8 @@ func TestFleetRetryFloorIsDividedOnlyWhileOn(t *testing.T) {
 	}
 }
 
+// TestFleetSnapshotCarriesTheBudgetsAndThisInstancesShares proves FleetSnapshot populates
+// both fleet-wide budgets and this instance's divided shares.
 func TestFleetSnapshotCarriesTheBudgetsAndThisInstancesShares(t *testing.T) {
 	f := mustParse(t, merge(fleetEdits(3, 96, 30, 120), map[string]any{"retry.policy": "pre-forward-once", "retry.floor": 30,
 		"rate_gate.rate_per_s": 300}))
@@ -255,6 +279,8 @@ func TestFleetSnapshotCarriesTheBudgetsAndThisInstancesShares(t *testing.T) {
 	}
 }
 
+// TestFleetErrorsJoinWhenThePoolLeavesTheBudgetUnset proves out-of-range fleet keys are
+// still validated and joined when an invalid pool.connections leaves the budget unset.
 func TestFleetErrorsJoinWhenThePoolLeavesTheBudgetUnset(t *testing.T) {
 	_, err := parseEdited(t, map[string]any{"pool.connections": 5000, "fleet.instances": 2, "fleet.backend_connections": nil,
 		"fleet.connect_rate_per_s": -1, "fleet.backend_max_connections": -1})

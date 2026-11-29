@@ -8,6 +8,9 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/proxy"
 )
 
+// deriveFleetBudget fills an omitted fleet.backend_connections from pool.connections * instances.
+// Out-of-range inputs mark budgetUnset instead of multiplying, preventing overflow and
+// stopping later checks from reporting a spurious error on the derived budget.
 func (f *File) deriveFleetBudget() {
 	if f.Fleet.BackendConnections != 0 || f.Fleet.Instances < 1 {
 		return
@@ -51,6 +54,9 @@ func (f *File) unusedBudgetWarning() string {
 		strconv.FormatInt(int64(fl.BackendConnections)-used, 10) + " unused"
 }
 
+// cancelReserveWarning checks whether pooled connections plus worst-case cancel
+// connections (opened outside the pool budget) and the admin reserve fit inside
+// fleet.backend_max_connections. Arithmetic stays in int64 to avoid overflow at max bounds.
 func (f *File) cancelReserveWarning() string {
 	fl := f.Fleet
 	n, cancels := int64(fl.Instances), int64(f.Pool.MaxCancels)
@@ -74,6 +80,8 @@ func (f *File) cancelReserveWarning() string {
 
 func itoa(v int) string { return strconv.Itoa(v) }
 
+// FleetSnapshot returns the configured fleet budgets and this instance's static shares
+// for observability reporting. Runtime decisions never read this snapshot.
 func (f *File) FleetSnapshot() fleetsrc.Snapshot {
 	g := f.rateGate()
 	return fleetsrc.Snapshot{Instances: int64(f.Fleet.Instances), BackendConnections: int64(f.Fleet.BackendConnections),

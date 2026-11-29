@@ -13,6 +13,8 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/proxy"
 )
 
+// TestFleetIsStaticTheEngineAndShellNeverReadTheFleetBlock proves no runtime package
+// imports config or fleetsrc and engine config structs carry no fleet fields.
 func TestFleetIsStaticTheEngineAndShellNeverReadTheFleetBlock(t *testing.T) {
 	for _, dir := range []string{"../proxy", "../shell", "../pool", "../admission", "../retry", "../coalesce"} {
 		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
