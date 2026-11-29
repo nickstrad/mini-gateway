@@ -825,6 +825,8 @@ const fleetTable = "| metric                                 | rule | sim-1 | si
 	"| engine database connections open, peak | max  | 3     | 5     | 4     | 5     | 5         |\n" +
 	"| pool dials                             | sum  | 3     | 5     | 4     | 12    | 12        |\n"
 
+// TestReportFleetSectionGolden proves report.sh renders section 4.10 deterministically,
+// passes fleet instance and merge checks, hides host paths, and matches fleet.golden.
 func TestReportFleetSectionGolden(t *testing.T) {
 	requireDuckDB(t)
 	t.Parallel()
@@ -859,6 +861,8 @@ func TestReportFleetSectionGolden(t *testing.T) {
 	}
 }
 
+// TestReportSingleInstanceRunsHaveNoFleetSection proves report.sh omits section 4.10
+// and all fleet wording when only single-instance runs are present.
 func TestReportSingleInstanceRunsHaveNoFleetSection(t *testing.T) {
 	requireDuckDB(t)
 	t.Parallel()
@@ -873,6 +877,8 @@ func TestReportSingleInstanceRunsHaveNoFleetSection(t *testing.T) {
 	}
 }
 
+// TestReportFleetMissingInstanceFails proves dropping an instance from metrics.csv
+// fails the fleet: instances check against run.csv's declared count.
 func TestReportFleetMissingInstanceFails(t *testing.T) {
 	requireDuckDB(t)
 	t.Parallel()
@@ -886,6 +892,8 @@ func TestReportFleetMissingInstanceFails(t *testing.T) {
 	}
 }
 
+// TestReportFleetDeclaredInstancesWithOneSeenFails proves a run.csv claiming multiple
+// instances when metrics.csv has only one fails fleet: instances.
 func TestReportFleetDeclaredInstancesWithOneSeenFails(t *testing.T) {
 	requireDuckDB(t)
 	t.Parallel()
@@ -901,6 +909,8 @@ func TestReportFleetDeclaredInstancesWithOneSeenFails(t *testing.T) {
 	wantFailure(t, runReport(t, nil, root), "fleet: instances", loadRun+": 1 distinct instances in metrics.csv (loadgen-1), run.csv says 2\n")
 }
 
+// TestReportFleetMutatedMergeRowFails proves mutating either a value or a merge rule
+// in merge.csv fails the fleet: merge check.
 func TestReportFleetMutatedMergeRowFails(t *testing.T) {
 	requireDuckDB(t)
 	t.Parallel()
@@ -918,6 +928,8 @@ func TestReportFleetMutatedMergeRowFails(t *testing.T) {
 	wantFailure(t, runReport(t, nil, rule), "fleet: merge", fleetRun+": engine.database_open_peak [|||]: merge.csv 5, SQL 5, merge rule sum where max belongs\n")
 }
 
+// TestReportFleetMergeRowMissingOrExtraFails proves removing an expected row or adding
+// a spurious row in merge.csv fails fleet: merge.
 func TestReportFleetMergeRowMissingOrExtraFails(t *testing.T) {
 	requireDuckDB(t)
 	t.Parallel()
@@ -934,6 +946,8 @@ func TestReportFleetMergeRowMissingOrExtraFails(t *testing.T) {
 	wantFailure(t, runReport(t, nil, extra), "fleet: merge", fleetRun+": engine.cut [|hang||]: merge.csv 7, SQL (no row)\n")
 }
 
+// TestReportFleetUsesEachInstancesLastFlush proves fleet totals take each instance's
+// own last flush even when instances finish at different flush indices.
 func TestReportFleetUsesEachInstancesLastFlush(t *testing.T) {
 	requireDuckDB(t)
 	t.Parallel()
@@ -957,6 +971,8 @@ func TestReportFleetUsesEachInstancesLastFlush(t *testing.T) {
 	}
 }
 
+// TestReportFleetRunWithoutMergeCsvIsShown proves a fleet run lacking merge.csv still
+// renders section 4.10 cleanly and passes while noting the absent merge file.
 func TestReportFleetRunWithoutMergeCsvIsShown(t *testing.T) {
 	requireDuckDB(t)
 	t.Parallel()
@@ -979,6 +995,8 @@ func TestReportFleetRunWithoutMergeCsvIsShown(t *testing.T) {
 	}
 }
 
+// TestReportFleetScenarioMergeSQLReadsItsMergeCsv proves report.sh wires a scenario's
+// merge.sql to its run's merge.csv and fails when merge.csv disagrees with SQL totals.
 func TestReportFleetScenarioMergeSQLReadsItsMergeCsv(t *testing.T) {
 	requireDuckDB(t)
 	t.Parallel()
