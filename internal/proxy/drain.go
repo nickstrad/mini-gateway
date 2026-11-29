@@ -64,6 +64,8 @@ type drainState struct {
 
 func (e *Engine) Drained() bool { return e.dr.done }
 
+func (e *Engine) closingDown() bool { return e.stopping || e.dr.done }
+
 func (e *Engine) DrainStartedAt() (Instant, bool) { return e.dr.at, e.dr.began }
 
 func (e *Engine) setDraining(on bool) {

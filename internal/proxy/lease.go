@@ -134,6 +134,9 @@ func (e *Engine) queueExpired(c *client) {
 }
 
 func (e *Engine) dispatch() {
+	if e.closingDown() {
+		return
+	}
 	for e.seams.Queue.Len() > 0 && e.seams.Pool.Idle() > 0 {
 		// Re-check the breaker before lending to any queued retry so a breaker
 		// opening after the grant cannot forward the retry on a custom seam.

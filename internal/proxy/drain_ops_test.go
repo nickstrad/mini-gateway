@@ -60,6 +60,7 @@ type drainOpsRig struct {
 	starts map[proxy.ConnID][]byte
 	split  map[proxy.ConnID]bool
 	ending drainEnding
+	closed bool
 }
 
 var (
@@ -93,7 +94,19 @@ func (o *drainOpsRig) txWrite(x proxy.Action) bool {
 	return true
 }
 
+func resetStatement(b []byte) bool {
+	for _, q := range []string{"", "DISCARD ALL", "ROLLBACK"} {
+		if bytes.Equal(b, query(q)) {
+			return true
+		}
+	}
+	return len(b) > 0 && b[0] != 'Q'
+}
+
 func (o *drainOpsRig) watch(x proxy.Action) {
+	if x.Kind == proxy.ActDBWrite && (o.closed || o.e.Drained()) && !resetStatement(x.Data) {
+		o.t.Fatalf("a client statement %q was forwarded to database connection %d after the engine began closing its clients", x.Data, x.Conn)
+	}
 	switch x.Kind {
 	case proxy.ActClientWrite:
 		ph, ok := o.tx[x.Conn]
@@ -263,6 +276,7 @@ func (o *drainOpsRig) end(seen *drainSeen) {
 	seen.endings[o.ending]++
 	start, _ := o.e.DrainStartedAt()
 	inBound := o.now < start+proxy.Instant(o.e.Config().Timeouts.DrainBound())
+	o.closed = true
 	o.take(o.e.Shutdown(o.now, nil))
 	s := o.e.Snapshot()
 	if err := s.Check(); err != nil {

@@ -64,7 +64,7 @@ type dbConn struct {
 }
 
 func (e *Engine) dialMore() {
-	if e.core != nil || e.dialing > 0 || e.stopping {
+	if e.core != nil || e.dialing > 0 || e.closingDown() {
 		return
 	}
 	slot := -1
