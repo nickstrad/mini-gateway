@@ -7,9 +7,9 @@ import (
 )
 
 const (
-	steadyTenants   = 64
-	steadyActive    = 4
-	steadyPeriod    = time.Second
+	steadyTenants = 64
+	steadyActive  = 4
+	steadyPeriod  = time.Second
 	// SteadyGate is the default simulated duration for the steady-state memory-bound test.
 	SteadyGate = 30 * time.Second
 	// SteadyLong is the extended soak duration for manual long steady-state runs.
