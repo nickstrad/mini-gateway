@@ -25,7 +25,7 @@ type drainState struct {
 }
 
 func newDrainState() drainState {
-	return drainState{bell: make(chan struct{}, bellCap), done: make(chan struct{})}
+	return drainState{bell: make(chan struct{}, bellCap), done: make(chan struct{}, bellCap)}
 }
 
 func (s *Shell) Drain() {

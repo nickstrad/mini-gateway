@@ -42,3 +42,5 @@ func (p *Pool) Undrain(now Instant, out []Action) []Action {
 	p.snap.Draining = 0
 	return p.end()
 }
+
+func (p *Pool) Counts() Snapshot { return p.snap }

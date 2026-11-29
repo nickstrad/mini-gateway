@@ -769,7 +769,7 @@ func (e *Engine) coreAgrees() error {
 	if int64(idle) != e.snap.DBIdle.Value {
 		return fmt.Errorf("%d core connections idle, gauge says %d", idle, e.snap.DBIdle.Value)
 	}
-	if s := e.core.p.Snapshot(); s.Idle.Value != int64(idle) || s.Open.Value+s.Connecting.Value != int64(len(e.coreConns)) {
+	if s := e.core.p.Counts(); s.Idle.Value != int64(idle) || s.Open.Value+s.Connecting.Value != int64(len(e.coreConns)) {
 		return fmt.Errorf("the pool core has %d idle and %d open or connecting, the engine %d idle of %d", s.Idle.Value,
 			s.Open.Value+s.Connecting.Value, idle, len(e.coreConns))
 	}

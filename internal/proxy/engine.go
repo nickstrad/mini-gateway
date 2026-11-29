@@ -424,7 +424,7 @@ func (e *Engine) Idle() bool { return e.Quiesce() == nil }
 // queue/waiting agreement, and wire counter conservation. Registered with the
 // simulator to run after every step.
 func (e *Engine) Invariants() error {
-	if err := e.Snapshot().Check(); err != nil {
+	if err := e.snap.Check(); err != nil {
 		return err
 	}
 	lent := 0
