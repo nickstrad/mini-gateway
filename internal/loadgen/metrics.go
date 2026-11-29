@@ -4,7 +4,7 @@ import "github.com/nickstrad/mini-gateway/internal/obs"
 
 // Metrics declares every scalar and histogram exported by component "loadgen".
 func Metrics() []obs.MetricDesc {
-	lo, lr := obs.LabelOutcome, obs.LabelReason
+	lo, lr, lt := obs.LabelOutcome, obs.LabelReason, obs.LabelTenant
 	return []obs.MetricDesc{
 		obs.GaugeDesc("planned", 0, "Requests in the load plan (rate times duration)."),
 		obs.GaugeDesc("target_rate", 0, "Target rate of the load plan, requests per second."),
@@ -20,6 +20,13 @@ func Metrics() []obs.MetricDesc {
 		obs.CounterDesc("connect_failures", 0, "Load connections that failed to connect or log in."),
 		obs.HistogramDesc("latency", 0, obs.UnitNs, "Request latency from the intended send time to the end of the reply."),
 		obs.HistogramDesc("latency_from_send", 0, obs.UnitNs, "Request latency from the actual send (coordinated-omission control)."),
+		obs.CounterDesc("cycles", 0, "Reconnection cycles started (storm profile; 0 for open-loop profiles)."),
+		obs.CounterDesc("tenant_intended", lt, "Requests whose intended send time has come, by tenant."),
+		obs.CounterDesc("tenant_sent", lt, "Requests written to a connection, by tenant."),
+		obs.CounterDesc("tenant_could_not_send", lt, "Intended requests that were never sent, by tenant."),
+		obs.CounterDesc("tenant_completed", lt|lo, "Sent requests by tenant and final outcome."),
+		obs.HistogramDesc("tenant_latency", lt, obs.UnitNs, "Request latency from the intended send time, by tenant."),
+		obs.HistogramDesc("tenant_latency_from_send", lt, obs.UnitNs, "Request latency from the actual send, by tenant."),
 	}
 }
 
@@ -44,6 +51,18 @@ func Map(s Snapshot, e *obs.Emitter) {
 	e.Counter("connect_failures", none, s.ConnectFailures)
 	e.Histogram("latency", none, s.Latency)
 	e.Histogram("latency_from_send", none, s.LatencyFromSend)
+	e.Counter("cycles", none, s.Cycles)
+	for _, t := range s.Tenants {
+		l := obs.Labels{Tenant: t.Name}
+		e.Counter("tenant_intended", l, t.Intended)
+		e.Counter("tenant_sent", l, t.Sent)
+		e.Counter("tenant_could_not_send", l, t.CouldNotSend)
+		for _, o := range Outcomes() {
+			e.Counter("tenant_completed", obs.Labels{Tenant: t.Name, Outcome: o.String()}, t.Completed[o])
+		}
+		e.Histogram("tenant_latency", l, t.Latency)
+		e.Histogram("tenant_latency_from_send", l, t.LatencyFromSend)
+	}
 }
 
 // Source wraps a snapshot callback as an obs.Source for component "loadgen".

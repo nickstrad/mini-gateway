@@ -28,12 +28,13 @@ import (
 
 // Default timeouts and periodic status interval for Run.
 const (
-	DefaultDrain       = 5 * time.Second
-	DefaultStatusEvery = time.Second
-	DefaultDialTimeout = 10 * time.Second
-	eventsPerConn      = 4
-	nonceBytes         = 18
-	instanceName       = "loadgen"
+	DefaultDrain        = 5 * time.Second
+	DefaultStatusEvery  = time.Second
+	DefaultDialTimeout  = 10 * time.Second
+	eventsPerConn       = 4
+	nonceBytes          = 18
+	instanceName        = "loadgen"
+	ClosedLoopArmPrefix = "closed-loop-"
 )
 
 // Options configures a live load run against a real TCP/TLS target.
@@ -49,6 +50,9 @@ type Options struct {
 	StatusEvery time.Duration
 	DialTimeout time.Duration
 	CSVDir      string
+	Scenario    string
+	Arm         string
+	RunID       string
 	Build       string
 	Status      io.Writer
 }
@@ -120,6 +124,9 @@ func (o *Options) defaults() {
 // final snapshot if o.CSVDir is set.
 func Run(ctx context.Context, o Options) (Result, error) {
 	o.defaults()
+	if o.Tracker.UserPrefix == "" {
+		o.Tracker.UserPrefix = o.UserPrefix
+	}
 	tr, err := loadgen.NewTracker(o.Plan, o.Tracker)
 	if err != nil {
 		return Result{}, err
@@ -129,6 +136,9 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	r.events = make(chan event, cfg.Conns*cfg.MaxOutstanding*eventsPerConn)
 	if err := r.observe(); err != nil {
 		return Result{}, err
+	}
+	if o.Plan.Profile.ClosedLoop() {
+		return r.storm(ctx)
 	}
 	r.connect(ctx)
 	if tr.Snapshot().ConnsOpen == 0 {
@@ -158,18 +168,36 @@ func (r *runner) observe() error {
 	if r.o.CSVDir == "" {
 		return nil
 	}
-	p := r.o.Plan
-	scenario := "load-" + p.Profile.String()
-	runID := scenario + "/" + strconv.FormatInt(p.Seed, 10) + "/" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	scenario, arm, runID := r.o.runNames(time.Now().UnixNano())
 	base := time.Now()
 	w, err := csvflush.New(csvflush.Config{Dir: r.o.CSVDir, Async: true, Clock: func() int64 { return int64(time.Since(base)) },
-		Run: csvflush.RunInfo{RunID: runID, Scenario: scenario, Tier: csvflush.TierReal, Seed: p.Seed,
-			Arm: "rate-" + strconv.FormatInt(p.Rate, 10), Instances: 1, Build: r.o.Build, ConfigFingerprint: p.Fingerprint()}})
+		Run: csvflush.RunInfo{RunID: runID, Scenario: scenario, Tier: csvflush.TierReal, Seed: r.o.Plan.Seed,
+			Arm: arm, Instances: 1, Build: r.o.Build, ConfigFingerprint: r.o.Plan.Fingerprint()}})
 	if err != nil {
 		return err
 	}
 	r.csv = w
 	return r.col.Attach(w)
+}
+
+func (o Options) runNames(nanos int64) (string, string, string) {
+	p := o.Plan
+	scenario := o.Scenario
+	if scenario == "" {
+		scenario = "load-" + p.Profile.String()
+	}
+	arm := o.Arm
+	if arm == "" {
+		arm = "rate-" + strconv.FormatInt(p.Rate, 10)
+		if p.Profile.ClosedLoop() {
+			arm = ClosedLoopArmPrefix + arm
+		}
+	}
+	runID := o.RunID
+	if runID == "" {
+		runID = scenario + "/" + strconv.FormatInt(p.Seed, 10) + "/" + strconv.FormatInt(nanos, 10)
+	}
+	return scenario, arm, runID
 }
 
 func (r *runner) connect(ctx context.Context) {
@@ -234,6 +262,8 @@ func (r *runner) dial(ctx context.Context, i int) (*conn, error) {
 	_ = nc.SetDeadline(time.Time{})
 	return &conn{idx: i, nc: nc, sess: sess, jobs: make(chan string, r.tr.Config().MaxOutstanding)}, nil
 }
+
+func testclientQuery(sql string) []byte { return testclient.EncodeQuery(nil, sql) }
 
 func nonce() string {
 	b := make([]byte, nonceBytes)

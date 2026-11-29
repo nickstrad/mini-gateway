@@ -5,6 +5,7 @@
 package randdist
 
 import (
+	"math"
 	"math/rand/v2"
 	"time"
 )
@@ -31,4 +32,16 @@ func ExpGap(r *rand.Rand, mean time.Duration) time.Duration {
 // configuration structs inside internal/sim carry no float fields.
 func NewZipf(r *rand.Rand, thousandths int64, n int) *rand.Zipf {
 	return rand.NewZipf(r, float64(thousandths)/1000, 1, uint64(n-1))
+}
+
+const ZipfWeightBits = 32
+
+func ZipfWeights(thousandths int64, n int) []uint64 {
+	scale := float64(uint64(1) << ZipfWeightBits)
+	s := float64(thousandths) / 1000
+	out := make([]uint64, n)
+	for k := range out {
+		out[k] = uint64(math.Round(scale * math.Pow(float64(k+1), -s)))
+	}
+	return out
 }

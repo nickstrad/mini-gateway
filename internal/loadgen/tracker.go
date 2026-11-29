@@ -63,6 +63,7 @@ type TrackerConfig struct {
 	Conns          int
 	MaxOutstanding int
 	LateAfterNs    int64
+	UserPrefix     string
 	Plant          Plant
 }
 
@@ -73,7 +74,11 @@ type Plant uint8
 const (
 	PlantNone Plant = iota
 	PlantSlowSchedule
+	PlantLatencyFromSend
+	PlantTenantSentDropped
 )
+
+const DefaultUserPrefix = "t"
 
 type slot struct {
 	index  int64
@@ -131,6 +136,26 @@ type Snapshot struct {
 	ConnectFailures int64
 	Latency         obs.HistogramSnapshot
 	LatencyFromSend obs.HistogramSnapshot
+	Tenants         []TenantSnapshot
+	Cycles          int64
+}
+
+type TenantSnapshot struct {
+	Name            string
+	Intended        int64
+	Sent            int64
+	CouldNotSend    int64
+	Completed       [outcomeCount]int64
+	Latency         obs.HistogramSnapshot
+	LatencyFromSend obs.HistogramSnapshot
+}
+
+func (t TenantSnapshot) CompletedTotal() int64 {
+	var n int64
+	for _, v := range t.Completed {
+		n += v
+	}
+	return n
 }
 
 // CompletedTotal returns the sum of completed requests across all four outcomes.
@@ -168,6 +193,9 @@ func (s Snapshot) Check() error {
 		errs = append(errs, fmt.Errorf("%w: late %d > sent %d or intended %d > planned %d", ErrConservation,
 			s.Late, s.Sent, s.Intended, s.Planned))
 	}
+	if len(s.Tenants) > 0 {
+		errs = append(errs, s.checkTenants())
+	}
 	return errors.Join(errs...)
 }
 
@@ -185,6 +213,9 @@ type Tracker struct {
 	classes  []ClassCount
 	latency  *obs.Histogram
 	fromSend *obs.Histogram
+	tenants  []tenantAcc
+	cycleAt  int64
+	cycles   int64
 }
 
 // ErrTracker is wrapped when TrackerConfig fails validation.
@@ -202,6 +233,9 @@ func NewTracker(plan Plan, cfg TrackerConfig) (*Tracker, error) {
 	if cfg.LateAfterNs == 0 {
 		cfg.LateAfterNs = DefaultLateAfterNs
 	}
+	if cfg.UserPrefix == "" {
+		cfg.UserPrefix = DefaultUserPrefix
+	}
 	switch {
 	case cfg.Conns < plan.Tenants || cfg.Conns > MaxConns:
 		return nil, fmt.Errorf("%w: conns %d (want %d to %d: at least one per tenant)", ErrTracker, cfg.Conns, plan.Tenants, MaxConns)
@@ -216,6 +250,10 @@ func NewTracker(plan Plan, cfg TrackerConfig) (*Tracker, error) {
 		t.conns[c] = connState{tenant: c % plan.Tenants, ring: make([]slot, cfg.MaxOutstanding)}
 		t.byTenant[c%plan.Tenants] = append(t.byTenant[c%plan.Tenants], c)
 	}
+	if plan.Profile == ProfileStorm && cfg.Conns != plan.Storm.Conns {
+		return nil, fmt.Errorf("%w: conns %d differ from the storm's %d connections", ErrTracker, cfg.Conns, plan.Storm.Conns)
+	}
+	t.tenants = newTenantAccs(plan.Tenants, cfg.UserPrefix)
 	t.snap.Planned = plan.Count()
 	t.snap.TargetRate = plan.Rate
 	return t, nil
@@ -262,19 +300,24 @@ func (t *Tracker) Done() bool { return t.stopped || t.next >= t.plan.Count() }
 // Tick intends every operation due at or before now, assigning each to the
 // least-loaded open connection of its tenant or counting it CouldNotSend at once.
 func (t *Tracker) Tick(now int64, out []Dispatch) []Dispatch {
-	if t.stopped {
+	if t.stopped || t.plan.Profile.ClosedLoop() {
 		return out
 	}
-	due := t.plan.Due(now)
+	return t.intend(now, t.plan.Due(now), out)
+}
+
+func (t *Tracker) intend(now, due int64, out []Dispatch) []Dispatch {
 	for ; t.next < due; t.next++ {
 		if t.cfg.Plant == PlantSlowSchedule && t.snap.Queued+t.snap.InFlight > 0 {
 			break
 		}
 		op := t.plan.Op(t.next)
 		t.snap.Intended++
+		t.tenants[op.Tenant].intended++
 		c, ok := t.choose(op.Tenant)
 		if !ok {
 			t.snap.CouldNotSend++
+			t.tenants[op.Tenant].couldNotSend++
 			continue
 		}
 		t.conns[c].push(op.Index, t.intendedAt(op.Index, now))
@@ -320,6 +363,9 @@ func (t *Tracker) Sent(c int, now int64) bool {
 	t.snap.Queued--
 	t.snap.Sent++
 	t.snap.InFlight++
+	if t.cfg.Plant != PlantTenantSentDropped {
+		t.tenants[cs.tenant].sent++
+	}
 	if now-s.dueAt > t.cfg.LateAfterNs {
 		t.snap.Late++
 	}
@@ -337,15 +383,17 @@ func (t *Tracker) Completed(c int, now int64, r Result) bool {
 	}
 	s := cs.pop()
 	t.snap.InFlight--
-	t.complete(s, now, r)
+	t.complete(cs.tenant, s, now, r)
 	return true
 }
 
-func (t *Tracker) complete(s slot, now int64, r Result) {
+func (t *Tracker) complete(tenant int, s slot, now int64, r Result) {
 	if r.Outcome >= outcomeCount {
 		r.Outcome = OutcomeLost
 	}
 	t.snap.Completed[r.Outcome]++
+	ta := &t.tenants[tenant]
+	ta.completed[r.Outcome]++
 	if r.Code != "" {
 		t.countClass(classOf(r.Code))
 	}
@@ -353,8 +401,13 @@ func (t *Tracker) complete(s slot, now int64, r Result) {
 		return
 	}
 	// Record both intended-time latency (catches coordinated omission) and send-time latency (control).
-	t.latency.Record(max(now-s.dueAt, 0))
+	from := s.dueAt
+	if t.cfg.Plant == PlantLatencyFromSend {
+		from = s.sentAt
+	}
+	t.latency.Record(max(now-from, 0))
 	t.fromSend.Record(max(now-s.sentAt, 0))
+	ta.record(max(now-from, 0), max(now-s.sentAt, 0))
 }
 
 func classOf(code string) string {
@@ -401,19 +454,23 @@ func (t *Tracker) ConnDown(c int) {
 	for cs.sent > 0 {
 		s := cs.pop()
 		t.snap.InFlight--
-		t.complete(s, 0, Result{Outcome: OutcomeLost})
+		t.complete(cs.tenant, s, 0, Result{Outcome: OutcomeLost})
 	}
 	for cs.length > 0 {
 		cs.head = (cs.head + 1) % len(cs.ring)
 		cs.length--
 		t.snap.Queued--
 		t.snap.CouldNotSend++
+		t.tenants[cs.tenant].couldNotSend++
 	}
 }
 
 func (t *Tracker) intendedAt(i, now int64) int64 {
 	if t.cfg.Plant == PlantSlowSchedule {
 		return now
+	}
+	if t.plan.Profile.ClosedLoop() {
+		return t.cycleAt
 	}
 	return t.plan.At(i)
 }
@@ -431,6 +488,7 @@ func (t *Tracker) Finish() {
 			cs.length--
 			t.snap.Queued--
 			t.snap.CouldNotSend++
+			t.tenants[cs.tenant].couldNotSend++
 		}
 	}
 }
@@ -441,5 +499,10 @@ func (t *Tracker) Snapshot() Snapshot {
 	s.ErrorsByClass = slices.Clone(t.classes)
 	s.Latency = t.latency.Snapshot()
 	s.LatencyFromSend = t.fromSend.Snapshot()
+	s.Tenants = make([]TenantSnapshot, len(t.tenants))
+	for i := range t.tenants {
+		s.Tenants[i] = t.tenants[i].snapshot()
+	}
+	s.Cycles = t.cycles
 	return s
 }

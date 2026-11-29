@@ -49,7 +49,27 @@ Flags:
   -late-after D         a send later than this after its intended time counts as late (default 25ms)
   -drain D              after the last intended send, wait this long for replies (default 5s)
   -csv-dir dir          flush the load tool's own snapshot to CSV under dir (PLAN.md 7.7)
+  -scenario s, -arm a, -run-id id
+                        name the CSV run (defaults: load-<profile>, rate-<N>, <scenario>/<seed>/<nanos>)
+  -summary-json file    also write the summary as one line of JSON to file
   -quiet                no status lines
+
+Benchmark profiles:
+  -profile fan-in       reads only, many connections over few tenants
+  -profile zipf         reads only, keys drawn Zipf with -zipf-exponent N (thousandths; 1100 is s=1.1)
+  -profile noisy        -noisy rate:sleep-us,... one entry per tenant; a sleep above 0 sends
+                        SELECT pg_sleep(...) [FROM -sleep-from table], 0 sends a read; -rate and
+                        -tenants default to the sum and the count
+  -profile storm        closed loop: every connection reconnects together -storm-cycles times,
+                        one cycle every -storm-period, one statement each per cycle
+  -read-from relation   the relation reads select from (default kv)
+
+Calibration:
+  -calibrate file       step the rate up open loop from -calib-start by -calib-factor (thousandths)
+                        to -calib-max, -calib-step long each, -calib-pause between, at most
+                        -calib-steps; stop at the first step that fails validity or whose p99 passes
+                        -calib-p99; write the steps and the capacity (the highest valid step) to
+                        file as JSON; -calib-condition key=value (repeatable) records a condition
 
 Exit status: 0 the plan ran on schedule, 1 setup or runtime failure, 2 usage error,
 3 SHORTFALL (a request was late or could not be sent; the summary says how many).
@@ -76,6 +96,7 @@ type flags struct {
 	conns, tenants, maxOutstanding                                                 int
 	duration, lateAfter, drain                                                     time.Duration
 	seedSet, quiet                                                                 bool
+	bench                                                                          benchFlags
 }
 
 func parseFlags(args []string, stderr io.Writer) (*flags, int) {
@@ -103,6 +124,7 @@ func parseFlags(args []string, stderr io.Writer) (*flags, int) {
 	fs.DurationVar(&f.lateAfter, "late-after", time.Duration(loadgen.DefaultLateAfterNs), "")
 	fs.DurationVar(&f.drain, "drain", live.DefaultDrain, "")
 	fs.BoolVar(&f.quiet, "quiet", false, "")
+	f.bench.register(fs)
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil, exitOK
@@ -119,6 +141,7 @@ func parseFlags(args []string, stderr io.Writer) (*flags, int) {
 			f.seedSet = true
 		}
 	})
+	f.bench.visit(fs)
 	return f, -1
 }
 
@@ -143,6 +166,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, ctxFn func() 
 		return exitUsage
 	}
 	plan := loadgen.Plan{Seed: f.seed, Rate: f.rate, DurationNs: int64(f.duration), Tenants: f.tenants, Keys: f.keys, Profile: prof}
+	if err := f.bench.shape(f, &plan); err != nil {
+		fmt.Fprintf(stderr, "loadgen: %v\n", err)
+		return exitUsage
+	}
 	if err := plan.Validate(); err != nil {
 		fmt.Fprintf(stderr, "loadgen: %v\n", err)
 		return exitUsage
@@ -167,13 +194,17 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, ctxFn func() 
 		fmt.Fprintf(stderr, "loadgen: %v\n", err)
 		return exitUsage
 	}
-	tcfg := loadgen.TrackerConfig{Conns: f.conns, MaxOutstanding: f.maxOutstanding, LateAfterNs: int64(f.lateAfter)}
+	tcfg := loadgen.TrackerConfig{Conns: f.conns, MaxOutstanding: f.maxOutstanding, LateAfterNs: int64(f.lateAfter), UserPrefix: f.prefix}
 	if _, err := loadgen.NewTracker(plan, tcfg); err != nil {
 		fmt.Fprintf(stderr, "loadgen: %v\n", err)
 		return exitUsage
 	}
 	if f.drain < 0 {
 		fmt.Fprintln(stderr, "loadgen: -drain must not be negative")
+		return exitUsage
+	}
+	if err := f.bench.validateCalibration(); err != nil {
+		fmt.Fprintf(stderr, "loadgen: %v\n", err)
 		return exitUsage
 	}
 	fmt.Fprintf(stdout, "loadgen: seed %d profile %s rate %d/s duration %s conns %d tenants %d keys %d against %s (repeat with -seed %d)\n",
@@ -184,9 +215,22 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, ctxFn func() 
 	}
 	ctx, cancel := ctxFn()
 	defer cancel()
-	res, err := live.Run(ctx, live.Options{Addr: f.addr, Database: f.database, UserPrefix: f.prefix, Password: f.password,
-		TLS: tlsCfg, Plan: plan, Tracker: tcfg, Drain: f.drain, CSVDir: f.csvDir, Build: build(), Status: status})
-	return summarize(stdout, stderr, plan, res, err)
+	opts := live.Options{Addr: f.addr, Database: f.database, UserPrefix: f.prefix, Password: f.password,
+		TLS: tlsCfg, Plan: plan, Tracker: tcfg, Drain: f.drain, CSVDir: f.csvDir, Scenario: f.bench.scenario, Arm: f.bench.arm,
+		RunID: f.bench.runID, Build: build(), Status: status}
+	if f.bench.calibrate != "" {
+		opts.CSVDir = ""
+		return runCalibration(ctx, &f.bench, opts, stdout, stderr)
+	}
+	res, err := live.Run(ctx, opts)
+	code = summarize(stdout, stderr, plan, res, err)
+	if f.bench.summaryJSON != "" {
+		if werr := writeSummary(f.bench.summaryJSON, f, plan, res, err, code); werr != nil {
+			fmt.Fprintf(stderr, "loadgen: -summary-json: %v\n", werr)
+			return exitRuntime
+		}
+	}
+	return code
 }
 
 func summarize(stdout, stderr io.Writer, plan loadgen.Plan, res live.Result, err error) int {
@@ -228,6 +272,7 @@ func printPlan(plan loadgen.Plan, n int64, stdout io.Writer) int {
 		fmt.Fprintf(stdout, "%d\tat %s\ttenant %d\t%s\t%s\n", op.Index, loadgen.FormatNs(op.At), op.Tenant, op.Kind, op.SQL)
 	}
 	fmt.Fprintf(stdout, "digest %016x\n", plan.Digest(n))
+	printShape(plan, stdout)
 	return exitOK
 }
 

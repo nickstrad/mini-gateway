@@ -141,6 +141,8 @@ func reply(sql string) []byte {
 		return append(errorMsg("22012", "division by zero"), ready()...)
 	case strings.HasPrefix(sql, "LISTEN"):
 		return append(errorMsg("0A000", "mini-gateway: feature not supported by a transaction-pooling proxy"), ready()...)
+	case strings.HasPrefix(sql, "SELECT v FROM "), strings.HasPrefix(sql, "SELECT pg_sleep("):
+		return reply("SELECT v FROM kv")
 	}
 	return append(errorMsg("42601", "syntax error"), ready()...)
 }
