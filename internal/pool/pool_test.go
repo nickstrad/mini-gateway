@@ -219,8 +219,23 @@ func TestOpDecodingIsTotalBoundedAndLocal(t *testing.T) {
 	}
 }
 
-// TestFuzzPoolOpsCostIsBounded proves worst-case fuzz execution stays well
-// below 5 ms so fuzzing runs far above the 100 execs/s floor.
+const (
+	fuzzWorkPerOp   = 64
+	fuzzCostSamples = 300
+)
+
+func checkFuzzWork(t *testing.T, ops []op) {
+	t.Helper()
+	res := runOps(modelConfig(), ops)
+	if res.work < len(ops) {
+		t.Fatalf("work counter did not move: %d units for %d operations\nREPLAY: ops %s", res.work, len(ops), res)
+	}
+	if res.work > fuzzWorkPerOp*len(ops) {
+		t.Fatalf("one execution did %d units of work for %d operations, want at most %d per operation\nREPLAY: ops %s",
+			res.work, len(ops), fuzzWorkPerOp, res)
+	}
+}
+
 func TestFuzzPoolOpsCostIsBounded(t *testing.T) {
 	worst := make([]byte, 0, maxOps*opBytes*2)
 	for i := 0; i < 2*maxOps; i++ {
@@ -230,13 +245,14 @@ func TestFuzzPoolOpsCostIsBounded(t *testing.T) {
 	if len(ops) != maxOps {
 		t.Fatalf("%d operations, want the bound %d", len(ops), maxOps)
 	}
-	start := time.Now()
-	const reps = 200
-	for i := 0; i < reps; i++ {
-		runOps(modelConfig(), ops)
-	}
-	if per := time.Since(start) / reps; per > 5*time.Millisecond {
-		t.Fatalf("one execution took %s, want under 5ms so the target runs far above 100 per second", per)
+	checkFuzzWork(t, ops)
+	r := rand.New(rand.NewPCG(propertySeed, 5))
+	b := make([]byte, maxOps*opBytes)
+	for i := 0; i < fuzzCostSamples; i++ {
+		for j := range b {
+			b[j] = byte(r.IntN(256))
+		}
+		checkFuzzWork(t, decodeOps(b))
 	}
 }
 

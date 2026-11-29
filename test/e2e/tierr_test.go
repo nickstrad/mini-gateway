@@ -651,6 +651,22 @@ func TestTierRDatabaseKilled(t *testing.T) {
 	}
 }
 
+const (
+	slowReaderDropDeadline = 30 * time.Second
+	counterPollPause       = 20 * time.Millisecond
+)
+
+func awaitEngineCounter(t *testing.T, admin, metric string, atLeast int64, within time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	for engineCounter(t, admin, metric) < atLeast {
+		if time.Now().After(deadline) {
+			t.Fatalf("engine %s stayed below %d for %v", metric, atLeast, within)
+		}
+		time.Sleep(counterPollPause)
+	}
+}
+
 // TestTierRSlowReader proves a stalled real reader keeps relay high-water within limits.reply_buffer and is dropped at timeouts.client_write.
 func TestTierRSlowReader(t *testing.T) {
 	env := tierR(t)
@@ -667,7 +683,7 @@ func TestTierRSlowReader(t *testing.T) {
 		}
 	}
 	_ = slow.write(slow.sess.Query(nil, "SELECT repeat('x', 1000) FROM generate_series(1, 50000)"))
-	time.Sleep(3 * time.Second)
+	awaitEngineCounter(t, g.Admin, "clients_dropped", 1, slowReaderDropDeadline)
 	other, err := env.Dial(g, 1, false)
 	if err != nil {
 		t.Fatal(err)
