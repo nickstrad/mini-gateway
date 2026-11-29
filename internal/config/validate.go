@@ -104,6 +104,7 @@ func (f *File) validate(base string) error {
 	add(f.validateBackendTLS(base))
 	add(f.validateTenants())
 	add(f.proxyCaps().Validate())
+	add(f.validateDrainNesting())
 	add(f.validateLease())
 	add(f.validateQueue())
 	add(f.validateObs())

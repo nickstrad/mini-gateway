@@ -201,17 +201,16 @@ func TestFleetTimeoutsNestInsideTheDrainBound(t *testing.T) {
 		if key == "timeouts.queue_wait" {
 			at[key] = "3s"
 		}
-		f := mustParse(t, at)
-		w := strings.Join(f.Warnings(), "\n")
-		if !strings.Contains(w, key+": ") || !strings.Contains(w, "drain (statement deadline + 1s)") {
-			t.Errorf("%s at 3s against a drain bound of 3s: warnings %q", key, w)
+		err := refusedNaming(t, at, key)
+		if !strings.Contains(err.Error(), "drain (statement deadline + 1s)") {
+			t.Errorf("%s at 3s against a drain bound of 3s: %v", key, err)
 		}
 	}
 	quiet := mustParse(t, map[string]any{})
 	if w := strings.Join(quiet.Warnings(), "\n"); strings.Contains(w, "drain") {
 		t.Fatalf("the defaults warn about the drain: %q", w)
 	}
-	below := mustParse(t, map[string]any{"timeouts.statement": "4s", "timeouts.queue_wait": (5*time.Second - time.Nanosecond).String()})
+	below := mustParse(t, map[string]any{"timeouts.statement": "5s", "timeouts.queue_wait": (6*time.Second - time.Nanosecond).String()})
 	if w := strings.Join(below.Warnings(), "\n"); strings.Contains(w, "timeouts.queue_wait") {
 		t.Fatalf("one below the bound warned: %q", w)
 	}
@@ -220,6 +219,18 @@ func TestFleetTimeoutsNestInsideTheDrainBound(t *testing.T) {
 	}
 	if n := len(proxy.DefaultTimeouts().Nesting()); n < 17 {
 		t.Fatalf("%d nesting rows", n)
+	}
+}
+
+func TestFleetDrainNestingRefusesEveryViolationAtOnce(t *testing.T) {
+	_, err := parseEdited(t, map[string]any{"timeouts.statement": "2s", "timeouts.queue_wait": "32s", "timeouts.idle_in_transaction": "32s"})
+	if err == nil {
+		t.Fatal("two waits past the drain bound loaded")
+	}
+	for _, key := range []string{"timeouts.queue_wait:", "timeouts.idle_in_transaction:"} {
+		if !strings.Contains(err.Error(), key) {
+			t.Errorf("the refusal does not name %s: %v", key, err)
+		}
 	}
 }
 
