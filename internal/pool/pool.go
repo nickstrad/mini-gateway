@@ -141,6 +141,7 @@ const (
 	CloseConnectFailed
 	// CloseShutdown means Pool.Shutdown closed the connection.
 	CloseShutdown
+	// CloseDrain means an idle connection was closed while the pool was draining with nothing waiting.
 	CloseDrain
 	// NumCloseReasons is the number of defined CloseReason values.
 	NumCloseReasons

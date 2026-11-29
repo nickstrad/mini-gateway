@@ -94,6 +94,7 @@ const (
 	PlantIgnoreTag
 	// PlantResetClearsSuspect wrongly clears suspect on reset completion without a check (FuzzPoolOps plant).
 	PlantResetClearsSuspect
+	// PlantDrainKeepsIdle disables closing idle connections during a quiet drain (drain canary).
 	PlantDrainKeepsIdle
 )
 

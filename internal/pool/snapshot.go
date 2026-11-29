@@ -68,6 +68,7 @@ type Snapshot struct {
 	LeaseTime     obs.HistogramSnapshot
 	IdleAgeAtLend obs.HistogramSnapshot
 
+	// Draining is 1 while the pool is draining and 0 otherwise.
 	Draining int64
 }
 

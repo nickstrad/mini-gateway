@@ -13,6 +13,8 @@ func drainOps(r *rand.Rand) []op {
 	return ops
 }
 
+// TestPoolDrainAgreesWithTheModel proves randomized operation sequences containing a
+// drain satisfy every pool model invariant across all pool configurations.
 func TestPoolDrainAgreesWithTheModel(t *testing.T) {
 	r := rand.New(rand.NewPCG(propertySeed, 13))
 	drained := 0
@@ -31,6 +33,8 @@ func TestPoolDrainAgreesWithTheModel(t *testing.T) {
 	}
 }
 
+// TestPoolDrainClosesIdleAtOnceAndReleasedOnesAsTheyFreeUp proves Drain closes idle
+// connections immediately and closes lent ones after release and reset.
 func TestPoolDrainClosesIdleAtOnceAndReleasedOnesAsTheyFreeUp(t *testing.T) {
 	cfg := modelConfig()
 	cfg.NoJitter = true
@@ -92,6 +96,8 @@ func TestPoolDrainClosesIdleAtOnceAndReleasedOnesAsTheyFreeUp(t *testing.T) {
 	}
 }
 
+// TestPoolDrainKeepsIdleWhileWorkWaits proves draining retains idle connections and
+// continues dialing while waiting demand remains non-zero.
 func TestPoolDrainKeepsIdleWhileWorkWaits(t *testing.T) {
 	cfg := modelConfig()
 	cfg.NoJitter = true
@@ -111,6 +117,8 @@ func TestPoolDrainKeepsIdleWhileWorkWaits(t *testing.T) {
 	}
 }
 
+// TestPoolDrainPlantIsCaughtByTheModel proves the model detects a pool that fails to
+// close idle connections during a quiet drain.
 func TestPoolDrainPlantIsCaughtByTheModel(t *testing.T) {
 	cfg := modelConfig()
 	cfg.Plant = PlantDrainKeepsIdle
@@ -124,6 +132,8 @@ func TestPoolDrainPlantIsCaughtByTheModel(t *testing.T) {
 	t.Fatal("the model missed a pool that keeps idle connections while draining")
 }
 
+// TestPoolDrainIsNotDecodedFromFuzzInput proves FuzzPoolOps byte decoding never
+// produces opDrain so fuzz inputs remain compatible with non-drain sequences.
 func TestPoolDrainIsNotDecodedFromFuzzInput(t *testing.T) {
 	for b := 0; b < 256; b++ {
 		if decodeOps([]byte{byte(b), 0, 0})[0].kind == opDrain {
