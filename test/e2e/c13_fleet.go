@@ -57,6 +57,7 @@ type FleetArm struct {
 	Direct     bool
 	Instances  int
 	Edits      map[string]any
+	RetryPlant retry.Plant
 }
 
 type EventKind uint8
@@ -92,6 +93,8 @@ type FleetSpec struct {
 	Settle   time.Duration
 	OnStart  func(*FleetResult)
 	FlushAt  []time.Duration
+	Relay    *RelayPlan
+	Watch    func(*FleetResult) error
 }
 
 type FleetResult struct {
@@ -119,6 +122,8 @@ type FleetResult struct {
 	Merged    int
 	Sizes     [][]int64
 	settled   bool
+	Relay     *retryRelay
+	Retry     *FleetRetry
 }
 
 type fleetSample struct {
@@ -222,6 +227,7 @@ func (s FleetSpec) engines() ([]proxy.Config, []*config.File, error) {
 			return nil, nil, fmt.Errorf("instance %d: %w", i, err)
 		}
 		c.Plant |= s.Arm.Plant
+		c.Retry.Plant |= s.Arm.RetryPlant
 		if c.Pool != nil {
 			p := *c.Pool
 			p.Plant |= s.Arm.PoolPlant
@@ -250,15 +256,21 @@ func BuildFleetRun(spec FleetSpec, seed int64, replay string) (*FleetResult, err
 	}
 	fake := fakepg.Config{Rows: spec.Rows, Service: spec.Service, MaxConnections: fakeConns,
 		StatementLog: fakepg.LogConfig{Cap: fleetLogCap}, WriteLog: fakepg.LogConfig{Cap: fleetLogCap}}
-	f, err := proxysim.BuildFleet(proxysim.FleetConfig{Seed: seed, Scenario: spec.Scenario, Replay: replay, Tenants: spec.Tenants,
-		Fake: fake, Engines: engines, Budget: spec.fleetBudget(), Plant: spec.Arm.FleetPlant, DirectClients: spec.Arm.Direct})
+	fc := proxysim.FleetConfig{Seed: seed, Scenario: spec.Scenario, Replay: replay, Tenants: spec.Tenants,
+		Fake: fake, Engines: engines, Budget: spec.fleetBudget(), Plant: spec.Arm.FleetPlant, DirectClients: spec.Arm.Direct}
+	var relay *retryRelay
+	if spec.Relay != nil {
+		relay = newRetryRelay(*spec.Relay)
+		fc.DBAddr, fc.BeforeProxy = retryAddr, relay.listen
+	}
+	f, err := proxysim.BuildFleet(fc)
 	if err != nil {
 		return nil, err
 	}
 	for _, fault := range spec.Faults {
 		f.S.InjectAt(fault)
 	}
-	r := &FleetResult{Spec: spec, Seed: seed, Fleet: f, Files: files}
+	r := &FleetResult{Spec: spec, Seed: seed, Fleet: f, Files: files, Relay: relay}
 	if err := f.S.RegisterInvariant("e2e.fleet-dials", r.watch); err != nil {
 		return nil, err
 	}
@@ -277,6 +289,11 @@ func (r *FleetResult) watch() error {
 	}
 	if r.Spec.Gate != "" {
 		r.watchGate()
+	}
+	if r.Spec.Watch != nil {
+		if err := r.Spec.Watch(r); err != nil {
+			return err
+		}
 	}
 	if r.Spec.Limits {
 		return r.watchLimits()
