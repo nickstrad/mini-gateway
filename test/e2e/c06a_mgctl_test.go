@@ -261,6 +261,21 @@ func (m *mgctlModel) next(r *rand.Rand) mgctlStep {
 		want: []string{"FATAL 28P01", "error-contract row: auth-failed"}, run: func(e mgctl.Env) int { return mgctl.Query(e, bad, "SELECT 1") }}
 }
 
+func mgctlDrainSteps() []mgctlStep {
+	tenant := proxysim.TenantName(0)
+	creds := mgctl.Credentials{User: tenant, Password: proxysim.TenantPassword(tenant), Database: proxysim.Database}
+	return []mgctlStep{
+		{args: []string{"health"}, code: mgctl.ExitAnswered, want: []string{"health: degraded", "draining degraded draining"}, run: mgctl.Health},
+		{args: []string{"stats", "-match", "drain"}, want: []string{"engine draining - gauge 1\n", "engine drain_starts - counter 1\n", "engine drain_complete - gauge 1\n"},
+			run: func(e mgctl.Env) int { return mgctl.Stats(e, mgctl.StatsOptions{Match: "drain"}) }},
+		{args: []string{"query", "-user", tenant, "SELECT 1"}, code: mgctl.ExitAnswered,
+			want: []string{"ERROR 53M05: mini-gateway: instance is draining", "error-contract row: draining", "reached the database: no"},
+			run:  func(e mgctl.Env) int { return mgctl.Query(e, creds, "SELECT 1") }},
+		{args: []string{"stats", "-match", "drain_outcomes"}, want: []string{"engine drain_outcomes outcome=refused_fast counter 1\n"},
+			run: func(e mgctl.Env) int { return mgctl.Stats(e, mgctl.StatsOptions{Match: "drain_outcomes"}) }},
+	}
+}
+
 func squeeze(s string) string {
 	lines := strings.Split(s, "\n")
 	for i, l := range lines {
@@ -279,8 +294,15 @@ func runMgctlModel(t *testing.T, seed int64) string {
 	r := rand.New(rand.NewPCG(uint64(seed), 0x6a))
 	var transcript bytes.Buffer
 	n := 0
+	steps := make([]mgctlStep, 0, mgctlModelSteps+len(mgctlDrainSteps()))
 	for i := 0; i < mgctlModelSteps; i++ {
-		st := m.next(r)
+		steps = append(steps, m.next(r))
+	}
+	steps = append(steps, mgctlDrainSteps()...)
+	for i, st := range steps {
+		if i == mgctlModelSteps {
+			sw.w.Proxy.Post(proxy.Event{Kind: proxy.EvDraining, On: true})
+		}
 		var out, errb bytes.Buffer
 		nonce := "nonce-" + strconv.Itoa(n)
 		n++
@@ -326,7 +348,7 @@ func TestMgctlSeededModelAgainstTheSimulatedGateway(t *testing.T) {
 			if err := os.WriteFile(path, []byte(first), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			for _, cmd := range []string{"$ mgctl health", "$ mgctl query", "[exit 3]"} {
+			for _, cmd := range []string{"$ mgctl health", "$ mgctl query", "[exit 3]", "53M05"} {
 				if !strings.Contains(first, cmd) {
 					t.Fatalf("transcript lacks %q", cmd)
 				}
