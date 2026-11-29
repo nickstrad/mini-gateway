@@ -30,7 +30,10 @@ const (
 	c11ZipfReads     = 30
 	c11ZipfExponent  = 1100
 	c11ZipfSeed      = 11
-	c11LimitAbove    = "2500ms"
+	// c11LimitAbove sets limit.threshold above these gateways' 0.5s and 2s test
+	// reads (and below timeouts.statement) so the adaptive limit stays at its
+	// ceiling while the coalescer is measured.
+	c11LimitAbove = "2500ms"
 )
 
 func c11Setup(t *testing.T, env *RealEnv) {

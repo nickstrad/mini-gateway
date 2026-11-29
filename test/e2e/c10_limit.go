@@ -443,10 +443,16 @@ func limitBaselineSpecs() []LimitSpec {
 	return append(specs, DefaultsSpecs()...)
 }
 
+// limitShortBaselineSpecs returns the cheap scenario subset run by
+// LimitBaseline when run is false, ensuring the rate gate's per-tenant metrics
+// are emitted during short test runs.
 func limitShortBaselineSpecs() []LimitSpec {
 	return []LimitSpec{GateSpec(LimitArmGateOn)}
 }
 
+// LimitBaseline runs seed 1 of every limit and rate-gate arm when run is true,
+// or limitShortBaselineSpecs otherwise, writing CSV output under dir and
+// returning each arm's final snapshot.
 func LimitBaseline(dir string, run bool) ([]obs.InstanceSnapshot, error) {
 	var out []obs.InstanceSnapshot
 	specs := limitShortBaselineSpecs()
