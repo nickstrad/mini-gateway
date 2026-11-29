@@ -102,8 +102,8 @@ func TestFleetRefusesNMoreThanABudgetNamingTheKey(t *testing.T) {
 
 func TestFleetErrorsJoinAndEachNamesItsKey(t *testing.T) {
 	err := refusedNaming(t, map[string]any{"fleet.instances": 4, "fleet.backend_connections": 3, "fleet.connect_rate_per_s": 2,
-		"timeouts.statement": "2s", "timeouts.queue_wait": "3s"}, "fleet.backend_connections")
-	for _, key := range []string{"fleet.connect_rate_per_s:", "timeouts.queue_wait:"} {
+		"pool.max_connecting": -1}, "fleet.backend_connections")
+	for _, key := range []string{"fleet.connect_rate_per_s:", "pool.max_connecting:"} {
 		if !strings.Contains(err.Error(), key) {
 			t.Errorf("%v lacks %s", err, key)
 		}
@@ -197,25 +197,23 @@ func TestFleetTimeoutsNestInsideTheDrainBound(t *testing.T) {
 		t.Fatalf("drain bound %s", got)
 	}
 	for _, key := range []string{"timeouts.queue_wait", "timeouts.idle_in_transaction", "timeouts.client_write", "timeouts.cleanup", "timeouts.reset"} {
-		edits := map[string]any{key: (bound).String(), "timeouts.client_idle": "1h"}
-		if key == "timeouts.reset" || key == "timeouts.cleanup" {
-			edits["timeouts.queue_wait"] = (bound - time.Millisecond).String()
+		at := map[string]any{"timeouts.statement": "2s", key: "3s", "timeouts.queue_wait": "4s"}
+		if key == "timeouts.queue_wait" {
+			at[key] = "3s"
 		}
-		if key == "timeouts.reset" {
-			edits["timeouts.queue_wait"] = (bound + time.Second).String()
+		f := mustParse(t, at)
+		w := strings.Join(f.Warnings(), "\n")
+		if !strings.Contains(w, key+": ") || !strings.Contains(w, "drain (statement deadline + 1s)") {
+			t.Errorf("%s at 3s against a drain bound of 3s: warnings %q", key, w)
 		}
-		err := refusedNaming(t, edits, key)
-		if !strings.Contains(err.Error(), "drain (statement deadline + 1s)") {
-			t.Errorf("%s: %v does not name the drain", key, err)
-		}
-		edits[key] = (bound - time.Nanosecond).String()
-		if key == "timeouts.reset" {
-			edits["timeouts.queue_wait"] = (bound - time.Millisecond).String()
-			edits[key] = (bound - 2*time.Millisecond).String()
-		}
-		if _, err := parseEdited(t, edits); err != nil && strings.Contains(err.Error(), "drain") {
-			t.Errorf("%s one below the bound: %v", key, err)
-		}
+	}
+	quiet := mustParse(t, map[string]any{})
+	if w := strings.Join(quiet.Warnings(), "\n"); strings.Contains(w, "drain") {
+		t.Fatalf("the defaults warn about the drain: %q", w)
+	}
+	below := mustParse(t, map[string]any{"timeouts.statement": "4s", "timeouts.queue_wait": (5*time.Second - time.Nanosecond).String()})
+	if w := strings.Join(below.Warnings(), "\n"); strings.Contains(w, "timeouts.queue_wait") {
+		t.Fatalf("one below the bound warned: %q", w)
 	}
 	if b := (proxy.Timeouts{Statement: time.Duration(1<<63 - 1)}).DrainBound(); b != time.Duration(1<<63-1) {
 		t.Fatalf("drain bound did not saturate: %d", b)

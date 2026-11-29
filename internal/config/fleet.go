@@ -1,8 +1,8 @@
 package config
 
 import (
-	"errors"
 	"strconv"
+	"strings"
 
 	"github.com/nickstrad/mini-gateway/internal/obs/fleetsrc"
 	"github.com/nickstrad/mini-gateway/internal/proxy"
@@ -20,8 +20,16 @@ func (f *File) deriveFleetBudget() {
 	f.Fleet.BackendConnections = p * n
 }
 
-func (f *File) validateFleetDrain() error {
-	return errors.Join(f.poolTimeouts().DrainNestingErrors()...)
+func (f *File) drainWarnings() []string {
+	var out []string
+	for _, err := range f.poolTimeouts().DrainNestingErrors() {
+		msg := err.Error()
+		if i := strings.Index(msg, ": "); i >= 0 {
+			msg = msg[i+2:]
+		}
+		out = append(out, msg+": a drain cuts what still waits at its bound")
+	}
+	return out
 }
 
 func (f *File) fleetWarnings() []string {
@@ -32,7 +40,7 @@ func (f *File) fleetWarnings() []string {
 	if w := f.cancelReserveWarning(); w != "" {
 		out = append(out, w)
 	}
-	return out
+	return append(out, f.drainWarnings()...)
 }
 
 func (f *File) unusedBudgetWarning() string {

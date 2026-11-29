@@ -112,7 +112,6 @@ func (f *File) validate(base string) error {
 	add(f.validateRateGate())
 	add(f.validateCoalesce())
 	add(f.validateRetry())
-	add(f.validateFleetDrain())
 	return errors.Join(errs...)
 }
 
