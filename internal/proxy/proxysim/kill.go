@@ -51,3 +51,27 @@ func (h *Harness) Kill() {
 		}
 	}
 }
+
+func (h *Harness) Drain(done func()) {
+	h.onDrain = done
+	h.l.Close()
+	h.post(proxy.Event{Kind: proxy.EvDraining, On: true})
+}
+
+func (h *Harness) drained() {
+	if h.onDrain == nil || h.dead || !h.Engine.Drained() {
+		return
+	}
+	done := h.onDrain
+	h.onDrain = nil
+	done()
+}
+
+func (h *Harness) Stop() error {
+	h.onDrain = nil
+	h.Shutdown()
+	err := h.Engine.Quiesce()
+	h.dead = true
+	h.wake.Cancel()
+	return err
+}

@@ -58,6 +58,7 @@ type Harness struct {
 	steps   int64
 	overrun int64
 	dead    bool
+	onDrain func()
 }
 
 type side uint8
@@ -240,6 +241,7 @@ func (h *Harness) drain() {
 	h.queue = nil
 	h.readers = nil
 	h.running = false
+	h.drained()
 }
 
 func (h *Harness) execute() {

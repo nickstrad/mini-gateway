@@ -25,9 +25,9 @@ func (d *driver) now() int64 {
 
 func newRun(scenario string, seed int64, fingerprint string, opt Options, clock func() int64) (*Run, error) {
 	run := &Run{RunID: RunID(scenario, seed, opt.Arm)}
-	run.Collector = obs.NewCollector(obs.Config{Instance: Instance, Build: Build, ConfigFingerprint: fingerprint, Detail: !opt.DetailOff})
+	run.Collector = obs.NewCollector(obs.Config{Instance: opt.instance(), Build: Build, ConfigFingerprint: fingerprint, Detail: !opt.DetailOff})
 	cfg := csvflush.Config{Dir: opt.Dir, Strict: true, Clock: clock, Run: csvflush.RunInfo{RunID: run.RunID, Scenario: scenario,
-		Tier: csvflush.TierSim, Seed: seed, Arm: opt.Arm, Instances: 1, Build: Build, ConfigFingerprint: fingerprint}}
+		Tier: csvflush.TierSim, Seed: seed, Arm: opt.Arm, Instances: opt.instances(), Build: Build, ConfigFingerprint: fingerprint}}
 	if opt.CSV != nil {
 		opt.CSV(&cfg)
 	}

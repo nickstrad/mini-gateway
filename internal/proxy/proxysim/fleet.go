@@ -206,3 +206,15 @@ func (f *Fleet) Finish() error {
 	}
 	return f.S.Verify()
 }
+
+func (f *Fleet) Stop(i int) error { return f.Proxies[i].Stop() }
+
+func (f *Fleet) Generations(i int) []*Harness {
+	var out []*Harness
+	for _, h := range f.gone {
+		if h.cfg.Addr == FleetName(i) {
+			out = append(out, h)
+		}
+	}
+	return append(out, f.Proxies[i])
+}

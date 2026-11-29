@@ -45,6 +45,8 @@ type Options struct {
 	CSV       func(*csvflush.Config)
 	Prom      promtext.Config
 	Replay    string
+	Instance  string
+	Instances int
 }
 
 // Run captures the world result, collector, final snapshot, CSV directory, and
