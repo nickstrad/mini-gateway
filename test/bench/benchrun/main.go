@@ -434,7 +434,10 @@ func loadArgs(l loadSpec, addr string, rate, seed int64) []string {
 		"-profile", l.Profile, "-conns", strconv.Itoa(l.Conns), "-keys", strconv.Itoa(max(l.Keys, 1)), "-seed", itoa(seed),
 		"-late-after", l.LateAfter.String(), "-max-outstanding", strconv.Itoa(l.MaxOutstanding), "-drain", l.Drain.String(), "-quiet"}
 	if l.Profile != "noisy" {
-		args = append(args, "-tenants", strconv.Itoa(l.Tenants), "-rate", itoa(rate))
+		args = append(args, "-tenants", strconv.Itoa(l.Tenants))
+	}
+	if l.Profile != "noisy" && l.Profile != "storm" {
+		args = append(args, "-rate", itoa(rate))
 	}
 	if l.ReadFrom != "" {
 		args = append(args, "-read-from", l.ReadFrom)
@@ -573,7 +576,7 @@ func (c *campaign) runOne(b benchSpec, arm armSpec, rep int, orderSeed int64) ma
 	base := time.Now()
 	sleepCtx(c.ctx, b.Settle)
 	pgs := startPGSampler(c.pg, base)
-	args := append(loadArgs(l, addr, rate, planSeed), "-duration", l.Duration.String(), "-csv-dir", filepath.Join(dir, "lg"),
+	args := append(loadArgs(l, addr, rate, planSeed), "-duration", time.Duration(plan.DurationNs).String(), "-csv-dir", filepath.Join(dir, "lg"),
 		"-scenario", scenario, "-arm", arm.Name, "-run-id", c.id+"/"+b.ID+"/"+arm.Name+"/r"+strconv.Itoa(rep), "-summary-json", filepath.Join(dir, "summary.json"))
 	if l.Profile == "storm" {
 		args = append(args, "-storm-cycles", strconv.Itoa(l.StormCycles), "-storm-period", l.StormPeriod.String())

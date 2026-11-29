@@ -108,7 +108,7 @@ func TestLoadArgsCarryEveryShapeFlag(t *testing.T) {
 		for _, a := range b.Arms {
 			args := strings.Join(loadArgs(a.Load, "127.0.0.1:1", 100, 3), " ")
 			for flag, want := range map[string]bool{"-read-from": a.Load.ReadFrom != "", "-zipf-exponent": a.Load.Zipf > 0, "-noisy": a.Load.Noisy != "",
-				"-sleep-from": a.Load.SleepFrom != "", "-rate": a.Load.Profile != "noisy", "-dial-at-once": a.Load.DialAtOnce > 0} {
+				"-sleep-from": a.Load.SleepFrom != "", "-rate": a.Load.Profile != "noisy" && a.Load.Profile != "storm", "-dial-at-once": a.Load.DialAtOnce > 0} {
 				if strings.Contains(args, flag+" ") != want {
 					t.Fatalf("%s/%s: %s present %v, want %v: %s", b.ID, a.Name, flag, !want, want, args)
 				}

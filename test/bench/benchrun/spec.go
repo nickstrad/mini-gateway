@@ -122,7 +122,7 @@ func benches() []benchSpec {
 		Warmup: 3 * time.Second, Settle: 2 * time.Second, Capacity: "calib", Counter: "zipf-reads", Pilot: true}
 
 	noisy := loadSpec{Profile: "noisy", Conns: 64, Noisy: "800:20000,20:10000", SleepFrom: stalledRelation, Duration: 15 * time.Second,
-		LateAfter: 25 * time.Millisecond, MaxOutstanding: 64, Drain: 5 * time.Second, TLS: tlsOff}
+		LateAfter: 25 * time.Millisecond, MaxOutstanding: 1024, Drain: 5 * time.Second, TLS: tlsOff}
 	full := armSpec{Name: "full-timeout", Kind: kindArm, Edit: editFull, Gateway: gw(8, nil), Load: noisy, Baseline: true}
 	fullCL := armSpec{Name: "full-control-law", Kind: kindArm, Edit: editFull, Gateway: gw(8, map[string]any{"queue": map[string]any{"rule": "control-law"}}),
 		Load: noisy, Baseline: true}
