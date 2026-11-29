@@ -260,6 +260,8 @@ func TestCryptoRandomVaries(t *testing.T) {
 	}
 }
 
+// TestCheckPrintsEveryRemainder proves -check exits 0 and prints one warning line
+// for every fleet division remainder and cancel-connection warning.
 func TestCheckPrintsEveryRemainder(t *testing.T) {
 	path := exampleConfig(t, func(s string) string {
 		s = strings.Replace(s, `"pool": {"connections": 4}`, `"pool": {"max_cancels": 30}`, 1)

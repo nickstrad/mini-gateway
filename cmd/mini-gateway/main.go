@@ -66,6 +66,10 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, signalContext))
 }
 
+// signalContext returns two contexts driven by a single signal registration: the
+// first SIGTERM or SIGINT cancels drain, and a second cancels stop. Keeping one
+// buffered channel registered avoids any gap where a back-to-back second signal
+// could be missed between handler setups.
 func signalContext() (drain, stop context.Context, cancel context.CancelFunc) {
 	drain, drainNow := context.WithCancel(context.Background())
 	stop, stopNow := context.WithCancel(context.Background())
