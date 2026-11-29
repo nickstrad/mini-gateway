@@ -1,6 +1,7 @@
 package simrun_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/nickstrad/mini-gateway/internal/obs"
@@ -10,6 +11,8 @@ import (
 // TestEveryDeclaredMetricIsEmittedAndEveryEmittedOneDocumented proves every
 // metric exported by baseline runs is in catalog.Registry (docs/csv-schema.md)
 // and every catalog metric is emitted by at least one baseline run.
+var realProcessOnly = []string{obs.ComponentProcess}
+
 func TestEveryDeclaredMetricIsEmittedAndEveryEmittedOneDocumented(t *testing.T) {
 	baselineRuns(t)
 	reg, err := catalog.Registry()
@@ -37,6 +40,9 @@ func TestEveryDeclaredMetricIsEmittedAndEveryEmittedOneDocumented(t *testing.T) 
 	}
 	var quiet []string
 	for _, d := range reg.All() {
+		if slices.Contains(realProcessOnly, d.Component) {
+			continue
+		}
 		if !emitted[key{d.Component, d.Name}] {
 			t.Errorf("%s.%s is declared but never emitted by any baseline run", d.Component, d.Name)
 		}

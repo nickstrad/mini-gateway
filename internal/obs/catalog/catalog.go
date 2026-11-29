@@ -16,6 +16,7 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs/enginesrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/fleetsrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/poolsrc"
+	"github.com/nickstrad/mini-gateway/internal/obs/procsrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/retrysrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/simsrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/wiresrc"
@@ -62,6 +63,9 @@ func Registry() (*obs.Registry, error) {
 		return nil, err
 	}
 	if err := reg.Declare(obs.ComponentFleet, fleetsrc.Metrics()...); err != nil {
+		return nil, err
+	}
+	if err := reg.Declare(obs.ComponentProcess, procsrc.Metrics()...); err != nil {
 		return nil, err
 	}
 	return &reg, nil

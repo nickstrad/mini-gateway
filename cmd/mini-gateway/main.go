@@ -24,6 +24,7 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs"
 	"github.com/nickstrad/mini-gateway/internal/obs/enginesrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/fleetsrc"
+	"github.com/nickstrad/mini-gateway/internal/obs/procsrc"
 	"github.com/nickstrad/mini-gateway/internal/pgwire"
 	"github.com/nickstrad/mini-gateway/internal/proxy"
 	"github.com/nickstrad/mini-gateway/internal/shell"
@@ -226,7 +227,7 @@ func shellConfig(f *config.File, engine *proxy.Engine, ln, admin net.Listener) s
 			fleet := f.FleetSnapshot()
 			return errors.Join(enginesrc.Register(c, engine, sh), c.Register(fleetsrc.Source(func() fleetsrc.Snapshot { return fleet })))
 		},
-		HealthRules: enginesrc.HealthRules(),
+		HealthRules: append(enginesrc.HealthRules(), procsrc.HealthRules()...),
 		KeepAlive:   f.KeepAlive(),
 	}
 }

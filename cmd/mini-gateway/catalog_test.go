@@ -62,6 +62,7 @@ func TestEveryMetricTheBinaryExportsIsInTheCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	components := map[string]int{}
+	process := map[string]bool{}
 	for _, seq := range seqs {
 		s := run.Snapshot(f.Instance, seq)
 		for _, p := range s.Points {
@@ -69,6 +70,9 @@ func TestEveryMetricTheBinaryExportsIsInTheCatalog(t *testing.T) {
 				t.Errorf("%s.%s is exported by the binary but not in the catalog (docs/csv-schema.md)", p.Component, p.Metric)
 			}
 			components[p.Component]++
+			if p.Component == obs.ComponentProcess {
+				process[p.Metric] = true
+			}
 		}
 		for _, h := range s.Hists {
 			if _, ok := reg.Lookup(h.Component, h.Metric); !ok {
@@ -76,9 +80,14 @@ func TestEveryMetricTheBinaryExportsIsInTheCatalog(t *testing.T) {
 			}
 		}
 	}
-	for _, c := range []string{obs.ComponentEngine, obs.ComponentObs} {
+	for _, c := range []string{obs.ComponentEngine, obs.ComponentObs, obs.ComponentProcess} {
 		if components[c] == 0 {
 			t.Errorf("component %s exported nothing: %v", c, components)
+		}
+	}
+	for _, d := range reg.All() {
+		if d.Component == obs.ComponentProcess && !process[d.Name] {
+			t.Errorf("%s.%s is in the catalog but the binary never exports it", d.Component, d.Name)
 		}
 	}
 	t.Logf("points by component over %d flushes: %v", len(seqs), components)
