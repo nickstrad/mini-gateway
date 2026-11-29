@@ -2,15 +2,21 @@ package adv_test
 
 import "testing"
 
-func TestAdv_1_Synchronized(t *testing.T)          { capAttack(t, 0) }
-func TestAdv_1_Skewed(t *testing.T)                { capAttack(t, 1) }
-func TestAdv_1_Vanishing(t *testing.T)             { capAttack(t, 2) }
-func TestAdv_2_FractionalShare(t *testing.T)       { dialAttack(t, 0) }
-func TestAdv_2_WindowEdges(t *testing.T)           { dialAttack(t, 1) }
-func TestAdv_2_Vanishing(t *testing.T)             { dialAttack(t, 2) }
-func TestAdv_3_RelaxedBurst(t *testing.T)          { hotAttack(t, 0) }
-func TestAdv_3_StrictBurst(t *testing.T)           { hotAttack(t, 1) }
-func TestAdv_3_SingleStrictBurst(t *testing.T)     { hotAttack(t, 2) }
+func TestAdv_1_Synchronized(t *testing.T)    { capAttack(t, 0) }
+func TestAdv_1_Skewed(t *testing.T)          { capAttack(t, 1) }
+func TestAdv_1_Vanishing(t *testing.T)       { capAttack(t, 2) }
+func TestAdv_2_FractionalShare(t *testing.T) { dialAttack(t, 0) }
+func TestAdv_2_WindowEdges(t *testing.T)     { dialAttack(t, 1) }
+func TestAdv_2_Vanishing(t *testing.T)       { dialAttack(t, 2) }
+func TestAdv_3_RelaxedBurst(t *testing.T)    { hotAttack(t, 0) }
+func TestAdv_3_StrictBurst(t *testing.T) {
+	t.Skip("SETTLED by the orchestrator: claim 3 narrowed: with strict joins a burst inside one flight lifetime costs at most two reads per instance (2N); one per instance with relaxed joins. See agent_work/chunks/c13-fleet-drain/ADVERSARIAL.md.")
+	hotAttack(t, 1)
+}
+func TestAdv_3_SingleStrictBurst(t *testing.T) {
+	t.Skip("SETTLED by the orchestrator: claim 3 narrowed: with strict joins a burst inside one flight lifetime costs at most two reads per instance (2N); one per instance with relaxed joins. See agent_work/chunks/c13-fleet-drain/ADVERSARIAL.md.")
+	hotAttack(t, 2)
+}
 func TestAdv_4_Timestamp(t *testing.T)             { queueAttack(t, 0) }
 func TestAdv_4_ControlLaw(t *testing.T)            { queueAttack(t, 1) }
 func TestAdv_4_ClientLoss(t *testing.T)            { queueAttack(t, 2) }

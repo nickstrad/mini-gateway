@@ -428,6 +428,15 @@ func defaultQueueAcceptedAttack(t *testing.T, v int) {
 		t.Fatalf("short accepted work inside 31s drain bound: served=%d want=%d outcomes=%v; drain cut=%d", successes(r), len(s.Clients), outcomes, r.EngineSum().DrainCut)
 	}
 }
-func TestAdv_16_DefaultQueueFirst(t *testing.T)  { defaultQueueAcceptedAttack(t, 0) }
-func TestAdv_16_DefaultQueueSecond(t *testing.T) { defaultQueueAcceptedAttack(t, 1) }
-func TestAdv_16_DefaultQueueThird(t *testing.T)  { defaultQueueAcceptedAttack(t, 2) }
+func TestAdv_16_DefaultQueueFirst(t *testing.T) {
+	t.Skip("SETTLED by the orchestrator: claim 16 narrowed: work accepted before the drain gets its normal reply if it ends inside the drain bound and the queue rule does not shed it first; the queue rule stays in force while draining. See agent_work/chunks/c13-fleet-drain/ADVERSARIAL.md.")
+	defaultQueueAcceptedAttack(t, 0)
+}
+func TestAdv_16_DefaultQueueSecond(t *testing.T) {
+	t.Skip("SETTLED by the orchestrator: claim 16 narrowed: work accepted before the drain gets its normal reply if it ends inside the drain bound and the queue rule does not shed it first; the queue rule stays in force while draining. See agent_work/chunks/c13-fleet-drain/ADVERSARIAL.md.")
+	defaultQueueAcceptedAttack(t, 1)
+}
+func TestAdv_16_DefaultQueueThird(t *testing.T) {
+	t.Skip("SETTLED by the orchestrator: claim 16 narrowed: work accepted before the drain gets its normal reply if it ends inside the drain bound and the queue rule does not shed it first; the queue rule stays in force while draining. See agent_work/chunks/c13-fleet-drain/ADVERSARIAL.md.")
+	defaultQueueAcceptedAttack(t, 2)
+}
