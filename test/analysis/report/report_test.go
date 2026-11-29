@@ -780,3 +780,222 @@ func TestReportMissingWholeFlushFails(t *testing.T) {
 		wantFailure(t, runReport(t, nil, root), "structure: schema guard", "run "+loadRun+": run.csv says 2 flushes, metrics.csv has 1")
 	}
 }
+
+const fleetRun = "fleet-demo/1/base"
+
+func fleetRoot(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	copyTree(t, testdata(t, "fleet-runs"), root)
+	return root
+}
+
+func fleetDir(root string) string {
+	return filepath.Join(root, filepath.FromSlash(fleetRun))
+}
+
+func editFile(t *testing.T, file string, edit func(string) string) {
+	t.Helper()
+	b, err := os.ReadFile(file)
+	must(t, err)
+	must(t, os.WriteFile(file, []byte(edit(string(b))), 0o644))
+}
+
+func dropInstance(t *testing.T, file, instance string) {
+	t.Helper()
+	editFile(t, file, func(s string) string {
+		var keep []string
+		for _, l := range strings.Split(s, "\n") {
+			if f := strings.Split(l, ","); len(f) > 4 && f[4] == instance {
+				continue
+			}
+			keep = append(keep, l)
+		}
+		return strings.Join(keep, "\n")
+	})
+}
+
+const fleetTable = "| metric                                 | rule | sim-1 | sim-2 | sim-3 | fleet | merge.csv |\n" +
+	"|----------------------------------------|------|-------|-------|-------|-------|-----------|\n" +
+	"| engine requests received               | sum  | 200   | 150   | 176   | 526   | 526       |\n" +
+	"| engine requests completed              | sum  | 200   | 145   | 176   | 521   | 521       |\n" +
+	"| engine requests shed                   | sum  | 0     | 3     | 0     | 3     | 3         |\n" +
+	"| engine refused fast while draining     | sum  | 0     | 4     | 0     | 4     | 4         |\n" +
+	"| engine clients cut                     | sum  | 0     | 0     | 1     | 1     | 1         |\n" +
+	"| engine database connections open, peak | max  | 3     | 5     | 4     | 5     | 5         |\n" +
+	"| pool dials                             | sum  | 3     | 5     | 4     | 12    | 12        |\n"
+
+func TestReportFleetSectionGolden(t *testing.T) {
+	requireDuckDB(t)
+	t.Parallel()
+	r := runReport(t, nil, fleetRoot(t))
+	if r.code != 0 {
+		t.Fatalf("exit status %d\n%s", r.code, r.out)
+	}
+	if err := checkVerdict(r); err != nil {
+		t.Fatal(err)
+	}
+	if l := lastLine(r.out); l != "VERDICT: PASS (9 checks over 1 run; 1 scenario has no assertions)" {
+		t.Fatalf("verdict line %q", l)
+	}
+	fleet := section(r.out, "4.10 Fleet runs: per instance and merged totals\n", "5. ")
+	if !strings.Contains(fleet, "Run "+fleetRun+": scenario fleet-demo, 3 instances (sim-1, sim-2, sim-3); run.csv says 3 instances\n\n"+fleetTable) {
+		t.Fatalf("section 4.10 lacks the fleet table:\n%s", fleet)
+	}
+	for _, row := range []string{"fleet: instances", "fleet: merge"} {
+		if !regexp.MustCompile(`(?m)^\| ` + regexp.QuoteMeta(row) + ` .*\| PASS +\|$`).MatchString(r.out) {
+			t.Fatalf("verdict table has no PASS row for %s\n%s", row, r.out)
+		}
+	}
+	if strings.Contains(r.out, os.TempDir()) || strings.Contains(r.out, repoRoot(t)) {
+		t.Fatalf("output names an absolute path\n%s", r.out)
+	}
+	again := runReport(t, nil, fleetRoot(t))
+	if again.out != r.out || again.code != r.code {
+		t.Fatalf("a second report over a copy of the same runs differs:\n%s", firstDiff(r.out, again.out))
+	}
+	if err := golden(t, "fleet.golden", r.out, updating()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReportSingleInstanceRunsHaveNoFleetSection(t *testing.T) {
+	requireDuckDB(t)
+	t.Parallel()
+	r := runReport(t, nil, testdata(t, "load-errors"))
+	if r.code != 0 {
+		t.Fatalf("exit status %d\n%s", r.code, r.out)
+	}
+	for _, banned := range []string{"4.10", "fleet", "Fleet"} {
+		if strings.Contains(r.out, banned) {
+			t.Fatalf("output of a single-instance run mentions %q\n%s", banned, r.out)
+		}
+	}
+}
+
+func TestReportFleetMissingInstanceFails(t *testing.T) {
+	requireDuckDB(t)
+	t.Parallel()
+	root := fleetRoot(t)
+	dropInstance(t, filepath.Join(fleetDir(root), "metrics.csv"), "sim-3")
+	dropInstance(t, filepath.Join(fleetDir(root), "histograms.csv"), "sim-3")
+	r := runReport(t, nil, root)
+	wantFailure(t, r, "fleet: instances", fleetRun+": 2 distinct instances in metrics.csv (sim-1,sim-2), run.csv says 3\n")
+	if !strings.Contains(section(r.out, "4.10 ", "5. "), "Run "+fleetRun+": scenario fleet-demo, 2 instances (sim-1, sim-2); run.csv says 3 instances\n") {
+		t.Fatalf("section 4.10 does not name the instances found\n%s", r.out)
+	}
+}
+
+func TestReportFleetDeclaredInstancesWithOneSeenFails(t *testing.T) {
+	requireDuckDB(t)
+	t.Parallel()
+	root := loadRoot(t)
+	editFile(t, filepath.Join(root, loadRun, "run.csv"), func(s string) string {
+		rows, err := csv.NewReader(strings.NewReader(s)).ReadAll()
+		must(t, err)
+		rows[1][6] = "2"
+		var out bytes.Buffer
+		must(t, csv.NewWriter(&out).WriteAll(rows))
+		return out.String()
+	})
+	wantFailure(t, runReport(t, nil, root), "fleet: instances", loadRun+": 1 distinct instances in metrics.csv (loadgen-1), run.csv says 2\n")
+}
+
+func TestReportFleetMutatedMergeRowFails(t *testing.T) {
+	requireDuckDB(t)
+	t.Parallel()
+	const received = fleetRun + ",engine,requests_received,counter,sum,,,,,526"
+	root := fleetRoot(t)
+	replaceLine(t, filepath.Join(fleetDir(root), "merge.csv"), received, strings.Replace(received, ",526", ",527", 1))
+	r := runReport(t, nil, root)
+	wantFailure(t, r, "fleet: merge", fleetRun+": engine.requests_received [|||]: merge.csv 527, SQL 526\n")
+	if !strings.Contains(section(r.out, "4.10 ", "5. "), "| engine requests received               | sum  | 200   | 150   | 176   | 526   | 527       |\n") {
+		t.Fatalf("section 4.10 does not show the mutated merge.csv value\n%s", r.out)
+	}
+	const peak = fleetRun + ",engine,database_open_peak,gauge,max,,,,,5"
+	rule := fleetRoot(t)
+	replaceLine(t, filepath.Join(fleetDir(rule), "merge.csv"), peak, strings.Replace(peak, ",max,", ",sum,", 1))
+	wantFailure(t, runReport(t, nil, rule), "fleet: merge", fleetRun+": engine.database_open_peak [|||]: merge.csv 5, SQL 5, merge rule sum where max belongs\n")
+}
+
+func TestReportFleetMergeRowMissingOrExtraFails(t *testing.T) {
+	requireDuckDB(t)
+	t.Parallel()
+	const dials = fleetRun + ",pool,dials,counter,sum,,,,,12"
+	root := fleetRoot(t)
+	editFile(t, filepath.Join(fleetDir(root), "merge.csv"), func(s string) string {
+		return strings.Replace(s, dials+"\n", "", 1)
+	})
+	wantFailure(t, runReport(t, nil, root), "fleet: merge", fleetRun+": pool.dials [|||]: merge.csv (no row), SQL 12\n")
+	extra := fleetRoot(t)
+	editFile(t, filepath.Join(fleetDir(extra), "merge.csv"), func(s string) string {
+		return s + fleetRun + ",engine,cut,counter,sum,,hang,,,7\n"
+	})
+	wantFailure(t, runReport(t, nil, extra), "fleet: merge", fleetRun+": engine.cut [|hang||]: merge.csv 7, SQL (no row)\n")
+}
+
+func TestReportFleetUsesEachInstancesLastFlush(t *testing.T) {
+	requireDuckDB(t)
+	t.Parallel()
+	root := fleetRoot(t)
+	editFile(t, filepath.Join(fleetDir(root), "metrics.csv"), func(s string) string {
+		var keep []string
+		for _, l := range strings.Split(s, "\n") {
+			f := strings.Split(l, ",")
+			if len(f) > 4 && f[2] == "1" && f[4] == "sim-3" {
+				continue
+			}
+			keep = append(keep, l)
+		}
+		return strings.Join(keep, "\n")
+	})
+	const early = "1," + fleetRun + ",0,0,sim-3,engine,requests_received,counter,,,,,0"
+	replaceLine(t, filepath.Join(fleetDir(root), "metrics.csv"), early, strings.Replace(early, ",,,,,0", ",,,,,40", 1))
+	r := runReport(t, nil, root)
+	if !strings.Contains(section(r.out, "4.10 ", "5. "), "| engine requests received               | sum  | 200   | 150   | 40    | 390   |") {
+		t.Fatalf("sim-3 is not counted at the value of its own last flush\n%s", r.out)
+	}
+}
+
+func TestReportFleetRunWithoutMergeCsvIsShown(t *testing.T) {
+	requireDuckDB(t)
+	t.Parallel()
+	root := fleetRoot(t)
+	must(t, os.Remove(filepath.Join(fleetDir(root), "merge.csv")))
+	must(t, os.Remove(filepath.Join(fleetDir(root), "merge_hist.csv")))
+	r := runReport(t, nil, root)
+	if r.code != 0 {
+		t.Fatalf("exit status %d\n%s", r.code, r.out)
+	}
+	if err := checkVerdict(r); err != nil {
+		t.Fatal(err)
+	}
+	fleet := section(r.out, "4.10 ", "5. ")
+	if !strings.Contains(fleet, "run.csv says 3 instances; no merge.csv beside it\n") || !strings.Contains(fleet, "| 526   | -         |\n") {
+		t.Fatalf("section 4.10 does not say the run has no merge.csv\n%s", fleet)
+	}
+	if !regexp.MustCompile(`(?m)^\| fleet: merge .*\| 0 disagreeing rows over 0 merge.csv files; 1 fleet runs without one +\|`).MatchString(r.out) {
+		t.Fatalf("fleet: merge row does not count the missing merge.csv\n%s", r.out)
+	}
+}
+
+func TestReportFleetScenarioMergeSQLReadsItsMergeCsv(t *testing.T) {
+	requireDuckDB(t)
+	t.Parallel()
+	root := fleetRoot(t)
+	editFile(t, filepath.Join(fleetDir(root), "run.csv"), func(s string) string {
+		return strings.Replace(s, ",fleet-demo,", ",fleet-results,", 1)
+	})
+	r := runReport(t, nil, root)
+	if strings.Contains(r.out, "NULL list") || strings.Contains(r.out, "DuckDB error") {
+		t.Fatalf("a scenario's merge.sql does not get its runs' files\n%s", r.out)
+	}
+	if !regexp.MustCompile(`(?m)^\| fleet-results/merge.sql .*\| PASS +\|$`).MatchString(r.out) {
+		t.Fatalf("no PASS row for fleet-results/merge.sql\n%s", r.out)
+	}
+	replaceLine(t, filepath.Join(fleetDir(root), "merge.csv"), fleetRun+",engine,requests_shed,counter,sum,,,,,3", fleetRun+",engine,requests_shed,counter,sum,,,,,4")
+	bad := runReport(t, nil, root)
+	if !regexp.MustCompile(`(?m)^\| fleet-results/merge.sql .*\| FAIL +\|$`).MatchString(bad.out) {
+		t.Fatalf("a mutated merge.csv does not fail fleet-results/merge.sql\n%s", bad.out)
+	}
+}
