@@ -39,6 +39,9 @@ func (o *orderListener) Close() error {
 
 func boundLeft(s *Shell) bool { return s.dr.bound != nil && s.dr.bound.Stop() }
 
+// TestDrainWithNothingInProgressPublishesAndClosesTheListenerBeforeItEnds proves
+// beginDrain publishes degraded health, closes the listener, and stops the bound
+// timer before marking an empty drain complete.
 func TestDrainWithNothingInProgressPublishesAndClosesTheListenerBeforeItEnds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var o *orderListener
@@ -61,6 +64,8 @@ func TestDrainWithNothingInProgressPublishesAndClosesTheListenerBeforeItEnds(t *
 	})
 }
 
+// TestDrainSecondSignalStopsTheBoundTimer proves aborting a drain via stop stops the
+// shell's drain-bound timer cleanly.
 func TestDrainSecondSignalStopsTheBoundTimer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := startDrainShell(t, nil, false)
@@ -105,6 +110,8 @@ func connectUnread(t *testing.T, l *pipeListener, tenant int) *pipeClient {
 	return p
 }
 
+// TestDrainEndWritesTheLastRepliesBeforeItCloses proves a naturally ending drain
+// waits for a slow-reading client to receive its final reply before closing sockets.
 func TestDrainEndWritesTheLastRepliesBeforeItCloses(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := startDrainShell(t, nil, false)
@@ -132,6 +139,8 @@ func TestDrainEndWritesTheLastRepliesBeforeItCloses(t *testing.T) {
 	})
 }
 
+// TestDrainEndAtTheBoundWaitsForNoWrite proves reaching the drain bound exits
+// immediately without waiting further for unread client replies.
 func TestDrainEndAtTheBoundWaitsForNoWrite(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := startDrainShell(t, func(c *proxy.Config) {
@@ -151,6 +160,8 @@ func TestDrainEndAtTheBoundWaitsForNoWrite(t *testing.T) {
 	})
 }
 
+// TestDrainSecondSignalInterruptsFinalReplyFlush proves cancelling stop interrupts
+// flushClients while waiting on a blocked client writer.
 func TestDrainSecondSignalInterruptsFinalReplyFlush(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := startDrainShell(t, nil, false)
@@ -170,6 +181,8 @@ func TestDrainSecondSignalInterruptsFinalReplyFlush(t *testing.T) {
 	})
 }
 
+// TestDrainSecondSignalInterruptsAdminShutdown proves cancelling stop aborts an
+// active HTTP handler during admin server shutdown instead of waiting for its timeout.
 func TestDrainSecondSignalInterruptsAdminShutdown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := startDrainShell(t, nil, false)

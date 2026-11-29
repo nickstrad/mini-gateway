@@ -157,6 +157,9 @@ func checkOf(h obs.Health, name string) obs.CheckResult {
 	return obs.CheckResult{}
 }
 
+// TestDrainSignalDegradesHealthClosesTheListenerAndRefusesNewWorkUntilWorkEnds proves
+// cancelling drain degrades health, closes the listener, refuses new idle work with
+// 53M05, waits for queued work to finish, and exits with zero leaked goroutines.
 func TestDrainSignalDegradesHealthClosesTheListenerAndRefusesNewWorkUntilWorkEnds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := startDrainShell(t, nil, false)
@@ -200,6 +203,8 @@ func TestDrainSignalDegradesHealthClosesTheListenerAndRefusesNewWorkUntilWorkEnd
 	})
 }
 
+// TestDrainEndsAtTheBoundAndCountsTheCut proves a drain with work outlasting the bound
+// exits at the exact DrainBound instant and counts the unfinished request as cut.
 func TestDrainEndsAtTheBoundAndCountsTheCut(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := startDrainShell(t, func(c *proxy.Config) {
@@ -227,6 +232,8 @@ func TestDrainEndsAtTheBoundAndCountsTheCut(t *testing.T) {
 	})
 }
 
+// TestDrainSecondSignalStopsAtOnce proves cancelling stop during a drain exits
+// immediately without waiting for queued work or the bound.
 func TestDrainSecondSignalStopsAtOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := startDrainShell(t, nil, false)
@@ -245,6 +252,8 @@ func TestDrainSecondSignalStopsAtOnce(t *testing.T) {
 	})
 }
 
+// TestDrainWithNothingInProgressExitsAtOnce proves draining with only an idle client
+// closes the idle client and exits immediately.
 func TestDrainWithNothingInProgressExitsAtOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := startDrainShell(t, nil, false)
@@ -257,6 +266,8 @@ func TestDrainWithNothingInProgressExitsAtOnce(t *testing.T) {
 	})
 }
 
+// TestDrainListenerLeftOpenIsCaught proves the keepOpen test fault keeps the listener
+// accepting dials during drain so listener-closure assertions detect it.
 func TestDrainListenerLeftOpenIsCaught(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := startDrainShell(t, nil, true)
@@ -273,6 +284,8 @@ func TestDrainListenerLeftOpenIsCaught(t *testing.T) {
 	})
 }
 
+// TestDrainAdminAnswersAndHealthzStays200 proves /healthz stays HTTP 200 and reports
+// the draining check while the shell is draining.
 func TestDrainAdminAnswersAndHealthzStays200(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := startDrainShell(t, nil, false)

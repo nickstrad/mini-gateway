@@ -121,6 +121,8 @@ func (s *Shell) stopAdmin(stop context.Context) {
 		}
 		return
 	}
+	// Derive from stop so a second signal interrupts graceful HTTP shutdown
+	// and falls back to immediate Close instead of waiting out adminShutdownTimeout.
 	ctx, cancel := context.WithTimeout(stop, adminShutdownTimeout)
 	defer cancel()
 	if err := s.admin.Shutdown(ctx); err != nil {
