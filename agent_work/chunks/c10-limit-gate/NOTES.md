@@ -891,6 +891,18 @@ because `proxy.Config`'s zero value keeps them (decision 3).
 13. The limit's fall on a stall shows only when the normal round trips stay under the threshold. Under a flood
     that keeps the database saturated (claim 7's shape) the limit oscillates on the flood itself, and a stall
     adds little to that.
+14. **A workload whose statements are all slower than `limit.threshold` holds the limit at its floor for as
+    long as it runs.** Every completion is then a latency sample over the threshold, so the limit falls by one
+    decrease per `limit.min_interval` to `limit.floor`. It never gets the sample at or under the threshold that an
+    increase needs, so it stays at the floor while such statements run and through any idle time after them. It
+    rises only once statements finish under the threshold again with `2 x in flight >= limit`. Under the shipped
+    defaults (threshold `min(100ms, timeouts.statement / 2)`, floor `min(2, pool.connections)`), any workload of
+    statements over 100 ms on a pool of more than 2 connections runs at 2 leases, and the queue rule sheds
+    the backlog (53M01) instead of letting it wait. It does not apply when `pool.connections <= 2` (the floor
+    equals the ceiling). Avoid it by setting `limit.threshold` above the workload's normal statement time (it
+    must stay below `timeouts.statement`). Shown in tier S by
+    `TestScenarioLimitSlowStatementsHoldTheLimitAtItsFloorUnlessTheThresholdIsAboveThem` and
+    `TestScenarioLimitSlowStatementsUnderTheShippedDefaultsShedAndTheLimitRecovers` (gate repair, 2026-11-29).
 
 ## Fuzz targets
 
@@ -986,3 +998,212 @@ and the NOTES commit after them.
 | 8 MINOR: dead arm and factual slips | yes | **fixed**: `LimitArmFIFOStatic` removed (`9945d77`); `adaptive-limit.md` now says `Shutdown` calls `Gate.Close()` and 7.5x, not 9x; `extra.sh` names only the interval plant (`488c53f`). (e), `limitConfig()` overriding `Limit.Threshold` for Go callers: declined, it is the decided single source (open point 6) and is documented |
 | Found by the 200-seed sweep: seed 198, the limit rose at 400.11 ms in the heavy arms | yes, replayed alone | **fixed (the check)** in `ed2652e`: a reply already on the wire when the stall began; the no-rise window now starts 1 ms in, Go and SQL; seeds 198 to 200 and 1 to 4 re-run green |
 | Attack `TestAdv_14_LazyEvictionFourArrivalPromise` (BROKEN) | yes: 24 old states left after 4 arrivals | **narrowed**: claim 14 (see "Narrowed claims" 1); the attack asserts the old wording and is left failing |
+
+## Gate repair (2026-11-29)
+
+Brief: `/root/briefs/zgateway-p2-c10-gate-repair.md`. Landing gate stage G6 failed on
+`TestTierRCoalesceHotKey` (chunk 11), arm `off`.
+
+### Diagnosis (step 1)
+
+Reproduced alone on a quiet machine (load about 0.7), with only `TestTierRCoalesceHotKey` running:
+`off: client 0: [closed:eof]` after 69.4 s. Today's reply was `closed:eof` and not the gate's `53M01`
+because of a harness detail: `RealClient.write` resets the connection deadline to `realOpTimeout`
+(60 s) and so overrides `c11Burst`'s 2-minute deadline. A client still queued at 60 s therefore hits
+its own read deadline at the same moment the gateway's 60 s queue rule would shed it. Either way, the
+request did not finish inside 60 s.
+
+The `off` arm's final flush (seq 314, run 62.6 s; reread from the full tier R baseline: same shape,
+62.3 s, 58.1 s at floor, 254 completions):
+
+| Metric | Value |
+| --- | --- |
+| `limit_ceiling` / `limit_floor` / `limit_threshold` / `limit_min_interval` | 20 / 2 / 100 ms / 100 ms (binary defaults; the test set no `limit` key) |
+| limit over time | 20 until 3.0 s (the burst starts after about 2.7 s of dialling), 18 at 3.2 s, 12 at 3.6 s, 8 at 4.0 s, 2 by 6.0 s, then 2 until the end |
+| `limit_decreases` | 13, all `latency`; `limit_decrease_steps` 18; `limit_increases` 0 |
+| `limit_signals` | 259 `over`, 0 `under` (every completed 500 ms read was over the threshold) |
+| `limit_held` | `floor` 228, `interval` 18 |
+| `limit_time_at_floor` | 57.58 s of a 62.6 s run |
+| sheds | `shed{reason=rule}` 739 (185/184/185/185 per tenant); `requests_completed` 259; 2 in flight at shutdown |
+
+The orchestrator's reading is right: the binary always runs the adaptive limit, a 500 ms read is over
+the 100 ms default threshold, so every completion is a decrease sample and none an increase sample;
+the limit falls to its floor of 2 within about 3 s of the first replies and stays there. At 2 leases,
+500 ms each, 4 reads/s finish: about 30 reads before the floor plus 4 x 57.6 s = 259, and the other
+739 waited 60 s and were shed by the queue rule (`timeout` rule, interval 60 s). No product fault:
+the limit never had a sample that should have raised it, the queue was not starved (2 leases busy the
+whole time), and the coalescer-off path reported the right samples (1 statement each, 259 `over` for
+259 completions). The fault is in the join: chunk 11's tier R tests were never run against chunk 10's
+always-on limit. Product defaults and behaviour are unchanged (orchestrator decision).
+
+### What changed (step 2)
+
+- `test/e2e/c11_tierr_test.go`: `c11Gateway` sets `limit.threshold` to `c11LimitAbove` = 2500 ms. That is
+  above the slowest statement any of its tests runs (`c11long`, `pg_sleep(2)`) and below
+  `timeouts.statement`. Reason: these gateways are slow by design (0.5 s and 2 s reads) to measure the
+  coalescer, not the limit. With the threshold above them the limit never moves in any chunk 11 test (table
+  below), so the `off` arm again measures 1,000 reads at 20 connections. After the fix: hot-key off
+  1,000 reads, p50 13.9 s, p99 26.2 s, limit 20 throughout, 0 decreases.
+- `test/e2e/c10_slow_test.go` (tier S, deterministic, replay law, `Quiesce`):
+  - `TestScenarioLimitSlowStatementsHoldTheLimitAtItsFloorUnlessTheThresholdIsAboveThem`: 40 clients x 2 reads
+    of `pg_sleep(0.5)` on 20 connections, queue wait and queue interval 60 s, seeds 1 to 3. Default threshold
+    (100 ms): 80 of 80 samples over, 0 under, 0 increases, 13 latency decreases, limit at the floor (2) at
+    15 s and at the end, and at the floor for the whole second half of the 30 s run (also after the work ended);
+    makespan 11.3 to 11.7 s. Threshold 1 s: 0 samples over, 0 decreases, lowest 20, makespan 2.38 s (bound 2.5 s,
+    and at least 4x faster than the floor arm). 0.7 s per seed pair. Runs in `-short`.
+  - `TestScenarioLimitSlowStatementsUnderTheShippedDefaultsShedAndTheLimitRecovers`: `BinaryDefaults()` (pool
+    of 4, floor 2, threshold 100 ms, queue interval 100 ms, coalescer auto) with `pool.idle_timeout` 5 s.
+    8 clients x 8 distinct `pg_sleep(0.5xxx)` reads (distinct, so the coalescer does not merge them), then
+    from 8 s 12 clients x 100 distinct `SELECT n`. At 8 s the limit is at its floor (10 to 12 samples over,
+    0 under, 0 increases); every one of the 1,264 requests gets an answer (data or 53M01, nothing else, no
+    hang); every shed is `ReasonRule` (126 to 253); at the end the limit is back at its ceiling of 4
+    (2 increases). Seeds 1 to 3, about 6 s per seed pair; skipped in `-short` like the other heavy limit
+    scenarios.
+  - No product change, so there is no "fails before the fix" for these; they pin current behaviour.
+- `docs/knowledge/adaptive-limit.md`: the limit, in two sentences (facts list of "The limit").
+- Stated limit 14 above.
+
+#### Earlier chunks' tests with slow statements (tier R baseline before the fix, `scripts/tier-r.sh`, today)
+
+Read from every scenario's final flush. "Can move" is `floor < ceiling`: with `pool.connections <= 2`
+the floor is the ceiling and the limit cannot move at all.
+
+| Test (chunk) | Pool | Slow statements | Lowest / ceiling, decreases | Reaches floor | Changes what it proves |
+| --- | --- | --- | --- | --- | --- |
+| `TestTierRCoalesceHotKey` off (11) | 20 | 1,000 x 0.5 s | 2 / 20, 13 latency, 58.1 s at floor | **yes** | **yes, failed**; fixed (threshold 2.5 s): 20 / 20, 0 |
+| `TestTierRCoalesceHotKey` strict, relaxed (11) | 20 | 1-2 x 0.5 s | 18 / 20, 1 | no | no (1-2 reads, hits); now 20 / 20, 0 |
+| `TestTierRCoalesceCancel99` (11) | 20 | 1 x 2 s | 18 / 20, 1 | no | no; now 20 / 20, 0 |
+| `TestTierRCoalesceAllCancel` (11) | 20 | 2 s, cancelled (not a signal) | 20 / 20, 0 | no | no |
+| `TestTierRCoalesceReadYourWrite` (11) | 20 | 0.5 s reads | 16 and 18 / 20, 1-2 | no | no; now 20 / 20, 0 |
+| `TestTierRCoalesceHeadlineZipf` (11) | 20 | 10 ms reads, 0 over | 20 / 20, 0 | no | no; headline p50/p99 unchanged (off 108-117 ms / 310-378 ms) |
+| `TestTierRCoalesceResultsEqualDirect` (11) | 3 | none over | 3 / 3, 0 | no | no |
+| `TestTierRPoolHeadlineDatabaseConnectionsDirectAgainstProxy` (7) | 16 | 500 x 50 ms, 5 over | 14 / 16, 1, back to 16 | no | no: it measures backends opened (16), and all 500 succeed |
+| `TestTierRPoolReconnectionStormWithClientTLS` (7) | 16 | none | 16 / 16, 0 | no | no |
+| `TestTierRPoolCancelReachesTheRightStatementOnly` (7) | 2 | 1.5 s and 10 s | cannot move | no | no |
+| `TestTierRRetryStorm` (12) | 4 | backend kills, 7 and 4 over | 3 / 4, connection 3/6 + latency 2/1, back to 4 | no | no: no double apply, budget bounds and goodput after the errors are unaffected |
+| `TestTierRAdmissionOverloadWithPgSleep` (8) | 2 | 20 ms, 0 over | cannot move | no | no |
+| `TestTierRFairNoisyNeighbour` (9) | 2 | 5 and 20 ms, 0 over | cannot move | no | no |
+| `TestTierRClientVanishes`, `DatabaseKilled`, `SlowReader`, `QueueFull`, `SilentDatabase` (5, 6) | 1-2 | 0.5 to 5 s | cannot move | no | no |
+| `TestTierRFragmentationChangesNothing` (5) | 3 | 1 over | 2 / 3, 1, back to 3 | yes, once, briefly | no: results compared, not timing |
+| chunk 6a (`tierr-mgctl`, run targets) | 2 | none over | cannot move | no | no |
+| chunk 10's own tier R tests | 8 and 2 | 5 and 10 ms; threshold set to 50 ms | as designed | no | n/a |
+
+Tier S: the scenarios of chunks 5 to 9, 11 and 12 build `proxy.Config` with the zero `LimitConfig`, so their
+limit is static and the slow statements in them (`pool-cancel`'s `pg_sleep(2)` and `pg_sleep(1)`, chunk 7's
+`pg_sleep(0.3)` scenario, chunk 11's coalesced reads) never touch an adaptive limit. The section 14
+re-runs that do run it (`c10_rerun_test.go`) were read with a throwaway probe (seed 1, deleted): noisy
+neighbour ceiling 2 = floor, 268 samples all under; admission head-to-head ceiling 1 at every load; limit
+results ceiling 3, 156 under, 0 over, lowest 3. None reaches the floor; nothing changes.
+
+### Headline 3 (step 3)
+
+`TestTierRHeadline3QuietP99FIFOAgainstTheFullStack` has two checks that wall-clock load can break:
+
+1. `fifo.p99() >= 2 x full.p99()`. With 60 samples, `p99()` takes index `(60*99+99)/100-1 = 59`, the single
+   slowest sample, so one scheduler or GC stall of half the FIFO arm's p99 in the full-stack arm fails it. The
+   two arms also run one after the other, so load that changes between them moves the ratio too.
+2. `full.quietOK == 60`: a quiet request waiting more than the queue interval (500 ms) is shed, and on a
+   saturated host that can happen.
+
+Tried and reverted: 300 quiet steps per arm, so the p99 is a real percentile and not the maximum. On this
+host (load about 6.6) it gave 2.0x (timeout rule) and 3.0x (control law), against 9.7x and 4.5x with 60 steps
+in the baseline run an hour earlier. The longer run lowers the FIFO arm's p99 (240 to 254 ms against 388 to
+674 ms): the first 3 s of the FIFO arm carry most of its tail, so more steps change what the headline
+measures and bring it near its bound. That made the check less robust, not more, so the test is
+unchanged. Not fixed: a robust form needs a design decision (for example interleaved paired arms, or the
+ratio of medians next to the p99) that belongs with the headline's owner.
+
+### Found and not fixed
+
+- `scripts/ci-fast.sh` fails on `TestEveryDeclaredMetricIsEmittedAndEveryEmittedOneDocumented` under `-short` (see
+  Checks run); pre-existing at `dea332a`.
+
+- `c11Burst` sets a 2-minute connection deadline that `RealClient.write` immediately replaces with
+  `realOpTimeout` (60 s), so a burst client waits at most 60 s, not 2 minutes. Harmless after the fix
+  (the off arm's p99 is 26 s), but it turns a 53M01 into `closed:eof` at the 60 s edge.
+- Headline 3's load sensitivity (above).
+- The orchestrator's landing gate should include every tier R test of a joined chunk; the join of
+  chunks 10, 11 and 12 did not run chunk 11's tier R tests against the limit.
+
+### Checks run
+
+- `gofmt -l .` empty; `go build ./...`, `go vet ./...` pass.
+- `go test -count=1 -timeout 20m -run 'TestScenarioLimit|TestScenarioCoalesce|TestTierR' ./test/e2e/`: ok (328.5 s).
+- Touched tier R tests alone (`^TestTierR(Coalesce|Headline3|LimitNoisy)`): 12 passed, 0 failed.
+- `scripts/tier-r.sh` whole, at the end: `tier-r: 62 passed, 0 failed, 0 skipped` (2026-11-29, sha `cb69b75`).
+- `scripts/ci-fast.sh`: G0, G1 and G3 `counted` and `race` pass; G3 `unit` (`go test -short`) fails on one test,
+  `internal/obs/simrun` `TestEveryDeclaredMetricIsEmittedAndEveryEmittedOneDocumented` ("admission.tenant_gate_allows is
+  declared but never emitted by any baseline run", and others). Pre-existing and not caused by this repair: it fails the same
+  way under `-short` on the base `dea332a` (checked in a scratch worktree, since removed), and passes without `-short`
+  (93 s). Every other package, `test/e2e` included, is ok. Not fixed (out of scope: no product or obs change in this run).
+
+Commands: `go test -count=1 -timeout 10m -run '^TestScenarioLimitSlow' ./test/e2e/` (tier S, about 9 s);
+`scripts/tier-r.sh` for the chunk 11 tier R tests (`TestTierRCoalesce*`).
+
+Commits: `5ffe442` (chunk 11 tier R threshold), `46de841` (tier S tests), `cb69b75` (knowledge), and this NOTES commit.
+
+### Second repair: the -short baseline and headline 3's retries (2026-11-29)
+
+Brief: `/root/briefs/zgateway-p2-c10-gate-repair2.md`. No product code changed.
+
+#### Item 1: `TestEveryDeclaredMetricIsEmittedAndEveryEmittedOneDocumented` red under `-short`
+
+Cause: `admission.tenant_gate_arrivals`, `tenant_gate_allows` and `tenant_gate_refused` are emitted only when the rate
+gate is on (with `Detail`), and only the chunk 10 limit scenarios turn it on. `internal/obs/simrun`'s `engineRuns` calls
+`e2e.LimitBaseline(dir, !testing.Short())`, and `LimitBaseline` returned no runs at all when its `run` flag was false, so
+under `-short` no baseline run had the gate on. Main passed only because chunk 10 (which adds the three metrics) had not
+landed there yet.
+
+Fix (`test/e2e/c10_limit.go`): `LimitBaseline` now runs `limitShortBaselineSpecs()` = `GateSpec(LimitArmGateOn)` (seed 1)
+under `-short` and the full `limitBaselineSpecs()` otherwise. The registry test is unchanged and proves the same thing in
+both modes; no metric is exempted. Cost: the test went from failing to passing in 10 s under `-short`. `limit-rate-gate`
+stays on simrun's `shortSkipped()` list for the CSV assertions, because its SQL requires the gate-off and gate-on-coalesce
+arms as well, and those run only in the full baseline.
+
+Checks: `go test -count=1 -short -timeout 10m ./internal/obs/simrun` ok (176.5 s, on a host at load about 6);
+`go test -count=1 -timeout 20m ./internal/obs/simrun` ok (393.4 s). `scripts/ci-fast.sh` whole, sha `250b783`, 4 min 38 s:
+
+```
+gate: chunk=ci sha=250b7831b30c0fb870d237d73b4b9fd85491bd45 stage=build dirty_tree=false only=G0,G1,G3
+G0  tools        pass               1s 
+G0  gofmt        pass               1s 
+G0  build        pass               1s 
+G0  vet          pass               1s 
+G0  tools-vet    pass               0s 
+G0  tools-test   pass               4s 
+G0  tidy         pass               0s 
+G1  detlint      pass               3s 32 package patterns
+G1  importlint   pass               0s 
+G1  boundlint    pass               3s 
+G1  paniccheck   pass               1s 
+G3  unit         pass             222s short run (go test -short); does not count for landing
+G3  counted      pass               1s -tags clscount -run Linearly: 5 tests passed
+G3  race         pass              38s 8 package patterns under the race detector
+gate: overall=pass counts_for_landing=false -> agent_work/ci/gate/result.json
+```
+
+#### Item 2: headline 3 under machine load
+
+`TestTierRHeadline3QuietP99FIFOAgainstTheFullStack` (`test/e2e/c10_tierr_test.go`) now runs up to
+`tierRHeadlineAttempts` = 3 attempts per arm pair (FIFO arm, then full-stack arm, both new gateways, via
+`tierRHeadline3Arms`). It passes for a rule as soon as one attempt has a FIFO quiet p99 at least `tierRHeadlineMargin` (2)
+times the full stack's. It logs every attempt's numbers and, when no attempt meets the bound, fails with all of them.
+The count check (`full.quietOK == 60`) runs on every attempt, so a single attempt with a shed quiet request fails the test.
+The claim, sample count, margin and arms are unchanged. The decision to allow retries is the orchestrator's, and Nick can veto it.
+
+Verification:
+- The test alone three times (a scratch copy of `tier-r.sh` with `-run '^TestTierRHeadline3' ./test/e2e/`). All three
+  passed on attempt 1. Timeout rule: 5.0x, 10.4x, 5.4x. Control law: 8.8x, 7.4x, 4.7x. Quiet ok 60/60 every time.
+  The first run overlapped the full simrun package tests on this host.
+- The retry and failure path, checked once with the margin set to 1000 temporarily (reverted, not committed): three
+  attempts were logged (5.7x, 8.7x, 11.7x), and the test failed with all three lines in the message.
+- `scripts/tier-r.sh` whole, at the end (sha `250b783`): `tier-r: 62 passed, 0 failed, 0 skipped`. Headline 3 passed on
+  attempt 1 (8.5x and 9.7x).
+
+A cleaner form, offered as a suggestion and not implemented: interleave the arms in each attempt (FIFO, full, FIFO, full)
+and compare medians of the per-attempt p99s. This measures the same claim, and load that shifts between the two arms
+cancels out. But it always pays for every attempt, so it costs more than retry-on-failure. The retry form re-runs only
+when an attempt misses. It can mask a real regression only if that regression misses the bound on fewer than all three
+attempts in a row.
+
+Commits: `b1318ba` (short baseline), `250b783` (headline 3 attempts), and this NOTES commit.
