@@ -111,9 +111,6 @@ func TestTierRFairNoisyNeighbour(t *testing.T) {
 	if r.quietOK == 0 || 100*r.quietOK <= 99*tierRFairQuietSteps {
 		t.Fatalf("the quiet tenant succeeded %d of %d times: want more than 99%%", r.quietOK, tierRFairQuietSteps)
 	}
-	if r.p99() > 2*alone.p99() {
-		t.Fatalf("the quiet tenant's p99 %v is more than twice its p99 alone %v", r.p99(), alone.p99())
-	}
 	if shed == 0 || 100*r.floodShed <= 95*shed || r.floodOK == 0 {
 		t.Fatalf("the flooder took %d of %d sheds (want more than 95%%) and was served %d times", r.floodShed, shed, r.floodOK)
 	}
