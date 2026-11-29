@@ -9,12 +9,18 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/work"
 )
 
+// Test-only engine plants for verifying adaptive-limit signal wiring.
 const (
+	// PlantLimitFeedsQueueWait feeds queue wait instead of database round-trip time to the limit.
 	PlantLimitFeedsQueueWait Plant = 1 << 14
-	PlantLimitCountsPause    Plant = 1 << 13
-	PlantLimitSkipsSent      Plant = 1 << 12
+	// PlantLimitCountsPause omits subtracting slow-client back-pressure pause time from RTT.
+	PlantLimitCountsPause Plant = 1 << 13
+	// PlantLimitSkipsSent skips reporting forwarded statements to the adaptive limit.
+	PlantLimitSkipsSent Plant = 1 << 12
 )
 
+// limitConfig derives the admission.LimitConfig from c, taking Ceiling from
+// Connections and Threshold exclusively from Timeouts.LimitThreshold.
 func (c Config) limitConfig() admission.LimitConfig {
 	l := c.Limit
 	l.Ceiling = c.Connections
@@ -22,6 +28,7 @@ func (c Config) limitConfig() admission.LimitConfig {
 	return l.WithDefaults()
 }
 
+// LimitConfig returns the defaulted adaptive-limit configuration derived from c.
 func (c Config) LimitConfig() admission.LimitConfig { return c.WithDefaults().limitConfig() }
 
 func (c Config) validateLimit() []error {
@@ -40,12 +47,15 @@ func (c Config) validateLimit() []error {
 	return errs
 }
 
+// CoreRate adapts admission.Gate to the proxy RateGate stage seam.
 type CoreRate struct{ g *admission.Gate }
 
+// Allow checks whether tenant may enter the pipeline at now.
 func (r *CoreRate) Allow(now Instant, tenant work.TenantID) bool {
 	return r.g.Allow(admission.Time(now), string(tenant))
 }
 
+// Gate returns the underlying admission.Gate.
 func (r *CoreRate) Gate() *admission.Gate { return r.g }
 
 func (e *Engine) initLimit() error {
@@ -103,6 +113,8 @@ func (e *Engine) limitSent() {
 	}
 }
 
+// roundTrip computes the database round-trip time for req, subtracting any
+// interval during which reads from d were paused for a slow-reading client.
 func (e *Engine) roundTrip(d *dbConn, req *request) admission.Time {
 	if e.cfg.Plant&PlantLimitFeedsQueueWait != 0 {
 		return admission.Time(req.sent - req.enq)
@@ -257,6 +269,7 @@ func limitTimeoutRows(t Timeouts) []TimeoutRow {
 
 func durationOf(t admission.Time) time.Duration { return time.Duration(t) }
 
+// AdaptiveLimit returns the engine's attached adaptive Limit, or nil when static.
 func (e *Engine) AdaptiveLimit() *admission.Limit {
 	if q := e.adaptiveCore(); q != nil {
 		return q.Adaptive()
@@ -264,8 +277,11 @@ func (e *Engine) AdaptiveLimit() *admission.Limit {
 	return nil
 }
 
+// RateGate returns the engine's built-in GCRA Gate, or nil when off or replaced
+// by a custom Seams.Rate implementation.
 func (e *Engine) RateGate() *admission.Gate { return e.gate }
 
+// Admission returns the engine's AdmissionQueue seam, or nil on the plain FIFO queue.
 func (e *Engine) Admission() *AdmissionQueue {
 	a, _ := e.seams.Queue.(*AdmissionQueue)
 	return a

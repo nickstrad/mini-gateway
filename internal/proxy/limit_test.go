@@ -92,6 +92,9 @@ func causeCases() []causeCase {
 	}
 }
 
+// TestLimitEachDecreaseCauseThroughTheEngineOnBothPools proves latency, timeout,
+// connection loss, error-reply, and client-gone outcomes route to the right limit
+// signals on both the pool core and fixed-connection engine paths.
 func TestLimitEachDecreaseCauseThroughTheEngineOnBothPools(t *testing.T) {
 	for _, c := range causeCases() {
 		t.Run("core/"+c.name, func(t *testing.T) {
@@ -127,6 +130,8 @@ func checkCause(t *testing.T, e *proxy.Engine, c causeCase, ceiling int64) {
 	}
 }
 
+// TestLimitASlowReadingClientDoesNotLowerTheLimit proves client back-pressure
+// pause intervals are subtracted from RTT and PlantLimitCountsPause breaks this.
 func TestLimitASlowReadingClientDoesNotLowerTheLimit(t *testing.T) {
 	for name, plant := range map[string]proxy.Plant{"subtracts-the-pause": 0, "planted-counts-the-pause": proxy.PlantLimitCountsPause} {
 		t.Run(name, func(t *testing.T) {
@@ -168,6 +173,8 @@ func lowerTo(t *testing.T, r *coreRig, client proxy.ConnID, target int64) {
 	}
 }
 
+// TestLimitAHeldBackRequestIsLentAtTheEventThatRaisesTheLimit proves a fast
+// completion that raises the adaptive limit immediately redispatches queued work.
 func TestLimitAHeldBackRequestIsLentAtTheEventThatRaisesTheLimit(t *testing.T) {
 	r := limitRig(t, 3, nil)
 	a1 := r.lease(10, 0, "BEGIN")
@@ -204,6 +211,8 @@ func TestLimitAHeldBackRequestIsLentAtTheEventThatRaisesTheLimit(t *testing.T) {
 	}
 }
 
+// TestLimitALoweredLimitPreemptsNothing proves lowering the limit below in-flight
+// leases lets active transactions finish and blocks only new lends until below limit.
 func TestLimitALoweredLimitPreemptsNothing(t *testing.T) {
 	r := limitRig(t, 3, nil)
 	var ids []proxy.ConnID
@@ -240,6 +249,8 @@ func TestLimitALoweredLimitPreemptsNothing(t *testing.T) {
 	}
 }
 
+// TestLimitNoDialPastTheLimitAfterADecrease proves queued requests held by a
+// lowered adaptive limit do not trigger pool dials past the current limit.
 func TestLimitNoDialPastTheLimitAfterADecrease(t *testing.T) {
 	r := limitRig(t, 4, nil)
 	lowerTo(t, r, 10, 1)
@@ -256,6 +267,8 @@ func TestLimitNoDialPastTheLimitAfterADecrease(t *testing.T) {
 	}
 }
 
+// TestLimitRecoversAfterIdleTimeoutClosedConnectionsInALowPeriod proves capacity
+// recovers after idle closes at the slower of the adaptive limit rise and pool dial rate.
 func TestLimitRecoversAfterIdleTimeoutClosedConnectionsInALowPeriod(t *testing.T) {
 	r := limitRig(t, 4, func(c *proxy.Config) {
 		c.Pool = &pool.Config{RatePerSec: 10, NoJitter: true, IdleTimeout: 200 * time.Millisecond}
@@ -331,6 +344,8 @@ func TestLimitRecoversAfterIdleTimeoutClosedConnectionsInALowPeriod(t *testing.T
 	}
 }
 
+// TestLimitEngineInvariantsCatchAStatementTheLimitWasNotTold proves Engine.Invariants
+// detects divergence between in-flight leases and Limit.Outstanding via PlantLimitSkipsSent.
 func TestLimitEngineInvariantsCatchAStatementTheLimitWasNotTold(t *testing.T) {
 	r := limitRig(t, 2, func(c *proxy.Config) { c.Plant |= proxy.PlantLimitSkipsSent })
 	r.login(10, 0)
@@ -350,6 +365,8 @@ func TestLimitEngineInvariantsCatchAStatementTheLimitWasNotTold(t *testing.T) {
 	}
 }
 
+// TestLimitEngineInvariantsCatchALimitSetBehindTheAdaptiveState proves Engine.Invariants
+// fails if the fair dispatcher's limit is changed without updating Limit.
 func TestLimitEngineInvariantsCatchALimitSetBehindTheAdaptiveState(t *testing.T) {
 	r := limitRig(t, 3, nil)
 	ok := r.e.Admission().SetLimit(r.now, 2)
@@ -359,6 +376,8 @@ func TestLimitEngineInvariantsCatchALimitSetBehindTheAdaptiveState(t *testing.T)
 	}
 }
 
+// TestGateEngineInvariantsCatchAnArrivalTheStageDidNotCount proves Engine.Invariants
+// fails when Gate records an arrival that bypasses StageRate accounting.
 func TestGateEngineInvariantsCatchAnArrivalTheStageDidNotCount(t *testing.T) {
 	r := limitRig(t, 2, func(c *proxy.Config) { c.Rate = admission.GateConfig{Rate: 10} })
 	r.e.RateGate().Allow(admission.Time(r.now), "x")
@@ -373,6 +392,9 @@ func gateRig(t *testing.T, rate int64) *coreRig {
 	return limitRig(t, 2, func(c *proxy.Config) { c.Rate = admission.GateConfig{Rate: rate, Burst: 2} })
 }
 
+// TestGateRefusesWith53M02BeforeTheQueueAndTheConnectionStaysUsable proves the
+// rate gate refuses excess arrivals with 53M02 before enqueueing and leaves the
+// client session ready for subsequent queries.
 func TestGateRefusesWith53M02BeforeTheQueueAndTheConnectionStaysUsable(t *testing.T) {
 	r := gateRig(t, 10)
 	r.login(10, 0)
@@ -405,6 +427,8 @@ func TestGateRefusesWith53M02BeforeTheQueueAndTheConnectionStaysUsable(t *testin
 	}
 }
 
+// TestGateDoesNotGateStatementsInsideATransaction proves statements sent on a
+// held transaction lease bypass StageRate.
 func TestGateDoesNotGateStatementsInsideATransaction(t *testing.T) {
 	r := gateRig(t, 1)
 	id := r.lease(10, 0, "BEGIN")
@@ -421,6 +445,8 @@ func TestGateDoesNotGateStatementsInsideATransaction(t *testing.T) {
 	}
 }
 
+// TestGateOffNeverRefusesAndKeepsNoState proves disabling the rate gate installs
+// no Gate, refuses nothing, and keeps zero tenant state.
 func TestGateOffNeverRefusesAndKeepsNoState(t *testing.T) {
 	r := limitRig(t, 2, nil)
 	if r.e.RateGate() != nil {
@@ -505,6 +531,8 @@ func exitPaths() map[string]exitPath {
 	}
 }
 
+// TestLimitAndGateConserveOnEveryExitPath proves statement, gate, and shutdown
+// conservation and Quiesce pass across every request exit path.
 func TestLimitAndGateConserveOnEveryExitPath(t *testing.T) {
 	for name, path := range exitPaths() {
 		t.Run(name, func(t *testing.T) {
@@ -539,6 +567,9 @@ func TestLimitAndGateConserveOnEveryExitPath(t *testing.T) {
 	}
 }
 
+// TestCanaryLimitFedQueueWaitIsCaughtByItsSignalSource proves a fast statement
+// after a long queue wait counts as under threshold, while PlantLimitFeedsQueueWait
+// misclassifies it as slow.
 func TestCanaryLimitFedQueueWaitIsCaughtByItsSignalSource(t *testing.T) {
 	for name, plant := range map[string]proxy.Plant{"round-trip": 0, "planted-queue-wait": proxy.PlantLimitFeedsQueueWait} {
 		t.Run(name, func(t *testing.T) {
@@ -569,6 +600,9 @@ func TestCanaryLimitFedQueueWaitIsCaughtByItsSignalSource(t *testing.T) {
 	}
 }
 
+// TestLimitThresholdDefaultNestsBelowAShortStatementDeadline proves omitted
+// limit.threshold defaults to min(DefaultLimitThreshold, timeouts.statement/2),
+// matches TimeoutRows, and rejects explicit values at or above Statement.
 func TestLimitThresholdDefaultNestsBelowAShortStatementDeadline(t *testing.T) {
 	c := proxy.Config{Timeouts: proxy.Timeouts{Statement: 100 * time.Millisecond, CheckTimeout: 50 * time.Millisecond}}.WithDefaults()
 	if c.Timeouts.LimitThreshold != 50*time.Millisecond || c.Validate() != nil {
@@ -597,6 +631,9 @@ func TestLimitThresholdDefaultNestsBelowAShortStatementDeadline(t *testing.T) {
 	}
 }
 
+// TestLimitRestartsWhereItIsAfterABreakerOpenAndCloseAndRisesOnePerCompletion
+// proves the limit stays frozen while the pool breaker is open and climbs +1 per
+// fast completion from its prior value once a half-open trial closes the breaker.
 func TestLimitRestartsWhereItIsAfterABreakerOpenAndCloseAndRisesOnePerCompletion(t *testing.T) {
 	r := limitRig(t, 4, func(c *proxy.Config) {
 		c.Pool = &pool.Config{RatePerSec: 1000, NoJitter: true, BreakerFailures: 2}
@@ -676,6 +713,8 @@ func TestLimitRestartsWhereItIsAfterABreakerOpenAndCloseAndRisesOnePerCompletion
 	r.agree()
 }
 
+// TestLimitTimeAtFloorCountsQuietTimeAndShutdownWithNoStatements proves
+// TimeAtFloor accrues across idle timer ticks and Shutdown with no statements.
 func TestLimitTimeAtFloorCountsQuietTimeAndShutdownWithNoStatements(t *testing.T) {
 	r := limitRig(t, 2, nil)
 	id := r.lease(10, 0, "SELECT 1")
