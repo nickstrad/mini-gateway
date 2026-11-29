@@ -44,6 +44,8 @@ type request struct {
 	attempt   int
 	retryOver bool
 	tenant    work.TenantID
+	drain     bool
+	late      bool
 }
 
 type client struct {
@@ -302,6 +304,9 @@ func addSync(s pgwire.SyncDiscardSnapshot, refused, discarded, synced int64) pgw
 func (e *Engine) reject(c *client, row pgwire.ErrRowID, ready bool) {
 	e.snap.Received++
 	e.snap.Rejected++
+	if e.drainReceived() {
+		e.drainRefused(StageReject)
+	}
 	e.snap.StageRefuse[StageReject]++
 	e.reply(c, row)
 	if ready {
@@ -434,6 +439,8 @@ func (e *Engine) closeClient(c *client, reason CloseReason) {
 	if c.phase == cpClosed {
 		return
 	}
+	cutting := e.countCut(c, reason)
+	defer func() { e.dr.cutting = cutting }()
 	e.coalClosing(c)
 	for _, slot := range []**timer{&c.startupT, &c.idleT, &c.midT, &c.writeT, &c.queueT} {
 		e.t.cancel(slot)
@@ -518,6 +525,7 @@ func (e *Engine) activeGone(c *client) {
 }
 
 func (e *Engine) failNoReply(req *request, reached work.Tri) {
+	e.drainEnded(req, false)
 	e.snap.Failed++
 	e.snap.FailedNoReply++
 	e.reached(reached)

@@ -247,6 +247,8 @@ func (e *Engine) closeReason(d *dbConn, r pool.CloseReason) CloseReason {
 		return CloseDBCancelCap
 	case pool.CloseShutdown:
 		return CloseDBShutdown
+	case pool.CloseDrain:
+		return CloseDBDrained
 	}
 	if d.lostReason != CloseNone {
 		return d.lostReason
@@ -571,6 +573,7 @@ func (e *Engine) clientCancel(key pgwire.BackendKey) {
 		delete(e.waiting, t.req.id)
 		e.t.cancel(&t.queueT)
 		e.snap.Queued.Add(-1)
+		e.drainEnded(t.req, false)
 		e.snap.Failed++
 		e.reached(work.No)
 		e.snap.CancelsQueued++
@@ -627,6 +630,7 @@ func (e *Engine) refuseAdmitted() {
 }
 
 func (e *Engine) refuseWaiting(c *client, end RetryEnd) {
+	e.drainEnded(c.req, false)
 	e.coalRefused(c, pgwire.ErrRowBreakerOpen)
 	e.t.cancel(&c.queueT)
 	e.snap.Queued.Add(-1)
@@ -661,6 +665,7 @@ func (e *Engine) idleInTx(c *client) {
 		return
 	}
 	e.snap.IdleInTxRolledBack++
+	e.drainTxTimedOut()
 	e.coreDirty(d, pool.EndIdleInTx, false, true)
 	e.setInTx(c, false)
 	e.snap.NonRequestReplies++

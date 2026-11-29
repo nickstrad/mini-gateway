@@ -67,6 +67,8 @@ type Snapshot struct {
 
 	LeaseTime     obs.HistogramSnapshot
 	IdleAgeAtLend obs.HistogramSnapshot
+
+	Draining int64
 }
 
 func sum(v []int64) int64 {

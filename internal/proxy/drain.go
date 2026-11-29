@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"time"
+
+	"github.com/nickstrad/mini-gateway/internal/pgwire"
 )
 
 const DrainSlack = time.Second
@@ -47,4 +49,274 @@ func (t Timeouts) DrainNestingErrors() []error {
 		}
 	}
 	return errs
+}
+
+type drainState struct {
+	began    bool
+	done     bool
+	at       Instant
+	t        *timer
+	base     int64
+	open0    int64
+	cutting  bool
+	deadline bool
+	expect   int64
+}
+
+func (e *Engine) Drained() bool { return e.dr.done }
+
+func (e *Engine) DrainStartedAt() (Instant, bool) { return e.dr.at, e.dr.began }
+
+func (e *Engine) setDraining(on bool) {
+	switch {
+	case on && !e.draining:
+		e.startDrain()
+	case !on && e.draining:
+		e.draining = false
+		e.dr.done = false
+		e.t.cancel(&e.dr.t)
+		if e.core != nil {
+			e.coreRun(e.core.p.Undrain(e.pnow(), nil))
+		}
+	}
+}
+
+func (e *Engine) startDrain() {
+	e.draining = true
+	e.snap.DrainStarts++
+	s := &e.snap
+	e.dr = drainState{began: true, at: e.now, base: s.Received}
+	e.dr.open0 = s.Queued.Value + s.InFlight.Value + s.Coalesced.Value - s.DrainOpen.Value
+	e.dr.expect = s.DrainRequests + e.dr.open0 - s.Received
+	for _, c := range e.clientList {
+		if c.req != nil && !c.req.drain && !e.plantSkips(c) {
+			e.snap.DrainRequests++
+			e.drainAccept(c.req)
+		}
+	}
+	if e.cfg.Plant&PlantDrainNoBound == 0 {
+		e.t.arm(&e.dr.t, e.after(e.cfg.Timeouts.DrainBound()), tDrain, nil, nil)
+	}
+	if e.core != nil {
+		e.coreRun(e.core.p.Drain(e.pnow(), nil))
+	}
+}
+
+func (e *Engine) plantSkips(c *client) bool {
+	return e.cfg.Plant&PlantDrainSkipsUnwritten != 0 && c.phase == cpActive && c.db != nil && c.db.acked <= c.req.start
+}
+
+func (e *Engine) drainAccept(req *request) {
+	if !e.draining || req.drain {
+		return
+	}
+	req.drain = true
+	e.snap.DrainOpen.Add(1)
+}
+
+func (e *Engine) drainReceived() bool {
+	if e.draining {
+		e.snap.DrainRequests++
+	}
+	return e.draining
+}
+
+func (e *Engine) drainRefused(stage Stage) {
+	if !e.draining {
+		return
+	}
+	if stage == StageDraining {
+		e.snap.DrainRefused++
+		return
+	}
+	e.snap.DrainOther++
+}
+
+func (e *Engine) drainEnded(req *request, served bool) {
+	if req == nil || !req.drain {
+		return
+	}
+	req.drain = false
+	e.snap.DrainOpen.Add(-1)
+	switch {
+	case served:
+		e.snap.DrainServed++
+	case e.dr.cutting:
+		e.snap.DrainCut++
+	case e.dr.deadline:
+		e.snap.DrainTimedOut++
+	default:
+		e.snap.DrainOther++
+	}
+}
+
+func isDeadline(k timerKind) bool {
+	return k == tQueueWait || k == tDBStatement || k == tClientIdleTx || k == tCoalesce
+}
+
+func (e *Engine) fireDeadline(t *timer) {
+	prev := e.dr.deadline
+	e.dr.deadline = isDeadline(t.kind)
+	e.fireKind(t)
+	e.dr.deadline = prev
+}
+
+func stopReason(r CloseReason) bool { return r == CloseClientShutdown || r == CloseClientDrainCut }
+
+func (e *Engine) countCut(c *client, reason CloseReason) bool {
+	if !stopReason(reason) {
+		return e.dr.cutting
+	}
+	switch {
+	case c.req != nil:
+		e.snap.ReqCut++
+	case c.inTx:
+		e.snap.TxCut++
+		if e.draining {
+			e.snap.DrainTxCut++
+		}
+	}
+	prev := e.dr.cutting
+	e.dr.cutting = true
+	return prev
+}
+
+func (e *Engine) drainTxTimedOut() {
+	if e.draining {
+		e.snap.DrainTxTimedOut++
+	}
+}
+
+func (e *Engine) drainLend(req *request) {
+	if req.late {
+		e.snap.DrainLateLends++
+	}
+}
+
+func (e *Engine) drainWorkLeft() bool {
+	s := &e.snap
+	if s.Queued.Value+s.InFlight.Value+s.Coalesced.Value+s.ClientsInTx.Value+s.RetryPending.Value+s.DBLent.Value != 0 {
+		return true
+	}
+	return e.core != nil && (len(e.coreConns) > 0 || len(e.cancelConns) > 0)
+}
+
+func (e *Engine) drainProgress() {
+	if !e.draining || e.dr.done || e.stopping || e.drainWorkLeft() {
+		return
+	}
+	e.endDrain(CloseClientDrained)
+}
+
+func (e *Engine) drainBoundFired() {
+	e.dr.t = nil
+	if !e.draining || e.dr.done {
+		return
+	}
+	if next := e.t.next(); next != 0 && next <= e.now {
+		e.t.arm(&e.dr.t, e.now, tDrain, nil, nil)
+		return
+	}
+	e.endDrain(CloseClientDrainCut)
+}
+
+func (e *Engine) endDrain(busy CloseReason) {
+	e.dr.done = true
+	e.t.cancel(&e.dr.t)
+	for i := len(e.clientList) - 1; i >= 0; i-- {
+		if i >= len(e.clientList) {
+			continue
+		}
+		c := e.clientList[i]
+		reason := CloseClientDrained
+		if c.req != nil || c.inTx || c.db != nil {
+			reason = busy
+		}
+		if reason == CloseClientDrained {
+			e.snap.DrainIdleClosed++
+		}
+		e.closeClient(c, reason)
+	}
+}
+
+const (
+	PlantDrainAdmitsNew Plant = 1 << (6 + iota)
+	PlantDrainNoBound
+	PlantDrainMissesClass
+	PlantDrainSkipsUnwritten
+)
+
+const NumClientPhases = int(cpCoalesced) + 1
+
+var clientPhaseNames = [NumClientPhases]string{"startup", "idle", "queued", "active", "held", "closed", "coalesced"}
+
+func ClientPhaseName(i int) string {
+	if i >= 0 && i < NumClientPhases {
+		return clientPhaseNames[i]
+	}
+	return "?"
+}
+
+func (e *Engine) drainGauges(s *Snapshot) {
+	s.ClientsByPhase = [NumClientPhases]int64{}
+	for _, c := range e.clientList {
+		s.ClientsByPhase[c.phase]++
+	}
+	s.WorkInProgress = s.Queued.Value + s.InFlight.Value + s.Coalesced.Value + s.ClientsByPhase[cpHeld]
+}
+
+func (s Snapshot) drainConserved() error {
+	if ended := s.DrainServed + s.DrainRefused + s.DrainTimedOut + s.DrainCut + s.DrainOther; s.DrainRequests != ended+s.DrainOpen.Value {
+		return fmt.Errorf("drain: %d requests since the drain began != served %d + refused fast %d + timed out %d + cut %d + other %d + open %d",
+			s.DrainRequests, s.DrainServed, s.DrainRefused, s.DrainTimedOut, s.DrainCut, s.DrainOther, s.DrainOpen.Value)
+	}
+	if s.DrainRefused != s.StageRefuse[StageDraining] || s.ByRow[pgwire.ErrRowDraining] != s.StageRefuse[StageDraining] {
+		return fmt.Errorf("drain: refused fast %d, draining stage refusals %d, 53M05 replies %d", s.DrainRefused,
+			s.StageRefuse[StageDraining], s.ByRow[pgwire.ErrRowDraining])
+	}
+	if s.DrainCut > s.ReqCut || s.DrainTxCut > s.TxCut {
+		return fmt.Errorf("drain: cut %d requests and %d transactions, above the %d and %d cut by any stop", s.DrainCut,
+			s.DrainTxCut, s.ReqCut, s.TxCut)
+	}
+	if s.DrainIdleClosed > s.ClientCloses[CloseClientDrained] {
+		return fmt.Errorf("drain: %d idle clients counted closed, %d closed as drained", s.DrainIdleClosed, s.ClientCloses[CloseClientDrained])
+	}
+	return nil
+}
+
+func (e *Engine) drainCheck() error {
+	open := int64(0)
+	for _, c := range e.clientList {
+		if c.req != nil && c.req.drain {
+			open++
+		}
+	}
+	if open != e.snap.DrainOpen.Value {
+		return fmt.Errorf("drain: %d live requests counted since the drain began, gauge says %d", open, e.snap.DrainOpen.Value)
+	}
+	if e.snap.DrainLateLends != 0 {
+		return fmt.Errorf("drain: %d requests received after the drain began were lent a connection", e.snap.DrainLateLends)
+	}
+	if !e.draining {
+		return nil
+	}
+	if want := e.dr.expect + e.snap.Received; e.snap.DrainRequests != want {
+		return fmt.Errorf("drain: %d requests counted since the drain began, %d open at its start and received since", e.snap.DrainRequests, want)
+	}
+	if e.core != nil && e.seams.Queue.Len() == 0 && !e.stopping {
+		if n := e.core.p.Lendable(); n > 0 {
+			return fmt.Errorf("drain: the pool core keeps %d idle connections with the queue empty", n)
+		}
+	}
+	return nil
+}
+
+func (e *Engine) drainQuiet() error {
+	if n := e.snap.DrainOpen.Value; n != 0 {
+		return fmt.Errorf("drain: %d requests still open", n)
+	}
+	if e.dr.t != nil {
+		return fmt.Errorf("drain: the drain bound is still armed")
+	}
+	return nil
 }

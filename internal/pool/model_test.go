@@ -38,7 +38,17 @@ const (
 var opKindNames = [numOpKinds]string{"demand", "opened", "dial-failed", "checkout", "release-clean", "release-dirty",
 	"step-done", "step-failed", "lost", "cancel-done", "client-cancel", "advance", "database-lost", "switch-tenant"}
 
-func (k opKind) String() string { return opKindNames[k%numOpKinds] }
+const (
+	opDrain   = numOpKinds
+	drainByte = 0xFF
+)
+
+func (k opKind) String() string {
+	if k == opDrain {
+		return "drain"
+	}
+	return opKindNames[k%numOpKinds]
+}
 
 type op struct {
 	kind opKind
@@ -52,7 +62,11 @@ func decodeOps(b []byte) []op {
 	out := make([]op, 0, n)
 	for i := 0; i < n; i++ {
 		c := b[i*opBytes:]
-		out = append(out, op{kind: opKind(c[0] % byte(numOpKinds)), a: c[1], b: c[2]})
+		k := opKind(c[0] % byte(numOpKinds))
+		if c[0] == drainByte {
+			k = opDrain
+		}
+		out = append(out, op{kind: k, a: c[1], b: c[2]})
 	}
 	return out
 }
@@ -60,7 +74,11 @@ func decodeOps(b []byte) []op {
 func encodeOps(ops []op) []byte {
 	out := make([]byte, 0, len(ops)*opBytes)
 	for _, o := range ops {
-		out = append(out, byte(o.kind), o.a, o.b)
+		k := byte(o.kind)
+		if o.kind == opDrain {
+			k = drainByte
+		}
+		out = append(out, k, o.a, o.b)
 	}
 	return out
 }
@@ -104,6 +122,7 @@ type model struct {
 	stopped   bool
 	losing    ConnID
 	record    bool
+	draining  bool
 }
 
 func newModel(cfg Config) (*model, error) {
@@ -167,6 +186,9 @@ func (m *model) absorb(acts []Action) {
 		case ActDial:
 			if m.p.Breaker() == BreakerOpen {
 				m.fail("dial %d while the breaker is open", a.Conn)
+			}
+			if m.draining && m.p.waiting == 0 {
+				m.fail("dial %d while draining with nothing waiting", a.Conn)
 			}
 			if m.dialed && m.now-m.lastDial < m.p.rate.interval {
 				m.fail("creation rate exceeded: dial %d at %d, previous at %d", a.Conn, m.now, m.lastDial)
@@ -419,6 +441,19 @@ func (m *model) apply(o op) {
 		}
 	case opAdvance:
 		m.advance(advanceSteps[int(o.a)%len(advanceSteps)])
+	case opDrain:
+		m.draining = true
+		m.absorb(p.Drain(m.now, nil))
+	}
+	m.checkDrain()
+}
+
+func (m *model) checkDrain() {
+	if !m.draining || m.p.waiting != 0 {
+		return
+	}
+	if ids := m.inState(StateIdle); len(ids) > 0 {
+		m.fail("connections %v idle while draining with nothing waiting", ids)
 	}
 }
 
@@ -502,6 +537,9 @@ func (m *model) finish() {
 	s := m.p.Snapshot()
 	if s.Lent.Value != 0 || s.Checking.Value != 0 || s.Suspect.Value != 0 || s.CancelsInFlight.Value != 0 {
 		m.fail("steady state: lent %d checking %d suspect %d cancels %d", s.Lent.Value, s.Checking.Value, s.Suspect.Value, s.CancelsInFlight.Value)
+	}
+	if m.draining && s.Open.Value != 0 {
+		m.fail("drained: %d connections still open", s.Open.Value)
 	}
 	if m.p.Next() != 0 && m.p.Breaker() == BreakerClosed && s.Open.Value == 0 {
 		m.fail("steady state: a timer at %d with nothing open", m.p.Next())

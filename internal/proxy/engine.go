@@ -40,6 +40,7 @@ type Engine struct {
 	shedQ      ShedQueue
 	lastFailed bool
 	draining   bool
+	dr         drainState
 	stopping   bool
 	now        Instant
 	t          timers
@@ -164,6 +165,7 @@ func (e *Engine) Start(now Instant, out []Action) []Action {
 func (e *Engine) Shutdown(now Instant, out []Action) []Action {
 	e.begin(now, out)
 	e.stopping = true
+	e.t.cancel(&e.dr.t)
 	// Sweep due admission deadlines before closing clients so expired requests
 	// are answered and counted as sheds rather than dropped as client-gone.
 	e.sweepAdmission()
@@ -250,7 +252,7 @@ func (e *Engine) Step(now Instant, ev Event, out []Action) []Action {
 		e.snap.Publishes++
 		e.emit(Action{Kind: ActPublish})
 	case EvDraining:
-		e.draining = ev.On
+		e.setDraining(ev.On)
 	case EvDBCancelDone:
 		e.cancelDone(ev.Conn)
 	}
@@ -272,6 +274,7 @@ func (e *Engine) finish() []Action {
 		e.corePump()
 		e.fireTimers()
 	}
+	e.drainProgress()
 	if next := e.t.next(); next != e.t.woke {
 		e.t.woke = next
 		e.emit(Action{Kind: ActWake, At: next})
@@ -293,7 +296,9 @@ func (e *Engine) fireTimers() {
 	}
 }
 
-func (e *Engine) fire(t *timer) {
+func (e *Engine) fire(t *timer) { e.fireDeadline(t) }
+
+func (e *Engine) fireKind(t *timer) {
 	switch t.kind {
 	case tClientStartup, tClientIdle, tClientMid, tClientWrite, tQueueWait, tClientIdleTx:
 		e.clientTimer(t)
@@ -310,6 +315,8 @@ func (e *Engine) fire(t *timer) {
 		e.queueTouched()
 	case tCoalesce:
 		e.coalTimer()
+	case tDrain:
+		e.drainBoundFired()
 	}
 }
 
@@ -332,6 +339,8 @@ func (e *Engine) Snapshot() Snapshot {
 	s.ResetTime = e.resetHist.Snapshot()
 	s.TimersPending.Set(int64(e.t.pending()))
 	s.Draining = e.draining
+	s.DrainComplete = e.dr.done
+	e.drainGauges(&s)
 	s.DBDown = e.dbDown()
 	return s
 }
@@ -401,6 +410,7 @@ func (e *Engine) Quiesce() error {
 	if n := e.snap.RetryPending.Value; n != 0 {
 		errs = append(errs, fmt.Errorf("%d retries pending", n))
 	}
+	errs = append(errs, e.drainQuiet())
 	errs = append(errs, e.admissionQuiet())
 	errs = append(errs, e.gateQuiet())
 	errs = append(errs, e.coalQuiet())
@@ -460,6 +470,9 @@ func (e *Engine) Invariants() error {
 		return err
 	}
 	if err := e.coalCheck(); err != nil {
+		return err
+	}
+	if err := e.drainCheck(); err != nil {
 		return err
 	}
 	if e.core != nil {

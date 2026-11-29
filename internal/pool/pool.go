@@ -141,12 +141,13 @@ const (
 	CloseConnectFailed
 	// CloseShutdown means Pool.Shutdown closed the connection.
 	CloseShutdown
+	CloseDrain
 	// NumCloseReasons is the number of defined CloseReason values.
 	NumCloseReasons
 )
 
 var closeNames = [NumCloseReasons]string{"idle", "lifetime", "dirty", "check_failed", "peer_closed_idle", "idle_error",
-	"no_reply", "error", "reset_failed", "cleanup_failed", "cancel_cap", "connect_failed", "shutdown"}
+	"no_reply", "error", "reset_failed", "cleanup_failed", "cancel_cap", "connect_failed", "shutdown", "drain"}
 
 // String returns the canonical snake_case metric label for r, or "?" if unknown.
 func (r CloseReason) String() string {
@@ -321,6 +322,7 @@ type Pool struct {
 	limited   bool
 	atCap     bool
 	refuse    bool
+	draining  bool
 	snap      Snapshot
 	leaseHist *obs.Histogram
 	ageHist   *obs.Histogram
@@ -360,6 +362,7 @@ func (p *Pool) begin(now Instant, out []Action) {
 func (p *Pool) end() []Action {
 	p.expire()
 	p.maybeDial()
+	p.drainIdle()
 	p.refuseIfOpen()
 	p.gauges()
 	out := p.out
@@ -428,6 +431,10 @@ func (p *Pool) counts() (open, connecting int) {
 }
 
 func (p *Pool) maybeDial() {
+	if p.drainQuiet() {
+		p.limited = false
+		return
+	}
 	for !p.stopped {
 		p.brk.tick(p.now)
 		trial := false
@@ -1246,6 +1253,9 @@ func (p *Pool) Invariants() error {
 		if c.index != i || p.conns[c.id] != c {
 			return fmt.Errorf("pool: connection %d misindexed", c.id)
 		}
+	}
+	if err := p.drainCheck(); err != nil {
+		return err
 	}
 	return p.snap.Check()
 }

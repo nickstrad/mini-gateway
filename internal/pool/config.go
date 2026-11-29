@@ -94,6 +94,7 @@ const (
 	PlantIgnoreTag
 	// PlantResetClearsSuspect wrongly clears suspect on reset completion without a check (FuzzPoolOps plant).
 	PlantResetClearsSuspect
+	PlantDrainKeepsIdle
 )
 
 // ErrConfig is wrapped by all pool configuration validation errors.

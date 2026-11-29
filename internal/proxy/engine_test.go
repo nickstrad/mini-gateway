@@ -65,11 +65,18 @@ func finish(t *testing.T, w *proxysim.World, probes ...*workload.Probe) proxy.Sn
 // TestDrainingRefusesNewWorkWith53M05AndClosesWhenIdle proves EvDraining refuses new idle-client work with 53M05 and closes the client.
 func TestDrainingRefusesNewWorkWith53M05AndClosesWhenIdle(t *testing.T) {
 	w := world(t, proxy.Config{Connections: 1})
+	tx := ready(t, w, 1)
+	if got := ask(t, w, tx, "BEGIN"); !strings.HasSuffix(got, "ZT") {
+		t.Fatalf("begin: %q", got)
+	}
 	p := ready(t, w, 0)
 	w.Proxy.Post(proxy.Event{Kind: proxy.EvDraining, On: true})
 	got := ask(t, w, p, "SELECT 1")
 	if !strings.HasPrefix(got, "E:53M05 ZI") || !p.Closed() {
 		t.Fatalf("draining: %q closed %v", got, p.Closed())
+	}
+	if got := ask(t, w, tx, "COMMIT"); !strings.HasPrefix(got, "C:COMMIT ZI") || !tx.Closed() {
+		t.Fatalf("the open transaction: %q closed %v", got, tx.Closed())
 	}
 	s := finish(t, w)
 	if s.ByRow[pgwire.ErrRowDraining] != 1 || s.StageRefuse[proxy.StageDraining] != 1 || s.ClientCloses[proxy.CloseClientDraining] != 1 {
