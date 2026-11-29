@@ -414,12 +414,17 @@ func limitBaselineSpecs() []LimitSpec {
 	return append(specs, DefaultsSpecs()...)
 }
 
+func limitShortBaselineSpecs() []LimitSpec {
+	return []LimitSpec{GateSpec(LimitArmGateOn)}
+}
+
 func LimitBaseline(dir string, run bool) ([]obs.InstanceSnapshot, error) {
 	var out []obs.InstanceSnapshot
-	if !run {
-		return out, nil
+	specs := limitShortBaselineSpecs()
+	if run {
+		specs = limitBaselineSpecs()
 	}
-	for _, sp := range limitBaselineSpecs() {
+	for _, sp := range specs {
 		r, err := RunLimit(sp, 1, dir, "")
 		if err == nil {
 			err = r.Flush.Check()
