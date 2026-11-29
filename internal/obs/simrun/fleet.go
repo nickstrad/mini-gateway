@@ -74,6 +74,9 @@ func Fleet(scenario string, seed int64, fingerprint string, opt Options, s *sim.
 	}
 	var tick func()
 	tick = func() {
+		if opt.StopFlushing != nil && opt.StopFlushing() {
+			return
+		}
 		publish()
 		if r.Publishes < MaxPublishes {
 			t := s.After(opt.Interval, tick)

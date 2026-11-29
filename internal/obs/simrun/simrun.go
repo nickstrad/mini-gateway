@@ -47,6 +47,8 @@ type Options struct {
 	Replay    string
 	Instance  string
 	Instances int
+
+	StopFlushing func() bool
 }
 
 // Run captures the world result, collector, final snapshot, CSV directory, and

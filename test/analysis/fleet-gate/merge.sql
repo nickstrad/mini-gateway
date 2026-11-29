@@ -1,5 +1,5 @@
 -- requires: engine.requests_received fleet.instances pool.open
--- claim: fleet-gate-pinned: the final flush of every instance, summed (counters and gauges) or maximised (high-water marks) per metric and labels, and its histogram buckets added per bucket, equals the obs.Merge output the test wrote beside the run; the run holds as many distinct instances as run.csv says.
+-- claim: fleet-gate: the final flush of every instance, summed (counters and gauges) or maximised (high-water marks) per metric and labels, and its histogram buckets added per bucket, equals the obs.Merge output the test wrote beside the run; the run holds as many distinct instances as run.csv says.
 SELECT run_id || ': schema_version ' || schema_version AS violation FROM runs WHERE schema_version <> 1
 UNION ALL
 SELECT r.run_id || ': ' || coalesce(n.k, 0) || ' distinct instances, run.csv says ' || r.instances
@@ -42,4 +42,4 @@ SELECT coalesce(a.run_id, b.run_id) || ': histogram ' || coalesce(a.component, b
 FROM mh a FULL OUTER JOIN sh b USING (run_id, component, metric, tenant, outcome, reason, mode, bucket_lo)
 WHERE a.count IS DISTINCT FROM b.c)
 UNION ALL
-SELECT 'no run of fleet-gate-pinned' WHERE NOT EXISTS (SELECT 1 FROM runs WHERE scenario = 'fleet-gate-pinned');
+SELECT 'no run of fleet-gate' WHERE NOT EXISTS (SELECT 1 FROM runs WHERE scenario = 'fleet-gate');

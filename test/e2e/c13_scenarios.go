@@ -136,6 +136,5 @@ func at(d time.Duration) sim.Time { return sim.Time(d) }
 
 func FleetScenarioNames() []string {
 	return []string{"fleet-storm", "fleet-cold-start", "fleet-hot-key-strict", "fleet-hot-key-relaxed", "fleet-kill",
-		"fleet-rolling-restart", "fleet-fair-spread", "fleet-fair-pinned", "fleet-gate-spread", "fleet-gate-pinned", "fleet-stall",
-		"fleet-results"}
+		"fleet-rolling-restart", "fleet-fair", "fleet-gate", "fleet-stall", "fleet-results", "fleet-steady-state"}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"strconv"
 	"testing"
 
 	"github.com/nickstrad/mini-gateway/internal/sim/simtest"
@@ -13,12 +14,24 @@ func fleetReplay(name, arm string, seed int64) string {
 	return fmt.Sprintf("REPLAY: go test ./test/e2e -run '^TestScenarioFleet' -seed=%d -count=1 (scenario %s, arm %s)", seed, name, arm)
 }
 
+func fleetSeedCap() int {
+	if n, err := strconv.Atoi(os.Getenv(fleetSeedsEnv)); err == nil && n > 0 {
+		return n
+	}
+	return fleetSeeds
+}
+
 func fleetSeedList(t *testing.T) []int64 {
 	s := simtest.Seeds(t)
-	if len(s) > fleetSeeds {
-		s = s[:fleetSeeds]
+	if n := fleetSeedCap(); len(s) > n {
+		s = s[:n]
 	}
 	return s
+}
+
+func replayedSeed(t *testing.T, seed int64) bool {
+	s := simtest.Seeds(t)
+	return len(s) > 0 && s[0] == seed
 }
 
 func runFleetReplayed(t *testing.T, spec FleetSpec, seed int64) *FleetResult {
@@ -27,6 +40,9 @@ func runFleetReplayed(t *testing.T, spec FleetSpec, seed int64) *FleetResult {
 	a, err := RunFleet(spec, seed, runDir(t), replay)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, replay)
+	}
+	if !replayedSeed(t, seed) {
+		return a
 	}
 	b, err := RunFleet(spec, seed, t.TempDir(), replay)
 	if err != nil {

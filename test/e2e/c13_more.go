@@ -260,11 +260,7 @@ func checkDrainOffCuts(r *FleetResult) error {
 }
 
 func FleetFairSpec(arm FleetArm, pinned bool) FleetSpec {
-	name := "fleet-fair-spread"
-	if pinned {
-		name = "fleet-fair-pinned"
-	}
-	sp := FleetSpec{Scenario: name, Arm: arm, Budget: FleetBudget{Connections: fairBudget, RatePerS: 3000, Max: 100},
+	sp := FleetSpec{Scenario: "fleet-fair", Arm: arm, Budget: FleetBudget{Connections: fairBudget, RatePerS: 3000, Max: 100},
 		Tenants: 4, Rows: fleetRows(), Service: fleetReadService(fairService), Duration: fairDuration, Flush: 2 * time.Second}
 	for i := range fairHeavy + 3*fairLight {
 		tenant, pin := i%3, false
@@ -309,10 +305,7 @@ func TenantP99(r *FleetResult, tenant int) time.Duration {
 
 func FleetGateSpec(arm FleetArm, pinned bool) FleetSpec {
 	sp := FleetFairSpec(arm, pinned)
-	sp.Scenario = "fleet-gate-spread"
-	if pinned {
-		sp.Scenario = "fleet-gate-pinned"
-	}
+	sp.Scenario = "fleet-gate"
 	sp.Edits = map[string]any{"rate_gate.rate_per_s": gateFleetRate, "rate_gate.burst": gateBurst}
 	sp.Gate = proxysim.TenantName(HeavyTenant)
 	sp.Flush = GateWindow

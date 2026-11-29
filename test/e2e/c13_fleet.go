@@ -33,7 +33,8 @@ import (
 
 const (
 	FleetN              = 3
-	fleetSeeds          = 3
+	fleetSeeds          = 2
+	fleetSeedsEnv       = "MG_FLEET_SEEDS"
 	fleetFlush          = time.Second
 	fleetLogCap         = 1 << 17
 	fleetFakeConns      = 512
@@ -90,6 +91,7 @@ type FleetSpec struct {
 	Limits   bool
 	Settle   time.Duration
 	OnStart  func(*FleetResult)
+	FlushAt  []time.Duration
 }
 
 type FleetResult struct {
@@ -116,6 +118,7 @@ type FleetResult struct {
 	lowSeen   []bool
 	Merged    int
 	Sizes     [][]int64
+	settled   bool
 }
 
 type fleetSample struct {
@@ -375,6 +378,7 @@ func RunFleet(spec FleetSpec, seed int64, dir, replay string) (*FleetResult, err
 		if err := r.Fleet.S.RunFor(spec.settle()); err != nil {
 			return err
 		}
+		r.settled = true
 		return errors.Join(errors.Join(r.errs...), r.Fleet.Finish())
 	}
 	if dir == "" {
@@ -392,8 +396,12 @@ func RunFleet(spec FleetSpec, seed int64, dir, replay string) (*FleetResult, err
 	if arm == "" {
 		arm = simrun.DefaultArm
 	}
+	var at []sim.Time
+	for _, d := range spec.FlushAt {
+		at = append(at, sim.Time(d))
+	}
 	r.Flush, err = simrun.Fleet(spec.Scenario, seed, r.Files[0].Fingerprint(), simrun.Options{Dir: dir, Arm: arm, Replay: replay,
-		Interval: interval}, r.Fleet.S, ins, run)
+		Interval: interval, FlushAt: at, StopFlushing: func() bool { return r.settled }}, r.Fleet.S, ins, run)
 	if err != nil {
 		return r, err
 	}

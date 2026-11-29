@@ -23,7 +23,7 @@ var SteadyTolerance = []int64{steadyActive, steadyActive, steadyActive, steadyAc
 func FleetSteadySpec(length time.Duration) FleetSpec {
 	sp := FleetSpec{Scenario: "fleet-steady-state", Arm: FleetArm{Instances: 1}, Budget: FleetBudget{Connections: 8 * FleetN, RatePerS: 3000, Max: 100},
 		Edits:   map[string]any{"rate_gate.rate_per_s": 300 * FleetN, "rate_gate.burst": 4},
-		Tenants: steadyTenants, Rows: fleetRows(), Service: fleetReadService(2 * time.Millisecond), Duration: length, Flush: 5 * time.Second}
+		Tenants: steadyTenants, Rows: fleetRows(), Service: fleetReadService(2 * time.Millisecond), Duration: length, Flush: 10 * time.Second}
 	periods := int(length / steadyPeriod)
 	for p := range periods {
 		for k := range steadyActive * steadyPerTenant {
@@ -32,13 +32,21 @@ func FleetSteadySpec(length time.Duration) FleetSpec {
 				Until: time.Duration(p+1) * steadyPeriod, Think: 5 * time.Millisecond, Jitter: 5 * time.Millisecond, SQL: ownRead("a")})
 		}
 	}
+	sp.FlushAt = SteadyPoints(length)
 	sp.OnStart = func(r *FleetResult) {
-		for i := 1; i <= 3; i++ {
-			at := length * time.Duration(i) / 3
-			r.Fleet.S.At(sim.Time(at-steadyPeriod/2), func() { r.Sizes = append(r.Sizes, steadySizes(r)) })
+		for _, at := range sp.FlushAt {
+			r.Fleet.S.At(sim.Time(at), func() { r.Sizes = append(r.Sizes, steadySizes(r)) })
 		}
 	}
 	return sp
+}
+
+func SteadyPoints(length time.Duration) []time.Duration {
+	var out []time.Duration
+	for i := 1; i <= 3; i++ {
+		out = append(out, length*time.Duration(i)/3-steadyPeriod/2)
+	}
+	return out
 }
 
 func steadySizes(r *FleetResult) []int64 {
