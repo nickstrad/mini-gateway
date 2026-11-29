@@ -60,6 +60,7 @@ func runDocScenarios(t *testing.T) map[string]*FleetResult {
 		"gate-spread": FleetGateSpec(FleetArm{}, false), "gate-pinned": FleetGateSpec(FleetArm{Name: "pinned"}, true),
 		"gate-undivided": FleetGateSpec(FleetArm{Name: "undivided", Undivided: true}, false),
 		"stall":          FleetStallSpec(FleetArm{}), "results": FleetResultsSpec(FleetArm{}), "results-direct": FleetResultsSpec(FleetArm{Name: "direct", Direct: true}),
+		"retry": FleetRetrySpec(FleetArm{}), "retry-undivided": FleetRetrySpec(FleetArm{Name: "undivided", Undivided: true}),
 	}
 	d := &docRuns{runs: map[string]*FleetResult{}}
 	tmp := t.TempDir()
@@ -102,18 +103,23 @@ func perInstanceKeys(t *testing.T) []docRow {
 			Why: "Each instance bounds itself with its own copy; nothing is shared between instances", Scenario: "configuration",
 			Measured: fmt.Sprintf("%d per instance, %d over %d instances", v, v*int64(n), n)}
 	}
+	bound := func(k string, v int64, unit, rule string) docRow {
+		r := key(k, v, rule)
+		r.Measured = fmt.Sprintf("%d %s on every instance; a bound on each one, not a fleet total", v, unit)
+		return r
+	}
 	return []docRow{
 		key("pool.max_connecting", int64(f.Pool.MaxConnecting), "**Multiplies**: at most N x the value dial at once"),
 		key("queue.capacity", int64(f.Queue.Capacity), "**Multiplies**: the fleet queues at most N x the value"),
 		key("limits.max_clients", int64(f.Limits.MaxClients), "**Multiplies**: the fleet accepts at most N x the value"),
 		key("limits.max_startup", int64(f.Limits.MaxStartup), "**Multiplies**: at most N x the value in startup"),
 		key("coalesce.max_flights", int64(f.Coalesce.MaxFlights), "**Multiplies**; the per-key bound weakens to N reads (row above)"),
-		key("coalesce.max_waiters", int64(f.Coalesce.MaxWaiters), "**Survives** per flight; flights are per instance"),
-		key("coalesce.max_reply_bytes", f.Coalesce.MaxReplyBytes, "**Survives**: a bound per shared reply"),
+		bound("coalesce.max_waiters", int64(f.Coalesce.MaxWaiters), "waiters per flight", "**Survives** per flight; flights are per instance"),
+		bound("coalesce.max_reply_bytes", f.Coalesce.MaxReplyBytes, "bytes per shared reply", "**Survives**: a bound per shared reply"),
 		key("retry.bucket_cap", f.Retry.BucketCap, "**Multiplies**: the fleet can bank N x cap of credit"),
 		key("rate_gate.burst", admission.DefaultGateBurst, "**Multiplies**: the fleet allows N x burst at once (the default burst when the gate is set)"),
 		key("limit.floor", int64(f.Limit.Floor), "**Survives** per instance; the sum of floors is N x the value"),
-		key("limit.max_step", int64(f.Limit.MaxStep), "**Survives**: a bound per decrease, per instance"),
+		bound("limit.max_step", int64(f.Limit.MaxStep), "per decrease of the limit", "**Survives**: a bound per decrease, per instance"),
 	}
 }
 
@@ -144,12 +150,12 @@ func fleetDocRows(t *testing.T, runs map[string]*FleetResult) []docRow {
 	rows := []docRow{
 		{"Hard cap on database connections", "**Multiplies** (at most N x the per-instance pool); the fleet bound holds because every pool is set from `fleet.backend_connections` / N",
 			"Each instance caps itself; nothing is shared", "fleet-storm: 300 clients connect at once, spread i mod 3, then 300 reconnect (cancel connections are outside the cap and counted apart)",
-			fmt.Sprintf("budget %d; fleet open + connecting peak %d (exact, every event); per instance %s; database sessions peak %d; pooled plus cancel connections peak %d of fleet.backend_max_connections %d; undivided arm %d",
-				stormBudget, peak, strings.Join(per, "/"), storm.Fleet.Fake.Snapshot().Sessions.Peak, storm.Fleet.PeakWithCancels(), stormMax, upeak)},
+			fmt.Sprintf("budget %d; fleet open + connecting peak %d (exact, every event); per instance %s; the database's open connections, less cancel connections, held to the budget at every event: peak %d, sessions peak %d; pooled plus cancel connections peak %d of fleet.backend_max_connections %d; undivided arm %d",
+				stormBudget, peak, strings.Join(per, "/"), storm.Fleet.Fake.Snapshot().ConnsOpen.Peak, storm.Fleet.Fake.Snapshot().Sessions.Peak, storm.Fleet.PeakWithCancels(), stormMax, upeak)},
 		{"Connection creation rate", "**Multiplies**; divided by N in config (`fleet.connect_rate_per_s` / N per instance)", "Each instance paces its own dials",
 			"fleet-cold-start: 96 clients on empty pools, 200 ms reads", fmt.Sprintf("busiest %s: %d fleet dials, bound N x (window x rate/N + 1) = %d; undivided arm %d",
 				DialWindow, FleetDialPeak(cold), DialBound(FleetN, coldRate/FleetN, DialWindow), FleetDialPeak(runs["cold-undivided"]))},
-		{"One read per hot key", "**Weakens** to at most N reads per burst with relaxed join, 2N with strict join (one held flight promoted per instance)",
+		{"One read per hot key", "**Weakens**: with connections spread over all N, a burst inside one flight's lifetime costs at most 2 reads per instance (2N) with strict join, where a held flight is promoted, and 1 per instance (N) with relaxed join",
 			"Flights are per instance", "fleet-hot-key: 60 identical reads within 0.6 ms, connections spread evenly over 3",
 			fmt.Sprintf("database reads: relaxed %d (N=1: %d), strict %d (N=1: %d); coalescer off %d", HotReads(runs["hot-relaxed"]), HotReads(runs["hot-one-relaxed"]),
 				HotReads(runs["hot-strict"]), HotReads(runs["hot-one-strict"]), HotReads(runs["hot-off"]))},
@@ -165,8 +171,9 @@ func fleetDocRows(t *testing.T, runs map[string]*FleetResult) []docRow {
 				GateBound(gateFleetRate/FleetN, FleetN, GateWindow), FleetAllowedPeak(runs["gate-pinned"], GateWindow), GateBound(gateFleetRate/FleetN, 1, GateWindow),
 				FleetAllowedPeak(runs["gate-undivided"], GateWindow))},
 		{"Retry budget", "Ratio **survives**; the floor **multiplies** and is divided by N (`retry.floor` / N); banked credit is N x `retry.bucket_cap`",
-			"N instances each at most a tenth of their attempts is a fleet at most a tenth", "not measured at 3 instances",
-			"not measured: the retry storm needs the fault relay of the single-instance retry scenario between three engines and one database, which is not built; the division of retry.floor is tested in internal/config"},
+			"N instances each at most a tenth of their attempts plus carried credit is a fleet at most a tenth plus N x cap",
+			"fleet-retry-storm: 24 clients spread over 3 instances behind a fault relay; refusal bursts, then a one-second window of refused writes",
+			fleetRetryRow(runs["retry"], runs["retry-undivided"])},
 		{"Adaptive limit (AIMD)", "**Survives**", "Each instance reads database latency itself", "fleet-stall: 300 ms extra on every read for 2 s, queue.interval 500 ms",
 			fmt.Sprintf("lowest limits %v; largest sum %d of ceilings %d; back at the ceiling at %v", stall.LimitLow, stall.LimitSum, stall.Ceilings, stall.Ceiling)},
 		{"Coalescing safety, error contract, TLS", "**Survive**", "Local to a connection or an instance", "every fleet scenario's per-instance Engine.Invariants; fleet-results",
@@ -177,7 +184,7 @@ func fleetDocRows(t *testing.T, runs map[string]*FleetResult) []docRow {
 			"Chain reaction", "fleet-kill: one of three killed at 80% load, restarted 4 s later",
 			fmt.Sprintf("goodput after the kill %d%% of fleet capacity (band %d%% to %d%%; before %d%%); survivors shed %d; cut at the kill %d; fleet peak %d of %d; after the restart %d vs control %d",
 				kill.AfterPct, KillBandLow, KillBandHigh, kill.BeforePct, kill.Sheds, kill.Cut, kill.Peak, killBudget, kill.Restarted, kill.Control)},
-		{"Graceful drain", "**Survives**: each instance drains itself; the others receive its clients as they reconnect",
+		{"Graceful drain", "**Survives**: each instance drains itself; the others receive its clients as they reconnect. Work accepted before the drain gets its normal reply if it ends inside the drain bound (`timeouts.statement` + 1 s) and the queue rule does not shed it first: the queue rule stays in force while draining",
 			"Drain is local to an instance", "fleet-rolling-restart: each instance drained, stopped and restarted in turn under load",
 			fmt.Sprintf("with drain: cut %d, refused fast %d, timed out %d, longest exit %s (bound %s); drain off: cut %d", roll.Cut+int(roll.EngineCut), roll.DrainRefused,
 				roll.DrainTimedOut, exit, bound, rollOff.Cut+int(rollOff.EngineCut))},
