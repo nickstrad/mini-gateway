@@ -254,3 +254,16 @@ func TestFleetSnapshotCarriesTheBudgetsAndThisInstancesShares(t *testing.T) {
 		t.Fatalf("%+v", s)
 	}
 }
+
+func TestFleetErrorsJoinWhenThePoolLeavesTheBudgetUnset(t *testing.T) {
+	_, err := parseEdited(t, map[string]any{"pool.connections": 5000, "fleet.instances": 2, "fleet.backend_connections": nil,
+		"fleet.connect_rate_per_s": -1, "fleet.backend_max_connections": -1})
+	if err == nil {
+		t.Fatal("accepted")
+	}
+	for _, key := range []string{"pool.connections:", "fleet.connect_rate_per_s:", "fleet.backend_max_connections:"} {
+		if !strings.Contains(err.Error(), key) {
+			t.Errorf("the refusal does not name %s: %v", key, err)
+		}
+	}
+}

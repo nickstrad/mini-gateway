@@ -350,20 +350,23 @@ func (f *File) validateFleet() error {
 	if fl.Instances > proxy.MaxConnections {
 		return bad("fleet.instances", "must be 1 to %d, got %d", proxy.MaxConnections, fl.Instances)
 	}
-	if f.res.budgetUnset {
-		return nil
-	}
 	for _, v := range []struct {
 		key string
 		n   int
 	}{{"fleet.instances", fl.Instances}, {"fleet.backend_connections", fl.BackendConnections},
 		{"fleet.connect_rate_per_s", fl.ConnectRatePerS}, {"fleet.backend_max_connections", fl.BackendMaxConnections}} {
-		if v.n < 1 {
+		if v.n < 1 && !(f.res.budgetUnset && v.key == "fleet.backend_connections") {
 			errs = append(errs, bad(v.key, "must be 1 or more, got %d", v.n))
 		}
 	}
 	if len(errs) > 0 {
 		return errors.Join(errs...)
+	}
+	if f.res.budgetUnset {
+		if fl.ConnectRatePerS < fl.Instances {
+			return bad("fleet.connect_rate_per_s", "%d over fleet.instances %d leaves less than 1 per instance", fl.ConnectRatePerS, fl.Instances)
+		}
+		return nil
 	}
 	if fl.BackendConnections > proxy.MaxConnections*fl.Instances {
 		errs = append(errs, bad("fleet.backend_connections", "%d over %d instances is more than %d per instance",
