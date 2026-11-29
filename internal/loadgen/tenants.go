@@ -20,10 +20,10 @@ type tenantAcc struct {
 	fromSnap     obs.HistogramSnapshot
 }
 
-func newTenantAccs(n int, prefix string) []tenantAcc {
+func newTenantAccs(n int, prefix string, offset int) []tenantAcc {
 	out := make([]tenantAcc, n)
 	for i := range out {
-		out[i] = tenantAcc{name: TenantUser(prefix, i), latency: obs.NewDurationHistogram(), fromSend: obs.NewDurationHistogram()}
+		out[i] = tenantAcc{name: TenantUser(prefix, i+offset), latency: obs.NewDurationHistogram(), fromSend: obs.NewDurationHistogram()}
 	}
 	return out
 }

@@ -55,11 +55,14 @@ func (r *runner) cycle(ctx context.Context) {
 	n := len(r.conns)
 	events := make(chan stormEvent, n)
 	var wg sync.WaitGroup
+	slots := make(chan struct{}, r.dialSlots())
 	for i := 0; i < n; i++ {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
+			slots <- struct{}{}
 			c, err := r.dial(ctx, i)
+			<-slots
 			events <- stormEvent{conn: i, c: c, err: err}
 		}(i)
 	}

@@ -49,6 +49,7 @@ type Options struct {
 	Drain       time.Duration
 	StatusEvery time.Duration
 	DialTimeout time.Duration
+	DialAtOnce  int
 	CSVDir      string
 	Scenario    string
 	Arm         string
@@ -206,11 +207,14 @@ func (r *runner) connect(ctx context.Context) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	results := make([]*conn, cfg.Conns)
+	slots := make(chan struct{}, r.dialSlots())
 	for i := range r.conns {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
+			slots <- struct{}{}
 			c, err := r.dial(ctx, i)
+			<-slots
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -231,8 +235,16 @@ func (r *runner) connect(ctx context.Context) {
 	}
 }
 
+func (r *runner) dialSlots() int {
+	n := r.tr.Config().Conns
+	if r.o.DialAtOnce > 0 {
+		n = min(n, r.o.DialAtOnce)
+	}
+	return n
+}
+
 func (r *runner) user(i int) string {
-	return loadgen.TenantUser(r.o.UserPrefix, r.tr.ConnTenant(i))
+	return loadgen.TenantUser(r.o.UserPrefix, r.tr.ConnTenant(i)+r.tr.Config().TenantOffset)
 }
 
 func (r *runner) dial(ctx context.Context, i int) (*conn, error) {

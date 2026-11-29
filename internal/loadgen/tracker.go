@@ -64,6 +64,7 @@ type TrackerConfig struct {
 	MaxOutstanding int
 	LateAfterNs    int64
 	UserPrefix     string
+	TenantOffset   int
 	Plant          Plant
 }
 
@@ -243,6 +244,8 @@ func NewTracker(plan Plan, cfg TrackerConfig) (*Tracker, error) {
 		return nil, fmt.Errorf("%w: max outstanding %d (want 1 to %d)", ErrTracker, cfg.MaxOutstanding, MaxOutstandingCap)
 	case cfg.LateAfterNs < 0:
 		return nil, fmt.Errorf("%w: late threshold %d is negative", ErrTracker, cfg.LateAfterNs)
+	case cfg.TenantOffset < 0 || cfg.TenantOffset > MaxTenants:
+		return nil, fmt.Errorf("%w: tenant offset %d (want 0 to %d, the -tenant-offset flag)", ErrTracker, cfg.TenantOffset, MaxTenants)
 	}
 	t := &Tracker{plan: plan, cfg: cfg, conns: make([]connState, cfg.Conns), byTenant: make([][]int, plan.Tenants),
 		rr: make([]int, plan.Tenants), latency: obs.NewDurationHistogram(), fromSend: obs.NewDurationHistogram()}
@@ -253,7 +256,7 @@ func NewTracker(plan Plan, cfg TrackerConfig) (*Tracker, error) {
 	if plan.Profile == ProfileStorm && cfg.Conns != plan.Storm.Conns {
 		return nil, fmt.Errorf("%w: conns %d differ from the storm's %d connections", ErrTracker, cfg.Conns, plan.Storm.Conns)
 	}
-	t.tenants = newTenantAccs(plan.Tenants, cfg.UserPrefix)
+	t.tenants = newTenantAccs(plan.Tenants, cfg.UserPrefix, cfg.TenantOffset)
 	t.snap.Planned = plan.Count()
 	t.snap.TargetRate = plan.Rate
 	return t, nil

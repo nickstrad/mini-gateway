@@ -1,0 +1,60 @@
+#!/bin/bash
+# Reduce a benchmark campaign to the rows its SQL reads and pack it as a .tar.gz.
+#
+# Usage: scripts/bench-archive.sh <campaign-dir> <out.tar.gz>
+# Keeps bench.csv, campaign.json, the calibration files, the margins file the campaign used (if
+# copied in as margins.csv), and per run cpu.csv, pg.csv, db.csv, summary.json, gateway.json and
+# both run.csv files; metrics.csv and histograms.csv keep every flush but only the metrics
+# test/analysis/bench/sql reads. The report over the archive equals the report over the campaign.
+# Exit status: 0 written, 1 a step failed, 2 usage error.
+set -u
+set -o pipefail
+command -v duckdb >/dev/null 2>&1 || PATH="$PATH:$HOME/.local/bin"
+[ $# -eq 2 ] || { sed -n '2,10p' "$0" >&2; exit 2; }
+src=$(cd "$1" 2>/dev/null && pwd -P) || { echo "bench-archive: no campaign at $1" >&2; exit 2; }
+[ -f "$src/bench.csv" ] || { echo "bench-archive: $src has no bench.csv" >&2; exit 2; }
+dest=$2
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+name=$(basename "$src")
+top="$stage/$name"
+mkdir -p "$top"
+cp "$src/bench.csv" "$top/"
+for f in campaign.json margins.csv; do [ -f "$src/$f" ] && cp "$src/$f" "$top/"; done
+if [ -d "$src/calibration" ]; then
+  mkdir -p "$top/calibration"
+  find "$src/calibration" -maxdepth 1 -name '*.json' ! -name '*gateway.json' -exec cp {} "$top/calibration/" \;
+fi
+lgm="component = 'loadgen'"
+lgh="metric = 'latency' OR (metric = 'latency_from_send' AND scenario = 'bench-b4s') OR (metric = 'tenant_latency' AND tenant = 'tenant1' AND scenario = 'bench-b3')"
+gwm="(component = 'engine' AND (metric LIKE 'requests_%' OR metric IN ('database_capacity', 'database_open', 'database_open_peak', 'clients_by_tls',
+      'queue_capacity', 'publishes', 'clients_connected', 'timers_pending')))
+  OR (component = 'pool' AND metric = 'open_plus_connecting_peak')
+  OR (component = 'admission' AND (metric LIKE 'limit%' OR metric IN ('rule', 'capacity', 'queued', 'queued_peak', 'shed', 'tenants', 'tenants_removed', 'fair_states', 'active_tenants')))
+  OR (component = 'coalescer' AND metric IN ('mode', 'join_mode', 'table_size', 'no_share'))
+  OR component = 'process'"
+sql="$stage/reduce.sql"
+: >"$sql"
+while IFS= read -r run; do
+  [ -n "$run" ] || continue
+  mkdir -p "$top/$run"
+  for f in cpu.csv pg.csv db.csv summary.json gateway.json; do [ -f "$src/$run/$f" ] && cp "$src/$run/$f" "$top/$run/"; done
+  while IFS= read -r rc; do
+    d=$(dirname "$rc")
+    rel=${d#"$src"/}
+    mkdir -p "$top/$rel"
+    cp "$rc" "$top/$rel/run.csv"
+    scen=$(awk -F, 'NR == 2 { print $3 }' "$rc")
+    case "$rel" in */gw/*) mf=$gwm; hf="false" ;; *) mf=$lgm; hf=$lgh ;; esac
+    for kind in metrics histograms; do
+      [ -f "$d/$kind.csv" ] || continue
+      filter=$mf
+      [ "$kind" = histograms ] && filter=$hf
+      printf "COPY (SELECT * FROM read_csv('%s', header = true, all_varchar = true) WHERE %s) TO '%s' (HEADER, DELIMITER ',');\n" \
+        "$d/$kind.csv" "${filter//scenario/\'$scen\'}" "$top/$rel/$kind.csv" >>"$sql"
+    done
+  done < <(find "$src/$run" -name run.csv)
+done < <(awk -F, 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "dir") c = i; next } { print $c }' "$src/bench.csv")
+duckdb -batch -bail :memory: <"$sql" >/dev/null || { echo "bench-archive: duckdb failed" >&2; exit 1; }
+tar -C "$stage" -czf "$dest" "$name" || exit 1
+echo "bench-archive: $dest $(du -h "$dest" | cut -f1) from $(du -sh "$src" | cut -f1)"

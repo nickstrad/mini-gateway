@@ -136,3 +136,29 @@ func TestZipfAndNoisyRunLiveWithPerTenantCounts(t *testing.T) {
 		t.Fatalf("noisy live: %+v", ns.Tenants)
 	}
 }
+
+func TestDialAtOnceStillOpensEveryConnection(t *testing.T) {
+	f := loadgentest.Start(t, loadgentest.Options{})
+	o := options(f, plan(3, 40, 500*time.Millisecond, 2, loadgen.ProfileFanIn), 12, 8)
+	o.DialAtOnce = 1
+	s := run(t, o).Snapshot
+	if s.ConnectFailures != 0 || s.Completed[loadgen.OutcomeOK] != 20 {
+		t.Fatalf("dial one at a time: failures %d ok %d", s.ConnectFailures, s.Completed[loadgen.OutcomeOK])
+	}
+}
+
+func TestTenantOffsetShiftsTheUserNamesAndTheLabels(t *testing.T) {
+	f := loadgentest.Start(t, loadgentest.Options{})
+	o := options(f, plan(3, 40, 500*time.Millisecond, 2, loadgen.ProfileFanIn), 2, 8)
+	o.Tracker.TenantOffset = 3
+	s := run(t, o).Snapshot
+	if len(f.Statements("t3")) == 0 || len(f.Statements("t4")) == 0 || len(f.Statements("t0")) != 0 {
+		t.Fatalf("offset 3: t3 %d t4 %d t0 %d statements", len(f.Statements("t3")), len(f.Statements("t4")), len(f.Statements("t0")))
+	}
+	if s.Tenants[0].Name != "t3" || s.Tenants[1].Name != "t4" {
+		t.Fatalf("labels %s %s", s.Tenants[0].Name, s.Tenants[1].Name)
+	}
+	if _, err := loadgen.NewTracker(o.Plan, loadgen.TrackerConfig{Conns: 2, TenantOffset: -1}); err == nil {
+		t.Fatal("a negative offset was accepted")
+	}
+}

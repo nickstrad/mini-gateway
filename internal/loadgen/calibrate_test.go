@@ -115,7 +115,10 @@ func TestAStepIsInvalidOnRateLateErrorsAndMissingReplies(t *testing.T) {
 			s.Completed[loadgen.OutcomeOK] = 979
 		}, loadgen.ReasonRate},
 		{func(s *loadgen.Snapshot) {
-			s.Completed[loadgen.OutcomeOK], s.Completed[loadgen.OutcomeRefused] = 999, 1
+			s.Completed[loadgen.OutcomeOK], s.Completed[loadgen.OutcomeRefused] = 980, 20
+		}, loadgen.ReasonValid},
+		{func(s *loadgen.Snapshot) {
+			s.Completed[loadgen.OutcomeOK], s.Completed[loadgen.OutcomeRefused] = 979, 21
 		}, loadgen.ReasonErrors},
 		{func(s *loadgen.Snapshot) {
 			s.Sent, s.CouldNotSend, s.Completed[loadgen.OutcomeOK] = 0, 1000, 0

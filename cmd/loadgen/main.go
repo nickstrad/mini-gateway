@@ -52,6 +52,8 @@ Flags:
   -scenario s, -arm a, -run-id id
                         name the CSV run (defaults: load-<profile>, rate-<N>, <scenario>/<seed>/<nanos>)
   -summary-json file    also write the summary as one line of JSON to file
+  -dial-at-once N       open at most N connections at the same time while connecting (default: all)
+  -tenant-offset N      tenant user names start at <prefix>N instead of <prefix>0
   -quiet                no status lines
 
 Benchmark profiles:
@@ -194,13 +196,18 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, ctxFn func() 
 		fmt.Fprintf(stderr, "loadgen: %v\n", err)
 		return exitUsage
 	}
-	tcfg := loadgen.TrackerConfig{Conns: f.conns, MaxOutstanding: f.maxOutstanding, LateAfterNs: int64(f.lateAfter), UserPrefix: f.prefix}
+	tcfg := loadgen.TrackerConfig{Conns: f.conns, MaxOutstanding: f.maxOutstanding, LateAfterNs: int64(f.lateAfter), UserPrefix: f.prefix,
+		TenantOffset: f.bench.tenantOffset}
 	if _, err := loadgen.NewTracker(plan, tcfg); err != nil {
 		fmt.Fprintf(stderr, "loadgen: %v\n", err)
 		return exitUsage
 	}
 	if f.drain < 0 {
 		fmt.Fprintln(stderr, "loadgen: -drain must not be negative")
+		return exitUsage
+	}
+	if f.bench.dialAtOnce < 0 {
+		fmt.Fprintln(stderr, "loadgen: -dial-at-once must not be negative")
 		return exitUsage
 	}
 	if err := f.bench.validateCalibration(); err != nil {
@@ -217,7 +224,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, ctxFn func() 
 	defer cancel()
 	opts := live.Options{Addr: f.addr, Database: f.database, UserPrefix: f.prefix, Password: f.password,
 		TLS: tlsCfg, Plan: plan, Tracker: tcfg, Drain: f.drain, CSVDir: f.csvDir, Scenario: f.bench.scenario, Arm: f.bench.arm,
-		RunID: f.bench.runID, Build: build(), Status: status}
+		RunID: f.bench.runID, DialAtOnce: f.bench.dialAtOnce, Build: build(), Status: status}
 	if f.bench.calibrate != "" {
 		opts.CSVDir = ""
 		return runCalibration(ctx, &f.bench, opts, stdout, stderr)

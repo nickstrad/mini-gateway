@@ -19,7 +19,7 @@ import (
 type benchFlags struct {
 	scenario, arm, runID, summaryJSON, readFrom, noisy, sleepFrom, calibrate string
 	zipfMilli, stormCycles, calibStart, calibFactor, calibMax                int64
-	calibSteps                                                               int
+	calibSteps, dialAtOnce, tenantOffset                                     int
 	stormPeriod, calibStep, calibP99, calibPause                             time.Duration
 	conditions                                                               conditionFlag
 	set                                                                      map[string]bool
@@ -53,6 +53,8 @@ func (b *benchFlags) register(fs *flag.FlagSet) {
 	fs.Int64Var(&b.calibFactor, "calib-factor", loadgen.DefaultCalibFactor, "")
 	fs.Int64Var(&b.calibMax, "calib-max", loadgen.MaxRate, "")
 	fs.IntVar(&b.calibSteps, "calib-steps", loadgen.DefaultCalibSteps, "")
+	fs.IntVar(&b.dialAtOnce, "dial-at-once", 0, "")
+	fs.IntVar(&b.tenantOffset, "tenant-offset", 0, "")
 	fs.DurationVar(&b.calibStep, "calib-step", 5*time.Second, "")
 	fs.DurationVar(&b.calibP99, "calib-p99", 100*time.Millisecond, "")
 	fs.DurationVar(&b.calibPause, "calib-pause", live.DefaultCalibPause, "")

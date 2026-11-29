@@ -1,0 +1,438 @@
+-- requires: bench.csv, margins file; loadgen intended, sent, late, could_not_send, queued, in_flight, completed, target_rate, planned, conns_open, connect_failures, cycles, latency, tenant_latency, tenant_completed; engine requests_*, database_capacity, clients_by_tls; admission rule, limit_threshold, limit_lowest, limit_ceiling, limit_decreases; coalescer mode, join_mode; pool open_plus_connecting_peak; cpu.csv, pg.csv, db.csv
+-- Set before reading: SET VARIABLE root = '<campaign dir>'; SET VARIABLE margins = '<margins.csv>'; optional SET VARIABLE plant = '<name>'.
+CREATE OR REPLACE MACRO plant_on(p) AS coalesce(getvariable('plant'), '') = p;
+
+CREATE OR REPLACE TABLE manifest AS
+SELECT * FROM read_csv(getvariable('root') || '/bench.csv', header = true, all_varchar = true);
+
+CREATE OR REPLACE TABLE margins AS
+SELECT bench, metric, baseline_arm, aa_arm, candidate_arm, direction, margin_ratio::DOUBLE AS margin_ratio,
+       min_valid_runs::INT AS min_valid_runs, window_ns::BIGINT AS window_ns, foreign_avg_mc::BIGINT AS foreign_avg_mc,
+       foreign_window_mc::BIGINT AS foreign_window_mc, coalesce(claim, '') AS claim
+FROM read_csv(getvariable('margins'), header = true, all_varchar = true);
+
+CREATE OR REPLACE VIEW r AS
+SELECT campaign, phase, bench, arm, rep::INT AS rep, pos::INT AS pos, order_seed, kind, edit, aa_of, baseline = 'true' AS baseline, dir,
+       coalesce(gw_dir, '') AS gw_dir, coalesce(lg_dir, '') AS lg_dir, coalesce(gw_run_id, '') AS gw_run_id, coalesce(lg_run_id, '') AS lg_run_id,
+       coalesce(calibration_id, '') AS calibration_id, try_cast(capacity AS BIGINT) AS capacity, try_cast(rate_permille AS BIGINT) AS rate_permille,
+       try_cast(rate AS BIGINT) AS rate, try_cast(conns AS INT) AS conns, try_cast(tenants AS INT) AS tenants, profile, closed_loop = 'true' AS closed_loop,
+       try_cast(duration_ns AS BIGINT) AS duration_ns, try_cast(warmup_ns AS BIGINT) AS warmup_ns, try_cast(after_ns AS BIGINT) AS after_ns,
+       try_cast(late_after_ns AS BIGINT) AS late_after_ns, coalesce(plan_fingerprint, '') AS plan_fingerprint, try_cast(pool AS INT) AS pool,
+       coalesce(queue_rule, '') AS queue_rule, try_cast(queue_interval_ns AS BIGINT) AS queue_interval_ns, try_cast(queue_target_ns AS BIGINT) AS queue_target_ns,
+       try_cast(queue_capacity AS BIGINT) AS queue_capacity, coalesce(coalesce_mode, '') AS coalesce_mode, coalesce(coalesce_join, '') AS coalesce_join,
+       coalesce(client_tls, '') AS client_tls, try_cast(limit_threshold_ns AS BIGINT) AS limit_threshold_ns, coalesce(retry_mode, '') AS retry_mode,
+       coalesce(departures, '') AS departures, coalesce(margins_commit, '') AS margins_commit, coalesce(load_start, '') AS load_start,
+       coalesce(load_end, '') AS load_end, try_cast(foreign_avg_mc AS BIGINT) AS foreign_avg_mc, try_cast(foreign_max10_mc AS BIGINT) AS foreign_max10_mc,
+       try_cast(steal_avg_mc AS BIGINT) AS steal_avg_mc, try_cast(lock_wait_ns AS BIGINT) AS lock_wait_ns, try_cast(lg_start_unix_ns AS BIGINT) AS lg_start_unix_ns,
+       coalesce(lg_exit, '') AS lg_exit, coalesce(gw_exit, '') AS gw_exit, coalesce(gw_starts, '') AS gw_starts, coalesce(driver_flags, '') AS driver_flags,
+       coalesce(key_type, '') AS key_type, coalesce(pg_settings, '') AS pg_settings,
+       getvariable('root') || '/' || dir AS adir,
+       CASE WHEN coalesce(gw_dir, '') <> '' THEN getvariable('root') || '/' || gw_dir END AS agw,
+       CASE WHEN coalesce(lg_dir, '') <> '' THEN getvariable('root') || '/' || lg_dir END AS alg
+FROM manifest;
+
+CREATE OR REPLACE MACRO run_glob(name) AS getvariable('root') || '/runs/*/*/*/' || name;
+
+CREATE OR REPLACE TABLE runfiles AS
+SELECT regexp_replace(filename, '/run\.csv$', '') AS rdir, coalesce(run_id, '') AS run_id, coalesce(scenario, '') AS scenario,
+       coalesce(arm, '') AS arm, coalesce(config_fingerprint, '') AS config_fingerprint, flushes, duration_ns
+FROM read_csv(run_glob('**/run.csv'), header = true, filename = true,
+  columns = {'schema_version': 'INTEGER', 'run_id': 'VARCHAR', 'scenario': 'VARCHAR', 'tier': 'VARCHAR', 'seed': 'BIGINT', 'arm': 'VARCHAR',
+             'instances': 'BIGINT', 'build': 'VARCHAR', 'config_fingerprint': 'VARCHAR', 'flushes': 'BIGINT', 'duration_ns': 'BIGINT'});
+
+CREATE OR REPLACE TABLE allm AS
+SELECT regexp_replace(filename, '/metrics\.csv$', '') AS rdir, flush_seq, t_ns, coalesce(component, '') AS component, coalesce(metric, '') AS metric,
+       coalesce(tenant, '') AS tenant, coalesce(outcome, '') AS outcome, coalesce(reason, '') AS reason, coalesce(mode, '') AS mode, value
+FROM read_csv(run_glob('**/metrics.csv'), header = true, filename = true,
+  columns = {'schema_version': 'INTEGER', 'run_id': 'VARCHAR', 'flush_seq': 'BIGINT', 't_ns': 'BIGINT', 'instance': 'VARCHAR', 'component': 'VARCHAR',
+             'metric': 'VARCHAR', 'kind': 'VARCHAR', 'tenant': 'VARCHAR', 'outcome': 'VARCHAR', 'reason': 'VARCHAR', 'mode': 'VARCHAR', 'value': 'BIGINT'});
+
+CREATE OR REPLACE TABLE allh AS
+SELECT regexp_replace(filename, '/histograms\.csv$', '') AS rdir, flush_seq, t_ns, coalesce(component, '') AS component, coalesce(metric, '') AS metric,
+       coalesce(tenant, '') AS tenant, bucket_lo, bucket_hi, count
+FROM read_csv(run_glob('**/histograms.csv'), header = true, filename = true,
+  columns = {'schema_version': 'INTEGER', 'run_id': 'VARCHAR', 'flush_seq': 'BIGINT', 't_ns': 'BIGINT', 'instance': 'VARCHAR', 'component': 'VARCHAR',
+             'metric': 'VARCHAR', 'tenant': 'VARCHAR', 'outcome': 'VARCHAR', 'reason': 'VARCHAR', 'mode': 'VARCHAR', 'unit': 'VARCHAR',
+             'bucket_lo': 'BIGINT', 'bucket_hi': 'BIGINT', 'count': 'BIGINT'});
+
+CREATE OR REPLACE TABLE cpu AS
+SELECT regexp_replace(filename, '/cpu\.csv$', '') AS adir, t_ns, busy_mc, own_mc, foreign_mc, steal_mc
+FROM read_csv(run_glob('cpu.csv'), header = true, filename = true,
+  columns = {'t_ns': 'BIGINT', 'busy_mc': 'BIGINT', 'own_mc': 'BIGINT', 'foreign_mc': 'BIGINT', 'steal_mc': 'BIGINT'});
+
+CREATE OR REPLACE TABLE db AS
+SELECT regexp_replace(filename, '/db\.csv$', '') AS adir, key, value
+FROM read_csv(run_glob('db.csv'), header = true, filename = true, columns = {'key': 'VARCHAR', 'value': 'VARCHAR'});
+
+CREATE OR REPLACE VIEW lgm AS SELECT r.bench, r.arm, r.rep, r.dir, m.* FROM r JOIN allm m ON m.rdir = r.alg WHERE m.component = 'loadgen';
+CREATE OR REPLACE VIEW gwm AS SELECT r.bench, r.arm, r.rep, r.dir, r.lg_start_unix_ns, m.* FROM r JOIN allm m ON m.rdir = r.agw;
+CREATE OR REPLACE VIEW lgh AS SELECT r.bench, r.arm, r.rep, r.dir, h.* FROM r JOIN allh h ON h.rdir = r.alg WHERE h.component = 'loadgen';
+
+CREATE OR REPLACE VIEW lg_final AS
+SELECT l.* FROM lgm l JOIN (SELECT dir, max(flush_seq) AS s FROM lgm GROUP BY dir) f ON f.dir = l.dir AND f.s = l.flush_seq;
+CREATE OR REPLACE VIEW gw_final AS
+SELECT g.* FROM gwm g JOIN (SELECT dir, max(flush_seq) AS s FROM gwm GROUP BY dir) f ON f.dir = g.dir AND f.s = g.flush_seq;
+CREATE OR REPLACE VIEW gw_first AS
+SELECT g.* FROM gwm g JOIN (SELECT dir, min(flush_seq) AS s FROM gwm GROUP BY dir) f ON f.dir = g.dir AND f.s = g.flush_seq;
+
+CREATE OR REPLACE MACRO lgv(d, name) AS (SELECT sum(value) FROM lg_final WHERE dir = d AND metric = name AND tenant = '');
+CREATE OR REPLACE MACRO gwv(d, comp, name) AS (SELECT sum(value) FROM gw_final WHERE dir = d AND component = comp AND metric = name AND tenant = '');
+
+CREATE OR REPLACE VIEW lg_totals AS
+SELECT dir,
+  max(value) FILTER (WHERE metric = 'intended') AS intended, max(value) FILTER (WHERE metric = 'sent') AS sent,
+  max(value) FILTER (WHERE metric = 'late') AS late, max(value) FILTER (WHERE metric = 'could_not_send') AS cns,
+  max(value) FILTER (WHERE metric = 'queued') AS queued, max(value) FILTER (WHERE metric = 'in_flight') AS in_flight,
+  sum(value) FILTER (WHERE metric = 'completed') AS completed, max(value) FILTER (WHERE metric = 'completed' AND outcome = 'ok') AS ok,
+  max(value) FILTER (WHERE metric = 'completed' AND outcome = 'refused') AS refused,
+  max(value) FILTER (WHERE metric = 'target_rate') AS target_rate, max(value) FILTER (WHERE metric = 'planned') AS planned,
+  max(value) FILTER (WHERE metric = 'connect_failures') AS connect_failures, max(value) FILTER (WHERE metric = 'cycles') AS cycles
+FROM lg_final WHERE tenant = '' GROUP BY dir;
+
+CREATE OR REPLACE VIEW lg_conns AS SELECT dir, max(value) AS conns_open_max FROM lgm WHERE metric = 'conns_open' GROUP BY dir;
+
+CREATE OR REPLACE VIEW gw_totals AS
+SELECT dir,
+  max(value) FILTER (WHERE component = 'engine' AND metric = 'requests_received') AS received,
+  max(value) FILTER (WHERE component = 'engine' AND metric = 'requests_accepted') AS accepted,
+  max(value) FILTER (WHERE component = 'engine' AND metric = 'requests_rejected') AS rejected,
+  max(value) FILTER (WHERE component = 'engine' AND metric = 'requests_completed') AS completed,
+  max(value) FILTER (WHERE component = 'engine' AND metric = 'requests_failed') AS failed,
+  max(value) FILTER (WHERE component = 'engine' AND metric = 'requests_shed') AS shed,
+  max(value) FILTER (WHERE component = 'engine' AND metric = 'requests_queued') AS queued,
+  max(value) FILTER (WHERE component = 'engine' AND metric = 'requests_in_flight') AS in_flight,
+  max(value) FILTER (WHERE component = 'engine' AND metric = 'requests_coalesced') AS coalesced,
+  max(value) FILTER (WHERE component = 'pool' AND metric = 'open_plus_connecting_peak') AS pool_peak,
+  max(value) FILTER (WHERE component = 'engine' AND metric = 'database_open_peak') AS db_open_peak,
+  max(value) FILTER (WHERE component = 'admission' AND metric = 'limit_lowest') AS limit_lowest,
+  max(value) FILTER (WHERE component = 'admission' AND metric = 'limit_ceiling') AS limit_ceiling,
+  sum(value) FILTER (WHERE component = 'admission' AND metric = 'limit_decreases') AS limit_decreases,
+  max(value) FILTER (WHERE component = 'admission' AND metric = 'limit_time_at_floor') AS limit_time_at_floor
+FROM gw_final WHERE tenant = '' GROUP BY dir;
+
+CREATE OR REPLACE VIEW tls_seen AS
+SELECT dir, max(value) FILTER (WHERE mode = 'plain') AS plain, max(value) FILTER (WHERE mode IN ('1.2', '1.3')) AS tls
+FROM gwm WHERE component = 'engine' AND metric = 'clients_by_tls' GROUP BY dir;
+
+CREATE OR REPLACE VIEW gw_config AS
+SELECT dir,
+  max(value) FILTER (WHERE component = 'engine' AND metric = 'database_capacity') AS pool,
+  max(mode) FILTER (WHERE component = 'admission' AND metric = 'rule' AND value = 1) AS rule,
+  max(mode) FILTER (WHERE component = 'coalescer' AND metric = 'mode' AND value = 1) AS coalesce_mode,
+  max(mode) FILTER (WHERE component = 'coalescer' AND metric = 'join_mode' AND value = 1) AS coalesce_join,
+  max(value) FILTER (WHERE component = 'admission' AND metric = 'limit_threshold') AS limit_threshold
+FROM gw_first WHERE tenant = '' GROUP BY dir;
+
+CREATE OR REPLACE VIEW gw_flushes AS
+SELECT dir, count(DISTINCT flush_seq) AS n, max(flush_seq) AS last, min(flush_seq) AS first, count(DISTINCT rdir) AS dirs FROM gwm GROUP BY dir;
+
+CREATE OR REPLACE VIEW bounds AS
+SELECT bench, max(foreign_avg_mc) AS foreign_avg_mc, max(foreign_window_mc) AS foreign_window_mc, max(min_valid_runs) AS min_valid_runs,
+       max(window_ns) AS window_ns
+FROM margins GROUP BY bench;
+
+CREATE OR REPLACE VIEW checks AS
+SELECT r.bench, r.arm, r.rep, r.dir, c.reason, c.detail FROM r
+CROSS JOIN LATERAL (
+  SELECT 'driver' AS reason, r.driver_flags AS detail WHERE r.driver_flags <> 'ok'
+  UNION ALL SELECT 'loadgen-run-missing', coalesce(r.lg_dir, '') WHERE r.alg IS NULL OR r.alg NOT IN (SELECT rdir FROM runfiles)
+  UNION ALL SELECT 'gateway-run-missing', coalesce(r.gw_dir, '') WHERE r.kind <> 'direct' AND (r.agw IS NULL OR r.agw NOT IN (SELECT rdir FROM runfiles))
+  UNION ALL SELECT 'no-bounds', 'no margins row for ' || r.bench WHERE r.bench NOT IN (SELECT bench FROM bounds)
+) c
+UNION ALL
+SELECT r.bench, r.arm, r.rep, r.dir, v.reason, v.detail FROM r JOIN lg_totals t USING (dir)
+CROSS JOIN LATERAL (
+  SELECT 'rate' AS reason, 'achieved ' || (t.target_rate * 10 * (t.sent - CASE WHEN plant_on('ignore-late') THEN 0 ELSE t.late END) // greatest(t.intended, 1))
+         || ' tenths/s of ' || t.target_rate * 10 AS detail
+    WHERE NOT r.closed_loop AND (t.target_rate * 10 * (t.sent - CASE WHEN plant_on('ignore-late') THEN 0 ELSE t.late END) // greatest(t.intended, 1)) * 1000
+          < t.target_rate * 10 * 980
+  UNION ALL SELECT 'late', 'late ' || t.late || ' + could not send ' || t.cns || ' of ' || t.intended
+    WHERE NOT r.closed_loop AND NOT plant_on('ignore-late') AND (t.late + t.cns) * 1000 > t.intended * 20
+  UNION ALL SELECT 'loadgen-conservation', 'intended ' || t.intended || ' sent ' || t.sent || ' cns ' || t.cns || ' queued ' || t.queued
+         || ' completed ' || t.completed || ' in flight ' || t.in_flight
+    WHERE t.intended <> t.sent + t.cns + t.queued OR t.sent <> t.completed + t.in_flight
+  UNION ALL SELECT 'loadgen-config', 'target rate ' || t.target_rate || ' (declared ' || r.rate || ')' WHERE t.target_rate <> r.rate
+  UNION ALL SELECT 'storm-cycles', 'cycles ' || coalesce(t.cycles, 0) WHERE r.closed_loop AND coalesce(t.cycles, 0) < 1
+  UNION ALL SELECT 'no-replies', 'ok ' || coalesce(t.ok, 0) WHERE coalesce(t.ok, 0) = 0
+) v
+UNION ALL
+SELECT r.bench, r.arm, r.rep, r.dir, 'loadgen-fingerprint', f.config_fingerprint || ' (declared ' || r.plan_fingerprint || ')'
+FROM r JOIN runfiles f ON f.rdir = r.alg WHERE f.config_fingerprint <> r.plan_fingerprint
+UNION ALL
+SELECT r.bench, r.arm, r.rep, r.dir, 'loadgen-conns', 'open at most ' || c.conns_open_max || ' + failed ' || t.connect_failures || ' of ' || r.conns
+FROM r JOIN lg_conns c USING (dir) JOIN lg_totals t USING (dir)
+WHERE NOT r.closed_loop AND c.conns_open_max + t.connect_failures <> r.conns
+UNION ALL
+SELECT r.bench, r.arm, r.rep, r.dir, 'gateway-conservation', 'received ' || g.received || ' accepted ' || g.accepted || ' rejected ' || g.rejected
+       || ' completed ' || g.completed || ' failed ' || g.failed || ' shed ' || g.shed || ' queued ' || g.queued || ' in flight ' || g.in_flight
+       || ' coalesced ' || g.coalesced
+FROM r JOIN gw_totals g USING (dir)
+WHERE g.accepted IS NULL OR g.accepted <> g.completed + g.failed + g.shed + g.queued + g.in_flight + g.coalesced OR g.received <> g.accepted + g.rejected
+UNION ALL
+SELECT r.bench, r.arm, r.rep, r.dir, 'gateway-restart', 'starts ' || r.gw_starts || ' exit ' || r.gw_exit || ' flushes ' || coalesce(f.n, 0)
+       || ' first ' || coalesce(f.first, -1) || ' last ' || coalesce(f.last, -1) || ' dirs ' || coalesce(f.dirs, 0)
+FROM r LEFT JOIN gw_flushes f USING (dir)
+WHERE r.kind <> 'direct' AND (r.gw_starts <> '1' OR r.gw_exit <> '0' OR f.n IS NULL OR f.first <> 0 OR f.n <> f.last + 1 OR f.dirs <> 1)
+UNION ALL
+SELECT r.bench, r.arm, r.rep, r.dir, 'gateway-config',
+       'pool ' || coalesce(c.pool::VARCHAR, '?') || '/' || r.pool || ' rule ' || coalesce(c.rule, '?') || '/' || r.queue_rule || ' coalesce '
+       || coalesce(c.coalesce_mode, '?') || '/' || r.coalesce_mode || ' join ' || coalesce(c.coalesce_join, '?') || '/' || r.coalesce_join
+       || ' threshold ' || coalesce(c.limit_threshold::VARCHAR, '?') || '/' || r.limit_threshold_ns
+FROM r JOIN gw_config c USING (dir)
+WHERE r.kind <> 'direct' AND (c.pool IS DISTINCT FROM r.pool OR c.coalesce_mode IS DISTINCT FROM r.coalesce_mode
+      OR c.coalesce_join IS DISTINCT FROM r.coalesce_join
+      OR (r.edit <> 'fifo' AND (c.rule IS DISTINCT FROM r.queue_rule OR c.limit_threshold IS DISTINCT FROM r.limit_threshold_ns)))
+UNION ALL
+SELECT r.bench, r.arm, r.rep, r.dir, 'gateway-config-missing', 'no first flush'
+FROM r WHERE r.kind <> 'direct' AND r.dir NOT IN (SELECT dir FROM gw_config)
+UNION ALL
+SELECT r.bench, r.arm, r.rep, r.dir, 'tls', 'plain ' || coalesce(s.plain, 0) || ' tls ' || coalesce(s.tls, 0) || ' declared ' || r.client_tls
+FROM r LEFT JOIN tls_seen s USING (dir)
+WHERE r.kind <> 'direct' AND NOT r.closed_loop AND ((r.client_tls = 'require' AND coalesce(s.tls, 0) = 0) OR (r.client_tls = 'off' AND coalesce(s.plain, 0) = 0)
+      OR (r.client_tls = 'require' AND coalesce(s.plain, 0) > 0) OR (r.client_tls = 'off' AND coalesce(s.tls, 0) > 0))
+UNION ALL
+SELECT r.bench, r.arm, r.rep, r.dir, 'foreign-cpu', 'average ' || r.foreign_avg_mc || ' mc (bound ' || b.foreign_avg_mc || '), worst 10 s '
+       || r.foreign_max10_mc || ' mc (bound ' || b.foreign_window_mc || ')'
+FROM r JOIN bounds b USING (bench)
+WHERE r.foreign_avg_mc IS NULL OR r.foreign_avg_mc > b.foreign_avg_mc OR r.foreign_max10_mc > b.foreign_window_mc;
+
+CREATE OR REPLACE VIEW lg_windows AS
+WITH w AS (
+  SELECT DISTINCT l.dir, l.flush_seq, l.t_ns,
+    CASE WHEN plant_on('no-warmup') THEN 0 ELSE r.warmup_ns END AS warm, r.duration_ns, b.window_ns
+  FROM lgm l JOIN r USING (dir) JOIN bounds b ON b.bench = r.bench),
+edges AS (
+  SELECT dir, flush_seq, t_ns, warm, duration_ns, window_ns,
+    CASE WHEN t_ns <= warm THEN 0 ELSE ((t_ns - warm - 1) // window_ns) + 1 END AS win
+  FROM w WHERE t_ns <= duration_ns + window_ns // 2),
+last_of AS (SELECT dir, win, max(flush_seq) AS flush_seq FROM edges GROUP BY dir, win)
+SELECT a.dir, a.win, p.flush_seq AS from_seq, a.flush_seq AS to_seq
+FROM last_of a JOIN last_of p ON p.dir = a.dir AND p.win = (SELECT max(win) FROM last_of q WHERE q.dir = a.dir AND q.win < a.win)
+WHERE a.win > 0;
+
+CREATE OR REPLACE VIEW window_hist AS
+SELECT w.dir, w.win, h.metric, h.tenant, h.bucket_hi, h.count - coalesce(p.count, 0) AS n
+FROM lg_windows w
+JOIN lgh h ON h.dir = w.dir AND h.flush_seq = w.to_seq
+LEFT JOIN lgh p ON p.dir = w.dir AND p.flush_seq = w.from_seq AND p.metric = h.metric AND p.tenant = h.tenant AND p.bucket_hi = h.bucket_hi
+WHERE h.metric IN ('latency', 'latency_from_send', 'tenant_latency');
+
+CREATE OR REPLACE VIEW window_q AS
+WITH c AS (
+  SELECT dir, win, metric, tenant, bucket_hi, n,
+    sum(n) OVER (PARTITION BY dir, win, metric, tenant ORDER BY bucket_hi ROWS UNBOUNDED PRECEDING) AS cum,
+    sum(n) OVER (PARTITION BY dir, win, metric, tenant) AS total
+  FROM window_hist WHERE n > 0)
+SELECT dir, win, metric, tenant, max(total) AS samples,
+  min(bucket_hi) FILTER (WHERE cum * 100 >= total * 50) AS p50,
+  min(bucket_hi) FILTER (WHERE cum * 100 >= total * 99) AS p99
+FROM c GROUP BY dir, win, metric, tenant;
+
+CREATE OR REPLACE VIEW whole_q AS
+WITH f AS (SELECT dir, max(flush_seq) AS s FROM lgh GROUP BY dir),
+c AS (
+  SELECT h.dir, h.metric, h.tenant, h.bucket_hi, h.count AS n,
+    sum(h.count) OVER (PARTITION BY h.dir, h.metric, h.tenant ORDER BY h.bucket_hi ROWS UNBOUNDED PRECEDING) AS cum,
+    sum(h.count) OVER (PARTITION BY h.dir, h.metric, h.tenant) AS total
+  FROM lgh h JOIN f ON f.dir = h.dir AND f.s = h.flush_seq WHERE h.count > 0)
+SELECT dir, metric, tenant, max(total) AS samples,
+  min(bucket_hi) FILTER (WHERE cum * 100 >= total * 50) AS p50,
+  min(bucket_hi) FILTER (WHERE cum * 100 >= total * 99) AS p99
+FROM c GROUP BY dir, metric, tenant;
+
+CREATE OR REPLACE VIEW quiet_tenant AS SELECT 'tenant1' AS tenant;
+
+CREATE OR REPLACE VIEW run_values AS
+SELECT r.bench, r.arm, r.rep, r.dir, m.metric, m.value, m.worst, m.windows FROM r
+JOIN (
+  SELECT dir, 'p50_ns' AS metric, median(p50)::BIGINT AS value, max(p50) AS worst, count(*) AS windows FROM window_q WHERE metric = 'latency' AND tenant = '' GROUP BY dir
+  UNION ALL SELECT dir, 'p99_ns', median(p99)::BIGINT, max(p99), count(*) FROM window_q WHERE metric = 'latency' AND tenant = '' GROUP BY dir
+  UNION ALL SELECT dir, 'quiet_p99_ns', median(p99)::BIGINT, max(p99), count(*) FROM window_q
+    WHERE metric = 'tenant_latency' AND tenant = (SELECT tenant FROM quiet_tenant) GROUP BY dir
+  UNION ALL SELECT dir, 'reconnect_p50_ns', p50, p50, 1 FROM whole_q WHERE metric = 'latency' AND tenant = ''
+  UNION ALL SELECT dir, 'reconnect_p99_ns', p99, p99, 1 FROM whole_q WHERE metric = 'latency' AND tenant = ''
+  UNION ALL SELECT dir, 'statement_p50_ns', p50, p50, 1 FROM whole_q WHERE metric = 'latency_from_send' AND tenant = ''
+) m USING (dir)
+WHERE (r.closed_loop AND m.metric LIKE 'reconnect%' OR m.metric = 'statement_p50_ns' AND r.closed_loop)
+   OR (NOT r.closed_loop AND m.metric IN ('p50_ns', 'p99_ns'))
+   OR (r.profile = 'noisy' AND m.metric = 'quiet_p99_ns');
+
+CREATE OR REPLACE VIEW windowed_benches AS
+SELECT DISTINCT bench FROM margins WHERE metric IN ('p50_ns', 'p99_ns', 'quiet_p99_ns');
+
+CREATE OR REPLACE VIEW window_checks AS
+SELECT r.bench, r.arm, r.rep, r.dir, 'no-window' AS reason, 'no flush between the warm-up and the end of the run' AS detail
+FROM r WHERE r.bench IN (SELECT bench FROM windowed_benches) AND NOT r.closed_loop
+  AND r.alg IN (SELECT rdir FROM runfiles) AND r.dir NOT IN (SELECT dir FROM lg_windows);
+
+CREATE OR REPLACE VIEW valid AS
+SELECT r.* FROM r WHERE r.dir NOT IN (SELECT dir FROM checks) AND r.dir NOT IN (SELECT dir FROM window_checks);
+
+CREATE OR REPLACE VIEW invalid AS
+SELECT * FROM checks UNION ALL SELECT * FROM window_checks;
+
+CREATE OR REPLACE VIEW arm_stats AS
+SELECT v.bench, v.arm, rv.metric, count(*) AS runs_valid, median(rv.value) AS med, min(rv.value) AS lo, max(rv.value) AS hi,
+       quantile_cont(rv.value, 0.25) AS q25, quantile_cont(rv.value, 0.75) AS q75, max(rv.worst) AS worst_window
+FROM valid v JOIN run_values rv USING (dir) GROUP BY v.bench, v.arm, rv.metric;
+
+CREATE OR REPLACE VIEW arm_runs AS
+SELECT r.bench, r.arm, count(*) AS runs_total, count(*) FILTER (WHERE r.dir IN (SELECT dir FROM valid)) AS runs_valid
+FROM r GROUP BY r.bench, r.arm;
+
+CREATE OR REPLACE VIEW floor AS
+SELECT m.bench, m.metric, m.baseline_arm, m.aa_arm, x.med AS x, a.med AS x_aa, abs(a.med - x.med) AS floor,
+       abs(a.med - x.med) / nullif(x.med, 0) AS floor_ratio, x.runs_valid AS x_runs, a.runs_valid AS aa_runs,
+       x.lo AS x_lo, x.hi AS x_hi, a.lo AS aa_lo, a.hi AS aa_hi
+FROM (SELECT DISTINCT bench, metric, baseline_arm, aa_arm FROM margins WHERE direction <> 'none') m
+LEFT JOIN arm_stats x ON x.bench = m.bench AND x.arm = m.baseline_arm AND x.metric = m.metric
+LEFT JOIN arm_stats a ON a.bench = m.bench AND a.arm = m.aa_arm AND a.metric = m.metric;
+
+CREATE OR REPLACE VIEW verdicts AS
+SELECT m.bench, m.metric, m.baseline_arm, m.aa_arm, m.candidate_arm, m.direction, m.margin_ratio, m.min_valid_runs, m.claim,
+  x.med AS x, a.med AS x_aa, y.med AS y, abs(a.med - x.med) AS floor, m.margin_ratio * x.med AS margin,
+  coalesce(x.runs_valid, 0) AS x_runs, coalesce(a.runs_valid, 0) AS aa_runs, coalesce(y.runs_valid, 0) AS y_runs,
+  y.med / nullif(x.med, 0) AS ratio, y.med - x.med AS diff,
+  x.lo AS x_lo, x.hi AS x_hi, y.lo AS y_lo, y.hi AS y_hi, a.lo AS aa_lo, a.hi AS aa_hi, x.worst_window AS x_worst, y.worst_window AS y_worst,
+  CASE
+    WHEN coalesce(x.runs_valid, 0) < m.min_valid_runs OR coalesce(y.runs_valid, 0) < m.min_valid_runs OR coalesce(a.runs_valid, 0) < m.min_valid_runs
+      THEN 'invalid'
+    WHEN NOT plant_on('ignore-floor') AND m.margin_ratio * x.med <= 2 * abs(a.med - x.med) THEN 'inconclusive'
+    WHEN abs(y.med - x.med) < m.margin_ratio * x.med THEN 'no difference'
+    WHEN m.direction = 'higher' AND y.med > x.med THEN 'in our favour'
+    WHEN m.direction = 'lower' AND y.med < x.med THEN 'in our favour'
+    WHEN m.direction = 'not-higher' AND y.med < x.med THEN 'in our favour'
+    ELSE 'against'
+  END AS verdict
+FROM (SELECT * FROM margins WHERE direction <> 'none') m
+LEFT JOIN arm_stats x ON x.bench = m.bench AND x.arm = m.baseline_arm AND x.metric = m.metric
+LEFT JOIN arm_stats a ON a.bench = m.bench AND a.arm = m.aa_arm AND a.metric = m.metric
+LEFT JOIN arm_stats y ON y.bench = m.bench AND y.arm = m.candidate_arm AND y.metric = m.metric;
+
+CREATE OR REPLACE VIEW dbv AS SELECT adir, key, try_cast(value AS BIGINT) AS value FROM db;
+
+CREATE OR REPLACE VIEW tenant_final AS
+SELECT dir,
+  sum(value) FILTER (WHERE metric = 'tenant_completed' AND tenant = (SELECT tenant FROM quiet_tenant) AND outcome = 'ok') AS quiet_ok,
+  sum(value) FILTER (WHERE metric = 'tenant_intended' AND tenant = (SELECT tenant FROM quiet_tenant)) AS quiet_intended,
+  sum(value) FILTER (WHERE metric = 'tenant_completed' AND tenant = 'tenant0' AND outcome = 'refused') AS flooder_refused,
+  sum(value) FILTER (WHERE metric = 'tenant_completed' AND outcome = 'refused') AS all_refused
+FROM lg_final WHERE tenant <> '' GROUP BY dir;
+
+CREATE OR REPLACE VIEW goodput AS
+WITH span AS (SELECT dir, min(from_seq) AS s0, max(to_seq) AS s1 FROM lg_windows GROUP BY dir),
+pts AS (
+  SELECT s.dir, a.t_ns AS t0, b.t_ns AS t1, a.value AS ok0, b.value AS ok1 FROM span s
+  JOIN lgm a ON a.dir = s.dir AND a.flush_seq = s.s0 AND a.metric = 'completed' AND a.outcome = 'ok'
+  JOIN lgm b ON b.dir = s.dir AND b.flush_seq = s.s1 AND b.metric = 'completed' AND b.outcome = 'ok')
+SELECT dir, (ok1 - ok0) * 1000000000 // greatest(t1 - t0, 1) AS ok_per_s FROM pts;
+
+CREATE OR REPLACE VIEW exact_values AS
+SELECT r.bench, r.arm, r.rep, r.dir, x.metric, x.value FROM r
+JOIN lg_totals t USING (dir)
+LEFT JOIN gw_totals g USING (dir)
+LEFT JOIN tenant_final q USING (dir)
+CROSS JOIN LATERAL (
+  SELECT 'connected' AS metric, r.conns - t.connect_failures AS value
+  UNION ALL SELECT 'refused_at_connect', t.connect_failures
+  UNION ALL SELECT 'backends_peak', (SELECT value FROM dbv WHERE adir = r.adir AND key = 'backends_peak')
+  UNION ALL SELECT 'pool_peak', g.pool_peak WHERE g.pool_peak IS NOT NULL
+  UNION ALL SELECT 'requests', t.sent
+  UNION ALL SELECT 'ok', t.ok
+  UNION ALL SELECT 'refused', t.refused
+  UNION ALL SELECT 'hot_reads', (SELECT value FROM dbv WHERE adir = r.adir AND key = 'calls_bench_hot') WHERE r.bench = 'b2h'
+  UNION ALL SELECT 'zipf_reads', (SELECT value FROM dbv WHERE adir = r.adir AND key = 'calls_bench_kv') WHERE r.bench = 'b2z'
+  UNION ALL SELECT 'read_share_ppm', (SELECT value FROM dbv WHERE adir = r.adir AND key = 'calls_bench_kv') * 1000000 // greatest(t.ok, 1) WHERE r.bench = 'b2z'
+  UNION ALL SELECT 'quiet_ok', q.quiet_ok WHERE r.profile = 'noisy'
+  UNION ALL SELECT 'quiet_intended', q.quiet_intended WHERE r.profile = 'noisy'
+  UNION ALL SELECT 'flooder_shed_share_ppm', q.flooder_refused * 1000000 // greatest(q.all_refused, 1) WHERE r.profile = 'noisy' AND q.all_refused > 0
+  UNION ALL SELECT 'goodput_per_s', (SELECT ok_per_s FROM goodput WHERE dir = r.dir)
+  UNION ALL SELECT 'limit_lowest', g.limit_lowest WHERE g.limit_lowest IS NOT NULL
+  UNION ALL SELECT 'limit_decreases', g.limit_decreases WHERE g.limit_decreases IS NOT NULL
+  UNION ALL SELECT 'gateway_received', g.received WHERE g.received IS NOT NULL
+) x WHERE x.value IS NOT NULL;
+
+CREATE OR REPLACE VIEW exact_stats AS
+SELECT v.bench, v.arm, e.metric, count(*) AS runs_valid, min(e.value) AS lo, max(e.value) AS hi, median(e.value) AS med, max(e.value) - min(e.value) AS spread
+FROM valid v JOIN exact_values e USING (dir) GROUP BY v.bench, v.arm, e.metric;
+
+CREATE OR REPLACE VIEW interleave AS
+WITH arms AS (SELECT bench, count(DISTINCT arm) AS n_arms, min(pos) AS start FROM r GROUP BY bench),
+blocks AS (SELECT r.bench, r.rep, min(r.pos) AS lo, max(r.pos) AS hi, count(*) AS runs, count(DISTINCT r.arm) AS arms FROM r GROUP BY r.bench, r.rep)
+SELECT b.bench, b.rep, 'rep ' || b.rep || ' spans positions ' || b.lo || '..' || b.hi || ' with ' || b.runs || ' runs of ' || b.arms
+       || ' arms; want each of the ' || a.n_arms || ' arms once in ' || a.n_arms || ' consecutive positions' AS detail
+FROM blocks b JOIN arms a USING (bench)
+WHERE b.runs <> a.n_arms OR b.arms <> a.n_arms OR b.hi - b.lo + 1 <> a.n_arms OR b.lo <> a.start + b.rep * a.n_arms;
+
+CREATE OR REPLACE VIEW problems AS
+SELECT 'missing-arm' AS problem, m.bench, a.arm, 'margins row ' || m.metric || ' names arm ' || a.arm || ' and the manifest has no run of it' AS detail
+FROM margins m CROSS JOIN LATERAL (SELECT unnest([m.baseline_arm, m.aa_arm, m.candidate_arm]) AS arm) a
+WHERE m.bench IN (SELECT bench FROM r) AND NOT EXISTS (SELECT 1 FROM r WHERE r.bench = m.bench AND r.arm = a.arm)
+UNION ALL
+SELECT 'too-few-valid', m.bench, a.arm, a.arm || ' has ' || coalesce(n.runs_valid, 0) || ' valid runs of ' || coalesce(n.runs_total, 0) || ', fewer than '
+       || m.min_valid_runs
+FROM (SELECT bench, max(min_valid_runs) AS min_valid_runs, list_distinct(flatten(list([baseline_arm, aa_arm, candidate_arm]))) AS arms FROM margins GROUP BY bench) m
+CROSS JOIN LATERAL (SELECT unnest(m.arms) AS arm) a
+LEFT JOIN arm_runs n ON n.bench = m.bench AND n.arm = a.arm
+WHERE m.bench IN (SELECT bench FROM r) AND EXISTS (SELECT 1 FROM r WHERE r.bench = m.bench AND r.arm = a.arm) AND coalesce(n.runs_valid, 0) < m.min_valid_runs
+UNION ALL
+SELECT 'run-dir-missing', r.bench, r.arm, r.dir || ' is named in the manifest and has no files'
+FROM r WHERE r.adir NOT IN (SELECT adir FROM cpu) AND r.adir NOT IN (SELECT adir FROM db) AND (r.alg IS NULL OR r.alg NOT IN (SELECT rdir FROM runfiles))
+UNION ALL
+SELECT 'no-metric-rows', m.bench, m.baseline_arm, 'no valid run of ' || m.bench || ' has a value for ' || m.metric
+FROM (SELECT DISTINCT bench, metric, baseline_arm FROM margins WHERE direction <> 'none') m
+WHERE m.bench IN (SELECT bench FROM r) AND NOT EXISTS (SELECT 1 FROM run_values v JOIN valid USING (dir) WHERE v.bench = m.bench AND v.metric = m.metric)
+UNION ALL
+SELECT 'margins-not-declared', r.bench, r.arm, r.dir || ' (main campaign) records no margins commit'
+FROM r WHERE r.phase = 'main' AND r.margins_commit = ''
+UNION ALL
+SELECT 'not-interleaved', bench, '', detail FROM interleave
+UNION ALL
+SELECT 'no-margins', r.bench, '', 'benchmark ' || r.bench || ' has runs and no margins row' FROM (SELECT DISTINCT bench FROM r) r WHERE r.bench NOT IN (SELECT bench FROM margins);
+
+CREATE OR REPLACE TABLE level_gauges AS SELECT * FROM (VALUES
+  ('process', 'goroutines', 32, 0.0), ('process', 'heap_inuse_bytes', 16777216, 0.25), ('process', 'open_fds', 16, 0.0),
+  ('engine', 'clients_connected', 8, 0.0), ('engine', 'database_open', 2, 0.0), ('admission', 'tenants', 4, 0.0),
+  ('admission', 'fair_states', 4, 0.0), ('admission', 'active_tenants', 4, 0.0), ('coalescer', 'table_size', 64, 0.0),
+  ('coalescer', 'no_share', 8, 0.0)
+) t(component, metric, tol_abs, tol_ratio);
+
+CREATE OR REPLACE VIEW gw_levels AS
+SELECT g.dir, g.flush_seq, g.t_ns, g.component, g.metric,
+  g.value + CASE WHEN plant_on('leak') AND g.component = 'process' AND g.metric = 'goroutines' THEN g.flush_seq * 40 ELSE 0 END AS value
+FROM gwm g JOIN level_gauges l USING (component, metric) WHERE g.tenant = '';
+
+CREATE OR REPLACE VIEW level_points AS
+SELECT r.dir, r.bench, k.point,
+  CASE k.point
+    WHEN 0 THEN r.lg_start_unix_ns - 1
+    WHEN 4 THEN r.lg_start_unix_ns + r.duration_ns + r.after_ns
+    ELSE r.lg_start_unix_ns + r.warmup_ns + (r.duration_ns - r.warmup_ns) * k.point // 3 END AS at_ns
+FROM r CROSS JOIN (SELECT unnest([0, 1, 2, 3, 4]) AS point) k WHERE r.bench = 'b5';
+
+CREATE OR REPLACE VIEW soak_points AS
+WITH span AS (SELECT min(lg_start_unix_ns) AS t0, max(lg_start_unix_ns + duration_ns) AS t1, max(duration_ns) AS seg FROM r WHERE bench = 'soak'),
+d AS (SELECT min(dir) AS dir FROM r WHERE bench = 'soak')
+SELECT d.dir, 'soak' AS bench, k.point, CASE WHEN k.point = 0 THEN s.t0 ELSE s.t0 + (s.t1 - s.t0) * k.point // 3 - s.seg // 2 END AS at_ns
+FROM span s, d CROSS JOIN (SELECT unnest([1, 2, 3]) AS point) k WHERE s.t0 IS NOT NULL;
+
+CREATE OR REPLACE VIEW level_values AS
+WITH pts AS (SELECT * FROM level_points UNION ALL SELECT * FROM soak_points),
+at_flush AS (
+  SELECT p.dir, p.bench, p.point, max(f.flush_seq) AS flush_seq
+  FROM pts p JOIN (SELECT DISTINCT dir, flush_seq, t_ns FROM gw_levels) f ON f.dir = p.dir AND f.t_ns <= p.at_ns GROUP BY p.dir, p.bench, p.point)
+SELECT a.dir, a.bench, a.point, v.component, v.metric, v.value
+FROM at_flush a JOIN gw_levels v ON v.dir = a.dir AND v.flush_seq = a.flush_seq;
+
+CREATE OR REPLACE VIEW level_checks AS
+WITH p AS (
+  SELECT dir, bench, component, metric,
+    max(value) FILTER (WHERE point = 1) AS a, max(value) FILTER (WHERE point = 2) AS b, max(value) FILTER (WHERE point = 3) AS c,
+    max(value) FILTER (WHERE point = 0) AS before, max(value) FILTER (WHERE point = 4) AS after
+  FROM level_values GROUP BY dir, bench, component, metric)
+SELECT p.*, l.tol_abs + l.tol_ratio * p.b AS tol,
+  CASE WHEN p.a IS NULL OR p.b IS NULL OR p.c IS NULL THEN 'missing-point'
+       WHEN abs(p.c - p.b) > l.tol_abs + l.tol_ratio * p.b THEN 'last-step-beyond-tolerance'
+       WHEN p.c > p.a + l.tol_abs + l.tol_ratio * p.b AND p.c > p.b AND p.b > p.a THEN 'keeps-growing'
+       ELSE 'ok' END AS level
+FROM p JOIN level_gauges l USING (component, metric);

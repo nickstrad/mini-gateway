@@ -4,7 +4,8 @@
 #   make test             the CI set (scripts/ci-fast.sh)
 #   make chaos            the named chaos scenarios, tier S then tier R (scripts/chaos.sh;
 #                         CHAOS_SEEDS=N, VERBOSE=1 for the raw output)
-#   make bench            the benchmarks                 (not built yet: chunk 14)
+#   make bench            the benchmark campaign (scripts/bench.sh; BENCH_PHASE, BENCH_ONLY,
+#                         BENCH_REPS, RUN_DIR; needs Docker and DuckDB 1.5.x)
 #   make gate CHUNK=c01-sim-kernel    the local landing gate for one chunk
 #   make ci               scripts/ci-fast.sh, exactly what CI runs
 #   make lint             the four lints only (gate check G1)

@@ -85,7 +85,7 @@ func EvaluateStep(c CalibrationConfig, s Snapshot) StepResult {
 	r.Valid, r.Reason = RateValid(s)
 	switch {
 	case !r.Valid:
-	case r.NotOK > 0:
+	case r.NotOK*permille > (r.OK+r.NotOK)*ValidityPermille:
 		r.Valid, r.Reason = false, ReasonErrors
 	case r.P99Ns > c.P99BoundNs:
 		r.Valid, r.Reason = false, ReasonP99

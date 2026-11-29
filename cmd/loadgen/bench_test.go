@@ -47,13 +47,13 @@ func TestTheBenchmarkProfilesPlanFromTheirFlags(t *testing.T) {
 		{"-profile", "zipf"}, {"-profile", "zipf", "-zipf-exponent", "9000"}, {"-profile", "noisy"}, {"-profile", "noisy", "-noisy", "x"},
 		{"-profile", "noisy", "-noisy", "10:0,10:0", "-tenants", "3"}, {"-profile", "storm"}, {"-profile", "storm", "-storm-cycles", "2"},
 		{"-profile", "simple", "-noisy", "10:0"}, {"-read-from", "Kv;"}, {"-calibrate", "x.json", "-calib-factor", "10"},
-		{"-calibrate", "x.json", "-calib-step", "0s"},
+		{"-calibrate", "x.json", "-calib-step", "0s"}, {"-dial-at-once", "-1"},
 	} {
-		if code, _, _ := runCmd(t, append([]string{"-plan", "1"}, bad...)...); code != exitUsage && !(len(bad) > 0 && bad[0] == "-calibrate") {
+		if code, _, _ := runCmd(t, append([]string{"-plan", "1"}, bad...)...); code != exitUsage && bad[0] != "-calibrate" && bad[0] != "-dial-at-once" {
 			t.Errorf("%v: exit %d, want %d", bad, code, exitUsage)
 		}
 	}
-	for _, bad := range [][]string{{"-calibrate", "x.json", "-calib-factor", "10"}, {"-calibrate", "x.json", "-calib-step", "0s"}} {
+	for _, bad := range [][]string{{"-calibrate", "x.json", "-calib-factor", "10"}, {"-calibrate", "x.json", "-calib-step", "0s"}, {"-dial-at-once", "-1"}} {
 		if code, _, _ := runCmd(t, append([]string{"-addr", "127.0.0.1:1", "-password", "p"}, bad...)...); code != exitUsage {
 			t.Errorf("%v: exit %d, want %d", bad, code, exitUsage)
 		}
