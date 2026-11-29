@@ -6,6 +6,8 @@ import (
 	"math"
 )
 
+// Default bounds, validation caps, and multiplicative decrease factor (9/10)
+// for the adaptive AIMD concurrency limit.
 const (
 	DefaultLimitFloor       = 2
 	DefaultLimitThreshold   = 100 * Millisecond
@@ -17,17 +19,23 @@ const (
 	LimitDecreaseDen        = 10
 )
 
+// LimitCause identifies the failure or latency class that lowered the adaptive limit.
 type LimitCause uint8
 
 const (
+	// CauseLatency marks a statement round trip strictly above LimitConfig.Threshold.
 	CauseLatency LimitCause = iota
+	// CauseTimeout marks a statement that hit its statement or flight deadline.
 	CauseTimeout
+	// CauseConnection marks a lost database connection or pre-forward write refusal.
 	CauseConnection
+	// NumLimitCauses is the number of defined LimitCause values.
 	NumLimitCauses
 )
 
 var limitCauseNames = [NumLimitCauses]string{"latency", "timeout", "connection"}
 
+// String returns the canonical lowercase name of c, or "?" if unknown.
 func (c LimitCause) String() string {
 	if c < NumLimitCauses {
 		return limitCauseNames[c]
@@ -35,17 +43,24 @@ func (c LimitCause) String() string {
 	return "?"
 }
 
+// NotSignal classifies statement outcomes that close an outstanding statement
+// without acting as an increase or decrease signal for the adaptive limit.
 type NotSignal uint8
 
 const (
+	// NotSignalErrorReply marks a Postgres ErrorResponse whose round trip exceeded Threshold.
 	NotSignalErrorReply NotSignal = iota
+	// NotSignalClient marks a statement abandoned because its client disconnected or stalled.
 	NotSignalClient
+	// NotSignalShutdown marks an in-flight statement ended by proxy shutdown.
 	NotSignalShutdown
+	// NumNotSignals is the number of defined NotSignal values.
 	NumNotSignals
 )
 
 var notSignalNames = [NumNotSignals]string{"error-reply", "client", "shutdown"}
 
+// String returns the canonical lowercase name of n, or "?" if unknown.
 func (n NotSignal) String() string {
 	if n < NumNotSignals {
 		return notSignalNames[n]
@@ -53,18 +68,25 @@ func (n NotSignal) String() string {
 	return "?"
 }
 
+// LimitHeld identifies why a valid increase or decrease signal left the limit unchanged.
 type LimitHeld uint8
 
 const (
+	// LimitHeldInterval means a decrease arrived within MinInterval of the previous decrease.
 	LimitHeldInterval LimitHeld = iota
+	// LimitHeldFloor means a decrease signal arrived while the limit was already at Floor.
 	LimitHeldFloor
+	// LimitHeldCeiling means an increase signal arrived while the limit was already at Ceiling.
 	LimitHeldCeiling
+	// LimitHeldInFlight means an increase signal arrived with leases in flight below half the limit.
 	LimitHeldInFlight
+	// NumLimitHeld is the number of defined LimitHeld values.
 	NumLimitHeld
 )
 
 var limitHeldNames = [NumLimitHeld]string{"interval", "floor", "ceiling", "in-flight"}
 
+// String returns the canonical lowercase name of h, or "?" if unknown.
 func (h LimitHeld) String() string {
 	if h < NumLimitHeld {
 		return limitHeldNames[h]
@@ -72,17 +94,27 @@ func (h LimitHeld) String() string {
 	return "?"
 }
 
+// LimitPlant is a bitmask of test-only fault injections that disable individual
+// governor checks or invert time-accounting order in Limit.
 type LimitPlant uint8
 
 const (
+	// LimitPlantNoFloor drops the configured floor to 1.
 	LimitPlantNoFloor LimitPlant = 1 << iota
+	// LimitPlantNoCeiling lets increases pass Ceiling up to MaxFairLimit.
 	LimitPlantNoCeiling
+	// LimitPlantNoInterval disables the MinInterval cooldown between decreases.
 	LimitPlantNoInterval
+	// LimitPlantNoMaxStep disables the MaxStep cap on a single decrease.
 	LimitPlantNoMaxStep
+	// LimitPlantNoInFlightRule disables the 2*inFlight >= limit guard on increases.
 	LimitPlantNoInFlightRule
+	// LimitPlantAccountAfter accounts time at floor after the state transition instead of before.
 	LimitPlantAccountAfter
 )
 
+// LimitConfig configures the adaptive AIMD concurrency limit. Zero fields
+// select defaults via WithDefaults.
 type LimitConfig struct {
 	Adaptive    bool
 	Floor       int
@@ -93,6 +125,7 @@ type LimitConfig struct {
 	Plant       LimitPlant
 }
 
+// WithDefaults returns a copy of c with zero fields filled from package defaults.
 func (c LimitConfig) WithDefaults() LimitConfig {
 	if c.Ceiling == 0 {
 		c.Ceiling = MaxFairLimit
@@ -112,6 +145,8 @@ func (c LimitConfig) WithDefaults() LimitConfig {
 	return c
 }
 
+// Validate checks every bound in c and returns a joined error naming each
+// invalid configuration key.
 func (c LimitConfig) Validate() error {
 	var errs []error
 	bad := func(key, format string, args ...any) {
@@ -153,6 +188,10 @@ type limitCounters struct {
 	atFloor       Time
 }
 
+// Limit implements a pure integer AIMD governor over concurrent database leases.
+// It starts at Ceiling, decreases multiplicatively on slow statements, timeouts,
+// or connection losses, and increases by 1 on fast completions while leases in
+// flight are at least half the current limit.
 type Limit struct {
 	cfg          LimitConfig
 	limit        int
@@ -165,6 +204,8 @@ type Limit struct {
 	c            limitCounters
 }
 
+// NewLimit validates cfg (after applying defaults) and returns a Limit starting
+// at cfg.Ceiling.
 func NewLimit(cfg LimitConfig) (*Limit, error) {
 	cfg = cfg.WithDefaults()
 	if err := cfg.Validate(); err != nil {
@@ -173,10 +214,14 @@ func NewLimit(cfg LimitConfig) (*Limit, error) {
 	return &Limit{cfg: cfg, limit: cfg.Ceiling, start: cfg.Ceiling, lowest: cfg.Ceiling}, nil
 }
 
+// Config returns the defaulted and validated configuration of l.
 func (l *Limit) Config() LimitConfig { return l.cfg }
 
+// Limit returns the current concurrency limit enforced by l.
 func (l *Limit) Limit() int { return l.limit }
 
+// Outstanding returns the number of statements reported via Sent that have not
+// yet ended with a signal or Ignore.
 func (l *Limit) Outstanding() int64 { return l.c.sent - l.ended() }
 
 func (l *Limit) ended() int64 {
@@ -187,10 +232,14 @@ func (l *Limit) ended() int64 {
 	return n
 }
 
+// AtFloor reports whether the limit can move (Floor < Ceiling) and currently
+// sits at or below Floor. When Floor == Ceiling no decrease can occur, so the
+// limit is never treated as degraded at floor.
 func (l *Limit) AtFloor() bool { return l.cfg.Floor < l.cfg.Ceiling && l.limit <= l.cfg.Floor }
 
 func (l *Limit) begin(now Time) Time {
 	now = max(now, l.last)
+	// Account elapsed time under the prior limit before applying the event.
 	if l.cfg.Plant&LimitPlantAccountAfter == 0 {
 		l.account(now)
 	}
@@ -213,16 +262,22 @@ func (l *Limit) account(now Time) {
 	l.last = now
 }
 
+// Advance brings time-at-floor accounting up to now without recording a signal.
 func (l *Limit) Advance(now Time) {
 	l.end(l.begin(now))
 }
 
+// Sent records that one statement was forwarded to the database at now.
 func (l *Limit) Sent(now Time) {
 	now = l.begin(now)
 	l.c.sent++
 	l.end(now)
 }
 
+// Sample records a completed statement's database round-trip time rtt at now
+// with inFlight leases active, and returns the updated limit. A slow SQL error
+// reply (errorReply && rtt > Threshold) is ignored so query errors never shrink
+// the limit; a fast error reply still counts as a completion under Threshold.
 func (l *Limit) Sample(now, rtt Time, inFlight int, errorReply bool) int {
 	now = l.begin(now)
 	switch {
@@ -239,6 +294,8 @@ func (l *Limit) Sample(now, rtt Time, inFlight int, errorReply bool) int {
 	return l.limit
 }
 
+// Timeout records a statement or flight deadline expiry at now and returns the
+// updated limit.
 func (l *Limit) Timeout(now Time) int {
 	now = l.begin(now)
 	l.c.timeouts++
@@ -247,6 +304,8 @@ func (l *Limit) Timeout(now Time) int {
 	return l.limit
 }
 
+// ConnectionLost records a connection-class failure or zero-byte write refusal
+// at now and returns the updated limit.
 func (l *Limit) ConnectionLost(now Time) int {
 	now = l.begin(now)
 	l.c.connLost++
@@ -255,6 +314,7 @@ func (l *Limit) ConnectionLost(now Time) int {
 	return l.limit
 }
 
+// Ignore closes one outstanding statement at now without moving the limit.
 func (l *Limit) Ignore(now Time, why NotSignal) {
 	now = l.begin(now)
 	if why < NumNotSignals {
@@ -268,6 +328,8 @@ func (l *Limit) increase(inFlight int) {
 		l.c.held[LimitHeldCeiling]++
 		return
 	}
+	// Multiply by 2 rather than dividing limit by 2 so odd limits require
+	// ceil(limit/2) in flight (for example, 5 at limit 9).
 	if 2*int64(inFlight) < int64(l.limit) && l.cfg.Plant&LimitPlantNoInFlightRule == 0 {
 		l.c.held[LimitHeldInFlight]++
 		return
@@ -278,6 +340,7 @@ func (l *Limit) increase(inFlight int) {
 }
 
 func (l *Limit) decrease(now Time, cause LimitCause) {
+	// now >= l.last >= l.lastDecrease, so subtraction cannot overflow even at MaxInt64.
 	if l.decreased && now-l.lastDecrease < l.cfg.MinInterval && l.cfg.Plant&LimitPlantNoInterval == 0 {
 		l.c.held[LimitHeldInterval]++
 		return
@@ -306,6 +369,8 @@ func (l *Limit) maxStep() int {
 	return l.cfg.MaxStep
 }
 
+// DecreaseStep returns the positive integer step size for one multiplicative
+// decrease from limit: at least 1, approximately 1/10 of limit, and capped at maxStep.
 func DecreaseStep(limit, maxStep int) int {
 	return min(max(1, limit-limit*LimitDecreaseNum/LimitDecreaseDen), maxStep)
 }
@@ -322,6 +387,8 @@ func (l *Limit) move(by int) {
 	l.limit += by
 }
 
+// LimitSnapshot is an immutable point-in-time copy of Limit's state and counters
+// for observability export and invariant checks.
 type LimitSnapshot struct {
 	On            bool
 	Limit         int64
@@ -349,6 +416,7 @@ type LimitSnapshot struct {
 	TimeAtFloor   int64
 }
 
+// Snapshot returns a copy of l's current configuration, limit, and counters.
 func (l *Limit) Snapshot() LimitSnapshot {
 	return LimitSnapshot{On: true, Limit: int64(l.limit), Floor: int64(l.cfg.Floor), Ceiling: int64(l.cfg.Ceiling), Start: int64(l.start),
 		Lowest: int64(l.lowest), Threshold: l.cfg.Threshold, MaxStep: int64(l.cfg.MaxStep), MinInterval: l.cfg.MinInterval,
@@ -358,6 +426,7 @@ func (l *Limit) Snapshot() LimitSnapshot {
 		Reversals: l.c.reversals, TimeAtFloor: l.c.atFloor}
 }
 
+// DecreasesTotal returns the sum of decreases across all LimitCause values.
 func (s LimitSnapshot) DecreasesTotal() int64 {
 	var n int64
 	for _, v := range s.Decreases {
@@ -366,6 +435,8 @@ func (s LimitSnapshot) DecreasesTotal() int64 {
 	return n
 }
 
+// Check verifies bounds, low-water monotonicity, step conservation, and
+// statement outcome conservation on s.
 func (s LimitSnapshot) Check() error {
 	if !s.On {
 		return nil
@@ -394,8 +465,10 @@ func (s LimitSnapshot) Check() error {
 	return nil
 }
 
+// Check verifies l's internal invariants via its snapshot.
 func (l *Limit) Check() error { return l.Snapshot().Check() }
 
+// Quiesce verifies that no statements remain outstanding and that Check passes.
 func (l *Limit) Quiesce() error {
 	if n := l.Outstanding(); n != 0 {
 		return fmt.Errorf("admission: %d statements sent with no outcome reported to the limit", n)
@@ -403,6 +476,9 @@ func (l *Limit) Quiesce() error {
 	return l.Check()
 }
 
+// SetAdaptive attaches l to q's Fair dispatcher and initializes the dispatcher
+// limit to l.Limit(). It returns false if q has no Fair dispatcher, l is nil,
+// or l's ceiling exceeds the dispatcher's MaxLeases.
 func (q *Queues) SetAdaptive(l *Limit) bool {
 	if q.fair == nil || l == nil || l.cfg.Ceiling > q.fair.cfg.MaxLeases {
 		return false
@@ -412,12 +488,17 @@ func (q *Queues) SetAdaptive(l *Limit) bool {
 	return true
 }
 
+// Adaptive returns the attached adaptive Limit, or nil when the limit is static.
 func (q *Queues) Adaptive() *Limit { return q.limit }
 
+// applyLimit advances queue and fair accounting under the old limit before a
+// signal mutates it.
 func (q *Queues) applyLimit(now Time) {
 	q.advance(now)
 }
 
+// LimitAccount advances time-at-floor accounting to now when an adaptive limit
+// is attached.
 func (q *Queues) LimitAccount(now Time) {
 	if q.limit != nil {
 		q.limit.Advance(now)
@@ -428,6 +509,8 @@ func (q *Queues) installLimit() {
 	q.fair.cfg.Limit = q.limit.limit
 }
 
+// LimitSent advances q to now and records one forwarded statement on the
+// attached adaptive limit.
 func (q *Queues) LimitSent(now Time) {
 	if q.limit == nil {
 		return
@@ -436,6 +519,9 @@ func (q *Queues) LimitSent(now Time) {
 	q.limit.Sent(now)
 }
 
+// LimitSample advances q to now, feeds rtt and the dispatcher's current
+// in-flight lease count to the adaptive limit, and installs the resulting limit
+// into Fair within the same operation.
 func (q *Queues) LimitSample(now, rtt Time, errorReply bool) {
 	if q.limit == nil {
 		return
@@ -445,6 +531,8 @@ func (q *Queues) LimitSample(now, rtt Time, errorReply bool) {
 	q.installLimit()
 }
 
+// LimitTimeout advances q to now, records a timeout decrease on the attached
+// adaptive limit, and installs the resulting limit into Fair.
 func (q *Queues) LimitTimeout(now Time) {
 	if q.limit == nil {
 		return
@@ -454,6 +542,8 @@ func (q *Queues) LimitTimeout(now Time) {
 	q.installLimit()
 }
 
+// LimitConnectionLost advances q to now, records a connection-loss decrease on
+// the attached adaptive limit, and installs the resulting limit into Fair.
 func (q *Queues) LimitConnectionLost(now Time) {
 	if q.limit == nil {
 		return
@@ -463,6 +553,8 @@ func (q *Queues) LimitConnectionLost(now Time) {
 	q.installLimit()
 }
 
+// LimitIgnore advances q to now and closes one outstanding statement on the
+// attached adaptive limit without changing the limit.
 func (q *Queues) LimitIgnore(now Time, why NotSignal) {
 	if q.limit == nil {
 		return

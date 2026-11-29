@@ -204,6 +204,7 @@ func (q *Queues) Sweep(now Time) { q.advance(now) }
 // timestamps match waking on each timer individually.
 func (q *Queues) advance(now Time) {
 	q.lastPop.ok = false
+	// Account time at floor on queue sweeps even when no statement signals arrive.
 	q.LimitAccount(now)
 	for range q.stepBudget() {
 		at := q.Next()

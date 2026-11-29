@@ -26,6 +26,8 @@ func randomGateOps(r *rand.Rand, n int) []gateOp {
 	return ops
 }
 
+// TestGateAgreesWithTheReferenceModelAtEveryArrival proves Gate matches the
+// reference model across 300 random 200-op runs per fuzz configuration.
 func TestGateAgreesWithTheReferenceModelAtEveryArrival(t *testing.T) {
 	for ci, cfg := range gateFuzzConfigs(0) {
 		for seed := range 300 {
@@ -46,6 +48,8 @@ func gate(t *testing.T, cfg GateConfig) *Gate {
 	return g
 }
 
+// TestGateWindowBoundHoldsForDenseArrivals proves every window of width w over
+// 20,000 dense arrivals admits at most floor(w*rate) + burst requests.
 func TestGateWindowBoundHoldsForDenseArrivals(t *testing.T) {
 	g := gate(t, GateConfig{Rate: 100, Burst: 5})
 	var allowed []Time
@@ -70,6 +74,8 @@ func TestGateWindowBoundHoldsForDenseArrivals(t *testing.T) {
 	}
 }
 
+// TestGateBurstAfterAQuietHourIsStillTheBurst proves idle time never banks
+// credit beyond Burst.
 func TestGateBurstAfterAQuietHourIsStillTheBurst(t *testing.T) {
 	g := gate(t, GateConfig{Rate: 10, Burst: 4})
 	for range 10 {
@@ -86,6 +92,8 @@ func TestGateBurstAfterAQuietHourIsStillTheBurst(t *testing.T) {
 	}
 }
 
+// TestGateArrivalExactlyAtItsTheoreticalArrivalTime proves exact boundary
+// admission at TAT - Tolerance and at TAT itself.
 func TestGateArrivalExactlyAtItsTheoreticalArrivalTime(t *testing.T) {
 	g := gate(t, GateConfig{Rate: 10, Burst: 2})
 	if !g.Allow(0, "a") || !g.Allow(0, "a") || g.Allow(0, "a") {
@@ -107,6 +115,8 @@ func TestGateArrivalExactlyAtItsTheoreticalArrivalTime(t *testing.T) {
 	}
 }
 
+// TestGateQuietTenantStateIsRemovedAndRecreatedWithNoExtraCredit proves paid-off
+// states are evicted on Sweep or later arrivals and recreate with exactly Burst.
 func TestGateQuietTenantStateIsRemovedAndRecreatedWithNoExtraCredit(t *testing.T) {
 	g := gate(t, GateConfig{Rate: 10, Burst: 3})
 	for range 3 {
@@ -139,6 +149,9 @@ func TestGateQuietTenantStateIsRemovedAndRecreatedWithNoExtraCredit(t *testing.T
 	}
 }
 
+// TestGateCapRefusesNewcomersWhileEveryStateCarriesDebt proves MaxStates fails
+// closed with GateRefusedCap while all held tenants carry debt, admits once one
+// expires, and that GatePlantEvictDebt breaks this protection.
 func TestGateCapRefusesNewcomersWhileEveryStateCarriesDebt(t *testing.T) {
 	cfg := GateConfig{Rate: 10, Burst: 1, MaxStates: 2}
 	g := gate(t, cfg)
@@ -168,6 +181,8 @@ func TestGateCapRefusesNewcomersWhileEveryStateCarriesDebt(t *testing.T) {
 	}
 }
 
+// TestGateTenantCannotEvictAnothersDebtToGainCredit proves a flood of distinct
+// tenant names cannot evict active debt from existing tenants.
 func TestGateTenantCannotEvictAnothersDebtToGainCredit(t *testing.T) {
 	g := gate(t, GateConfig{Rate: 1, Burst: 1, MaxStates: 2})
 	g.Allow(0, "victim")
@@ -180,6 +195,8 @@ func TestGateTenantCannotEvictAnothersDebtToGainCredit(t *testing.T) {
 	}
 }
 
+// TestGateSaturatesNearTheLargestInstant proves TAT saturates at math.MaxInt64
+// without overflow and never admits again once saturated.
 func TestGateSaturatesNearTheLargestInstant(t *testing.T) {
 	for _, now := range []Time{math.MaxInt64 - 1, math.MaxInt64, math.MaxInt64 - 3*Second/2} {
 		g := gate(t, GateConfig{Rate: 1, Burst: 2})
@@ -205,6 +222,8 @@ func TestGateSaturatesNearTheLargestInstant(t *testing.T) {
 	}
 }
 
+// TestGateBoundedWorkPerArrival proves a single arrival evicts at most
+// GateEvictPerOp expired states while Sweep clears the rest.
 func TestGateBoundedWorkPerArrival(t *testing.T) {
 	g := gate(t, GateConfig{Rate: 1000, Burst: 1, MaxStates: 2000})
 	for i := range 2000 {
@@ -221,6 +240,8 @@ func TestGateBoundedWorkPerArrival(t *testing.T) {
 	}
 }
 
+// TestGateCountsPerTenantAndFoldsPastTheStatsCap proves per-tenant counters fold
+// into OtherTenant past MaxTenantStats and Check detects broken conservation.
 func TestGateCountsPerTenantAndFoldsPastTheStatsCap(t *testing.T) {
 	g := gate(t, GateConfig{Rate: 1, Burst: 1, MaxStates: 16})
 	for i := range MaxTenantStats + 5 {
@@ -252,6 +273,8 @@ func TestGateCountsPerTenantAndFoldsPastTheStatsCap(t *testing.T) {
 	}
 }
 
+// TestGateConfigFailsClosedNamingTheKey proves invalid GateConfig fields fail
+// with ErrConfig naming the key, zero config is a valid off gate, and Emission rounds up.
 func TestGateConfigFailsClosedNamingTheKey(t *testing.T) {
 	cases := []struct {
 		cfg GateConfig
@@ -278,6 +301,8 @@ func TestGateConfigFailsClosedNamingTheKey(t *testing.T) {
 	}
 }
 
+// TestGatePlantsAreCaughtByTheReferenceModel proves every GatePlant fault
+// injection is detected by the reference model.
 func TestGatePlantsAreCaughtByTheReferenceModel(t *testing.T) {
 	for name, p := range map[string]GatePlant{"burst": GatePlantNoBurstBound, "evict-debt": GatePlantEvictDebt, "heap-fix": GatePlantNoHeapFix} {
 		t.Run(name, func(t *testing.T) {
@@ -298,6 +323,9 @@ func TestGatePlantsAreCaughtByTheReferenceModel(t *testing.T) {
 	}
 }
 
+// TestGateExpiredStatesAreGoneAfterAtMostACeilingOfAQuarterOfThemArrivals proves
+// the lazy eviction bound is exact: after k arrivals, max(0, n - GateEvictPerOp*k)
+// of n expired states remain.
 func TestGateExpiredStatesAreGoneAfterAtMostACeilingOfAQuarterOfThemArrivals(t *testing.T) {
 	for _, n := range []int{1, 3, 4, 5, 16, 39, 40, 41, 64} {
 		g := gate(t, GateConfig{Rate: 1, Burst: 1, MaxStates: 128})
