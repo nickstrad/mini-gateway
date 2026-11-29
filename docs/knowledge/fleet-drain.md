@@ -96,3 +96,26 @@ Facts a later builder needs. Record: `agent_work/chunks/c13-fleet-drain/NOTES.md
   The final flush still happens. `FleetSpec.FlushAt` adds flushes at exact instants.
 - Arms that a SQL check compares share one scenario name (`fleet-fair` base/pinned, `fleet-gate`
   base/pinned/undivided): `csv-assert.sh` gives each SQL folder only its own scenario's runs.
+
+## Arbitration closure safeguards (2026-11-29)
+
+The final arbitration is
+`agent_work/chunks/c13-fleet-drain/ARBITRATION-1.md`. A pool release can emit
+new dial or maintenance actions while clients are being closed; guarding only
+the dispatcher and fixed-set dialer does not cover the pool core. Closure
+guards now include the absolute drain deadline, because other due timers run
+before the drain timer at the same instant. Pool actions other than closes,
+database writes, direct lending, and held-flight promotion stop at closure.
+Both pool implementations close residual connections at drain completion.
+
+The randomized drain harness uses the real pool core with MaxCancels=1 so the
+cancel cap is reachable. Removing the coreExec closure guard fails seed 5.
+Action batches must be observed before driving recursive acknowledgments:
+otherwise a nested step can finish draining before the observer sees an earlier
+action in the outer batch.
+
+RunDrain's stop context must reach every graceful network wait, including the
+last client replies and HTTP admin shutdown. The shell captures one flush
+deadline before starting the drain, then arms its timer for the remaining time.
+Plain Close still joins resource teardown and final CSV output. The retry-storm
+scenario now has the same full scalar/histogram merge assertion as other fleets.
