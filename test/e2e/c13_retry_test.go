@@ -31,7 +31,9 @@ func TestScenarioFleetRetryStorm(t *testing.T) {
 }
 
 func TestCanaryFleetRetryStormCatchesAPolicyThatIgnoresReached(t *testing.T) {
-	skipFleetShort(t)
+	if testing.Short() {
+		t.Skip("three-instance canary: runs in the full test set, not under -short")
+	}
 	t.Parallel()
 	r, err := RunFleet(FleetRetrySpec(FleetArm{Name: "plant-reached", RetryPlant: retry.PlantIgnoreReached}), 1, "", "")
 	if err != nil {
