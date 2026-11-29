@@ -14,6 +14,9 @@ only under `/tmp/zgw-@CHUNK@-review@ROUND@/`. Your one output is the review file
 3. The builder's notes: `agent_work/chunks/@CHUNK@/NOTES.md`.
 4. The diff: `git diff @BASE@..@TIP@` (and `git log @BASE@..@TIP@`). Read ALL product code
    in the diff line by line, and the tests.
+Never stop processes by name (`pkill`, `killall`): other agents and the landing gate run
+tests on this machine under the same names; stop only PIDs you started, and give every test
+command a `-timeout`.
 @EXTRA@
 
 ## What to do

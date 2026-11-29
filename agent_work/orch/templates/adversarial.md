@@ -15,6 +15,9 @@ PATH needs `/usr/local/go/bin`.
    exported API of the packages (you need it to compile). You may read the code to find
    weak points.
 3. `PLAN.md` section 6.2 (testing rules) and the chunk's section.
+Never stop processes by name (`pkill`, `killall`): other agents and the landing gate run
+tests on this machine under the same names; stop only PIDs you started, and give every test
+command a `-timeout`.
 @EXTRA@
 
 ## Build

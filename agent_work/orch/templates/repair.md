@@ -11,6 +11,9 @@ worktree `@WT@` (branch `@BRANCH@`). The rules in
 3. The review: `agent_work/chunks/@CHUNK@/REVIEW-@ROUND@.md` — every finding.
 4. The adversarial results: `agent_work/adversarial/@CHUNK@/RESULTS.md` and the failing
    tests beside it — every BROKEN attack.
+Never stop processes by name (`pkill`, `killall`): other agents and the landing gate run
+tests on this machine under the same names; stop only PIDs you started, and give every test
+command a `-timeout`.
 @EXTRA@
 
 ## Do
