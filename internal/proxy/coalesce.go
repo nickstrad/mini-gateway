@@ -309,7 +309,7 @@ func (e *Engine) expireQueued(id RequestID) {
 // breaker flushing or half-open trial limits), and updates enq for queue-wait
 // measurement while leaving arrived untouched to bound retries.
 func (e *Engine) coalStart(c *client, f coalesce.FlightID) {
-	if c.phase != cpCoalesced || c.req == nil || e.stopping {
+	if c.phase != cpCoalesced || c.req == nil || e.closingDown() {
 		return
 	}
 	delete(e.followers, c.wid)

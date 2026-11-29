@@ -136,10 +136,12 @@ func (o *opsRig) ev(kind proxy.EventKind, conn proxy.ConnID, data []byte, n int)
 }
 
 func (o *opsRig) take(a []proxy.Action) {
-	for _, x := range a {
-		if o.onAction != nil {
+	if o.onAction != nil {
+		for _, x := range a {
 			o.onAction(x)
 		}
+	}
+	for _, x := range a {
 		switch x.Kind {
 		case proxy.ActClientWrite:
 			if n := bytes.Count(x.Data, readyIdle); n > 0 {

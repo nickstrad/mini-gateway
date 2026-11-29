@@ -2,6 +2,7 @@ package proxy_test
 
 import (
 	"bytes"
+	"fmt"
 	"testing"
 	"time"
 
@@ -67,4 +68,58 @@ func TestShutdownForwardsNoQueuedWriteWhileItClosesTheClients(t *testing.T) {
 		t.Fatal("premise: shutdown did not close both clients")
 	}
 	noQueuedWriteForwarded(t, r, a, reached)
+}
+
+func TestPoolCoreStopWithCancelCapAndQueuedDemand(t *testing.T) {
+	for _, shutdown := range []bool{false, true} {
+		t.Run(fmt.Sprintf("shutdown=%v", shutdown), func(t *testing.T) {
+			r := limitJoinRig(t, 2, coalesce.JoinStrict, func(c *proxy.Config) {
+				c.Pool.MaxCancels = 1
+				c.Seams.Queue = proxy.NewFIFO(16)
+				c.Limit.Adaptive = false
+				c.Timeouts.QueueWait = time.Minute
+				c.Timeouts.IdleInTx = time.Minute
+			})
+
+			r.login(9, 0)
+			r.heldTx(10, 0)
+			r.now += proxy.Instant(2 * time.Millisecond)
+			r.heldTx(11, 1)
+			r.step(proxy.EvClientData, 9, query(insertSQL), 0)
+			r.post()
+			start, _ := r.e.DrainStartedAt()
+			r.now = start + proxy.Instant(r.e.Config().Timeouts.DrainBound()) - 1
+			r.step(proxy.EvClientData, 10, query(insertSQL), 0)
+			r.step(proxy.EvClientData, 11, query(insertSQL), 0)
+			if r.e.Snapshot().Queued.Value != 1 || r.e.Snapshot().InFlight.Value != 2 {
+				t.Fatalf("premise: queued=%d active=%d", r.e.Snapshot().Queued.Value, r.e.Snapshot().InFlight.Value)
+			}
+			r.now++
+			var a []proxy.Action
+			if shutdown {
+				a = r.e.Shutdown(r.now, nil)
+			} else {
+				a = r.e.Step(r.now, proxy.Event{Kind: proxy.EvTimer}, nil)
+			}
+			for _, x := range a {
+				if x.Kind == proxy.ActDBOpen || x.Kind == proxy.ActDBWrite || x.Kind == proxy.ActDBCancel {
+					t.Fatalf("database action %v on %d while closing", x.Kind, x.Conn)
+				}
+			}
+			if p := r.pool(); p.Open.Value+p.Connecting.Value != 0 {
+				t.Fatalf("pool still holds connections: %+v", p)
+			}
+			r.e.Shutdown(r.now, nil)
+			if err := r.e.Quiesce(); err != nil {
+				t.Fatal(err)
+			}
+			for _, ev := range []proxy.Event{{Kind: proxy.EvTimer}, {Kind: proxy.EvDBOpened, Conn: 1}, {Kind: proxy.EvDBClosed, Conn: 1}} {
+				for _, x := range r.e.Step(r.now+proxy.Instant(time.Minute), ev, nil) {
+					if x.Kind == proxy.ActDBOpen || x.Kind == proxy.ActDBWrite || x.Kind == proxy.ActDBCancel {
+						t.Fatalf("late action: %v", x.Kind)
+					}
+				}
+			}
+		})
+	}
 }

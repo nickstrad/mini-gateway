@@ -137,7 +137,7 @@ func (e *Engine) backendActs(d *dbConn, acts []pgwire.Action) {
 }
 
 func (e *Engine) writeDB(d *dbConn, data []byte) {
-	if len(data) == 0 {
+	if len(data) == 0 || e.closingDown() {
 		return
 	}
 	d.queued += int64(len(data))

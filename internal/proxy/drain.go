@@ -64,7 +64,9 @@ type drainState struct {
 
 func (e *Engine) Drained() bool { return e.dr.done }
 
-func (e *Engine) closingDown() bool { return e.stopping || e.dr.done }
+func (e *Engine) closingDown() bool {
+	return e.stopping || e.dr.done || (e.draining && e.now-e.dr.at >= Instant(e.cfg.Timeouts.DrainBound()))
+}
 
 func (e *Engine) DrainStartedAt() (Instant, bool) { return e.dr.at, e.dr.began }
 
@@ -249,6 +251,15 @@ func (e *Engine) endDrain(busy CloseReason) {
 		}
 		e.closeClient(c, reason)
 	}
+	if e.core != nil {
+		e.coreShutdown()
+	}
+	for _, d := range e.slots {
+		if d != nil {
+			e.closeDB(d, CloseDBDrained)
+		}
+	}
+	e.t.cancel(&e.redialT)
 }
 
 const (

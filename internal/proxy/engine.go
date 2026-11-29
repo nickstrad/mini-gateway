@@ -271,7 +271,7 @@ func (e *Engine) begin(now Instant, out []Action) {
 func (e *Engine) finish() []Action {
 	e.fairRedispatch()
 	e.fireTimers()
-	if e.core != nil && !e.stopping {
+	if e.core != nil && !e.closingDown() {
 		e.corePump()
 		e.fireTimers()
 	}

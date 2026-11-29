@@ -83,7 +83,7 @@ func (e *Engine) enqueue(c *client) {
 	attempted := false
 	// Skip the direct-lend fast path for ShedQueue so the rule and load gauge
 	// observe zero-wait requests as well as queued ones.
-	if e.shedQ == nil && e.seams.Queue.Len() == 0 && e.seams.Pool.Idle() > 0 {
+	if !e.closingDown() && e.shedQ == nil && e.seams.Queue.Len() == 0 && e.seams.Pool.Idle() > 0 {
 		attempted = true
 		if id, ok := e.seams.Pool.Checkout(e.now, c.req.tenant); ok {
 			e.snap.StagePassed[StageQueue]++

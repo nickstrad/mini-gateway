@@ -173,6 +173,9 @@ func (e *Engine) poolTimer() {
 }
 
 func (e *Engine) coreExec(a pool.Action) {
+	if e.closingDown() && a.Kind != pool.ActClose {
+		return
+	}
 	id := ConnID(a.Conn)
 	if a.Kind == pool.ActDial {
 		e.coreDial(id)

@@ -69,7 +69,7 @@ var (
 )
 
 func newDrainOpsRig(t *testing.T, seed uint64) *drainOpsRig {
-	o := &drainOpsRig{limitOps: newLimitOpsRig(t, seed), tx: map[proxy.ConnID]txPhase{}, split: map[proxy.ConnID]bool{},
+	o := &drainOpsRig{limitOps: newLimitOpsRig(t, seed, func(c *proxy.Config) { c.Pool.MaxCancels = 1 }), tx: map[proxy.ConnID]txPhase{}, split: map[proxy.ConnID]bool{},
 		starts: map[proxy.ConnID][]byte{}}
 	o.onWrite = o.txWrite
 	o.onAction = o.watch
@@ -94,18 +94,9 @@ func (o *drainOpsRig) txWrite(x proxy.Action) bool {
 	return true
 }
 
-func resetStatement(b []byte) bool {
-	for _, q := range []string{"", "DISCARD ALL", "ROLLBACK"} {
-		if bytes.Equal(b, query(q)) {
-			return true
-		}
-	}
-	return len(b) > 0 && b[0] != 'Q'
-}
-
 func (o *drainOpsRig) watch(x proxy.Action) {
-	if x.Kind == proxy.ActDBWrite && (o.closed || o.e.Drained()) && !resetStatement(x.Data) {
-		o.t.Fatalf("a client statement %q was forwarded to database connection %d after the engine began closing its clients", x.Data, x.Conn)
+	if (x.Kind == proxy.ActDBOpen || x.Kind == proxy.ActDBCancel || x.Kind == proxy.ActDBWrite) && (o.closed || o.e.Drained()) {
+		o.t.Fatalf("database action %v on %d after closure", x.Kind, x.Conn)
 	}
 	switch x.Kind {
 	case proxy.ActClientWrite:

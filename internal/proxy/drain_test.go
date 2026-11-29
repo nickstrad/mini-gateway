@@ -108,7 +108,7 @@ func TestDrainFinishesAcceptedWorkRefusesNewWorkAndEndsWhenNothingIsLeft(t *test
 				if s.DBCloses[proxy.CloseDBDrained] != 2 || s.DBOpen.Value != 0 {
 					t.Fatalf("pool core: %d closed by the drain, %d open", s.DBCloses[proxy.CloseDBDrained], s.DBOpen.Value)
 				}
-			} else if s.DBCloses[proxy.CloseDBDrained] != 0 || s.DBOpen.Value != 2 {
+			} else if s.DBCloses[proxy.CloseDBDrained] != 2 || s.DBOpen.Value != 0 {
 				t.Fatalf("fixed set: %d closed by the drain, %d open", s.DBCloses[proxy.CloseDBDrained], s.DBOpen.Value)
 			}
 			if err := s.Check(); err != nil {
