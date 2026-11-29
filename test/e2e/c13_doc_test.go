@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickstrad/mini-gateway/internal/admission"
 	"github.com/nickstrad/mini-gateway/internal/config"
 	"github.com/nickstrad/mini-gateway/internal/proxy"
 )
@@ -35,8 +36,8 @@ type docRuns struct {
 	errs []error
 }
 
-func (d *docRuns) run(name string, spec FleetSpec) {
-	r, err := RunFleet(spec, fleetDocSeed, "", "")
+func (d *docRuns) run(name, dir string, spec FleetSpec) {
+	r, err := RunFleet(spec, fleetDocSeed, dir, "")
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err != nil {
@@ -61,6 +62,7 @@ func runDocScenarios(t *testing.T) map[string]*FleetResult {
 		"stall":          FleetStallSpec(FleetArm{}), "results": FleetResultsSpec(FleetArm{}), "results-direct": FleetResultsSpec(FleetArm{Name: "direct", Direct: true}),
 	}
 	d := &docRuns{runs: map[string]*FleetResult{}}
+	tmp := t.TempDir()
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, fleetDocParallel)
 	for name, spec := range specs {
@@ -69,7 +71,11 @@ func runDocScenarios(t *testing.T) map[string]*FleetResult {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			d.run(name, spec)
+			dir := ""
+			if name == "storm" {
+				dir = tmp
+			}
+			d.run(name, dir, spec)
 		}()
 	}
 	wg.Wait()
@@ -105,7 +111,7 @@ func perInstanceKeys(t *testing.T) []docRow {
 		key("coalesce.max_waiters", int64(f.Coalesce.MaxWaiters), "**Survives** per flight; flights are per instance"),
 		key("coalesce.max_reply_bytes", f.Coalesce.MaxReplyBytes, "**Survives**: a bound per shared reply"),
 		key("retry.bucket_cap", f.Retry.BucketCap, "**Multiplies**: the fleet can bank N x cap of credit"),
-		key("rate_gate.burst", 1, "**Multiplies**: the fleet allows N x burst at once (shown at its 1 when the gate is set)"),
+		key("rate_gate.burst", admission.DefaultGateBurst, "**Multiplies**: the fleet allows N x burst at once (the default burst when the gate is set)"),
 		key("limit.floor", int64(f.Limit.Floor), "**Survives** per instance; the sum of floors is N x the value"),
 		key("limit.max_step", int64(f.Limit.MaxStep), "**Survives**: a bound per decrease, per instance"),
 	}

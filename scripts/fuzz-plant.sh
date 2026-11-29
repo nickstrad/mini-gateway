@@ -38,10 +38,10 @@
 #     (admission.GatePlantNoHeapFix), so at the state cap a newcomer is refused while a state
 #     with no debt is held, or a sweep stops at a root with debt and leaves paid-off states behind
 #     ("after a sweep N states"). Shrunk: TestShrunkGateHeapFixReplays.
-#   FuzzEngineOps (drain): with MG_FUZZ_PLANT=drain-unwritten a drain that begins between a
-#     lend and the acknowledgement of its first write leaves that request out of the drain's
-#     books (proxy.PlantDrainSkipsUnwritten), so the requests counted since the drain began no
-#     longer equal those open at its start plus those received since.
+#   FuzzEngineOps (drain): with MG_FUZZ_PLANT=drain-unwritten a drain that begins after a lend
+#     and before the first byte of its reply leaves that request out of the drain's books
+#     (proxy.PlantDrainSkipsUnwritten), so the requests counted since the drain began no longer
+#     equal those open at its start plus those received since. No committed seed reaches it.
 # Every switch is reachable from tests only.
 #
 # Usage: scripts/fuzz-plant.sh

@@ -349,3 +349,20 @@ func dials(a []proxy.Action) []proxy.ConnID {
 	}
 	return out
 }
+
+func TestDrainSnapshotConservationLine(t *testing.T) {
+	s := proxy.Snapshot{DrainRequests: 3, DrainServed: 1, DrainCut: 1}
+	s.DrainOpen.Set(0)
+	err := s.Check()
+	if err == nil || !strings.Contains(err.Error(), "drain: 3 requests since the drain began != served 1 + refused fast 0 + timed out 0 + cut 1 + other 0 + open 0") {
+		t.Fatalf("unbalanced classes: %v", err)
+	}
+	s = proxy.Snapshot{DrainRequests: 1, DrainRefused: 1}
+	if err := s.Check(); err == nil || !strings.Contains(err.Error(), "drain: refused fast 1, draining stage refusals 0, 53M05 replies 0") {
+		t.Fatalf("refused fast without its stage refusal: %v", err)
+	}
+	s = proxy.Snapshot{DrainCut: 1, DrainRequests: 1}
+	if err := s.Check(); err == nil || !strings.Contains(err.Error(), "above the 0 and 0 cut by any stop") {
+		t.Fatalf("a drain cut no stop counted: %v", err)
+	}
+}

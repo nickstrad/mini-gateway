@@ -103,7 +103,7 @@ func (e *Engine) startDrain() {
 }
 
 func (e *Engine) plantSkips(c *client) bool {
-	return e.cfg.Plant&PlantDrainSkipsUnwritten != 0 && c.phase == cpActive && c.db != nil && c.db.acked <= c.req.start
+	return e.cfg.Plant&PlantDrainSkipsUnwritten != 0 && c.phase == cpActive && c.db != nil && c.req.relayed == 0 && c.db.got == 0
 }
 
 func (e *Engine) drainAccept(req *request) {
