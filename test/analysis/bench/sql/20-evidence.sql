@@ -106,15 +106,50 @@ after_rows AS (
     '09-overload.sql goroutines-after-load' AS source
   FROM level_checks l JOIN valid v USING (dir) JOIN bench_cond c ON c.bench = v.bench AND c.arm = v.arm JOIN dirs d ON d.bench = v.bench AND d.arm = v.arm
   WHERE l.bench = 'b5' AND l.component = 'process' AND l.metric = 'goroutines' HAVING count(*) > 0),
+queue_rows AS (
+  SELECT 'overload.' || q.component || '.queued_peak' AS id, '17' AS claim, max(q.peak)::VARCHAR AS number,
+    'requests at the peak, against a capacity of ' || max(q.cap) AS unit, 'measured-real-exact' AS kind,
+    max(c.cond) || '; ' || CASE q.component WHEN 'engine' THEN 'engine requests_queued_peak against queue_capacity'
+      ELSE 'admission queued_peak against capacity' END AS conditions, 'overload' AS arms, count(*)::VARCHAR AS runs_valid, count(*)::VARCHAR AS runs_total,
+    'min-max ' || min(q.peak) || '..' || max(q.peak) AS spread, 'n/a' AS aa_floor, 'capacity ' || max(q.cap) AS margin,
+    CASE WHEN max(q.peak) <= max(q.cap) THEN 'no difference' ELSE 'against' END AS verdict, max(d.d) AS run_dirs,
+    CASE q.component WHEN 'engine' THEN 'exact gauge; it passes the capacity by one when a push evicts the oldest request (counted before the evicted one is answered); high'
+      ELSE 'exact gauge of the queue itself; high' END AS confidence, '09-overload.sql' AS source
+  FROM (SELECT dir, component, max(value) FILTER (WHERE metric IN ('requests_queued_peak', 'queued_peak')) AS peak,
+               max(value) FILTER (WHERE metric IN ('queue_capacity', 'capacity')) AS cap
+        FROM gw_final WHERE tenant = '' AND ((component = 'engine' AND metric IN ('requests_queued_peak', 'queue_capacity'))
+          OR (component = 'admission' AND metric IN ('queued_peak', 'capacity'))) GROUP BY dir, component) q
+  JOIN valid v USING (dir) JOIN bench_cond c ON c.bench = v.bench AND c.arm = v.arm JOIN dirs d ON d.bench = v.bench AND d.arm = v.arm
+  WHERE v.bench = 'b5' GROUP BY q.component),
 validity_rows AS (
   SELECT 'campaign.' || r.bench || '.invalid.' || coalesce(i.reason, 'none') AS id, '9' AS claim, count(DISTINCT i.dir)::VARCHAR AS number, 'runs' AS unit, 'measured-real-exact' AS kind,
     'validity rules of 01-validity.sql: rate and late within 2%, conservation, configuration took effect, foreign CPU, no restart' AS conditions, r.bench AS arms,
     'n/a' AS runs_valid, count(DISTINCT r.dir)::VARCHAR AS runs_total, 'n/a' AS spread, 'n/a' AS aa_floor, 'n/a' AS margin, 'exact' AS verdict,
     (SELECT campaign FROM commit) || ':bench.csv' AS run_dirs, 'a count of rejected runs; high' AS confidence, '01-validity.sql' AS source
   FROM r LEFT JOIN invalid i USING (dir) GROUP BY r.bench, i.reason),
+calib AS (
+  SELECT regexp_extract(filename, '([^/]+)\.json$', 1) AS name, capacity::BIGINT AS capacity, calibration_id, stopped_by,
+    len(steps) AS steps, conditions['extra.when'] AS when_, conditions['extra.target'] AS target
+  FROM read_json(getvariable('root') || '/calibration/*.json', filename = true, format = 'auto',
+    columns = {'schema': 'VARCHAR', 'calibration_id': 'VARCHAR', 'conditions': 'MAP(VARCHAR, VARCHAR)', 'steps': 'JSON[]', 'capacity': 'BIGINT', 'stopped_by': 'VARCHAR'})),
+calib_rows AS (
+  SELECT 'calib.' || c.target || '.' || c.when_ || '.capacity' AS id, '4' AS claim, c.capacity::VARCHAR AS number, 'requests/s, the highest valid step' AS unit,
+    'measured-real-timed' AS kind, 'open-loop steps of 3 s, x1.25 per step, one retry of a failed step, stopped by ' || c.stopped_by || ' after ' || c.steps
+      || ' steps; validity: rate and late within 2%, non-ok at most 2%, p99 within the declared bound; ' || c.target || ' at the ' || c.when_ || ' of the campaign' AS conditions,
+    'n/a' AS arms, '1' AS runs_valid, '1' AS runs_total, 'n/a (one calibration)' AS spread, 'n/a' AS aa_floor, 'n/a' AS margin, 'inconclusive' AS verdict,
+    (SELECT campaign FROM commit) || ':calibration/' || c.name || '.json' AS run_dirs,
+    'measured-real-timed throughput on a shared VM; wrong if the host was busier during one step; low: machine-specific, the benchmarks use it only as a scale' AS confidence,
+    c.calibration_id AS source
+  FROM calib c
+  UNION ALL
+  SELECT 'calib.' || s.target || '.drift', '4', round(100.0 * (e.capacity - s.capacity) / s.capacity, 1)::VARCHAR, 'percent, end against start', 'derived',
+    'rows calib.' || s.target || '.start.capacity and calib.' || s.target || '.end.capacity', 'n/a', 'n/a', 'n/a', 'n/a', 'n/a', 'n/a', 'exact',
+    (SELECT campaign FROM commit) || ':calibration/', 'derived from two calibrations; how far the host moved during the campaign', '20-evidence.sql calib_rows'
+  FROM calib s JOIN calib e ON e.target = s.target AND s.when_ = 'start' AND e.when_ = 'end'),
 campaign_rows AS (
   SELECT * FROM exact_rows UNION ALL SELECT * FROM verdict_rows UNION ALL SELECT * FROM floor_rows UNION ALL SELECT * FROM derived_rows
-  UNION ALL SELECT * FROM level_rows UNION ALL SELECT * FROM after_rows UNION ALL SELECT * FROM validity_rows),
+  UNION ALL SELECT * FROM level_rows UNION ALL SELECT * FROM after_rows UNION ALL SELECT * FROM validity_rows UNION ALL SELECT * FROM calib_rows
+  UNION ALL SELECT * FROM queue_rows),
 carried AS (SELECT * FROM read_csv(getvariable('carried'), header = true, all_varchar = true))
 SELECT id, claim, number, unit, kind, conditions, arms, runs_valid, runs_total, spread, aa_floor, margin, verdict, run_dirs, confidence, source FROM campaign_rows
 UNION ALL
