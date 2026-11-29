@@ -39,6 +39,7 @@ type stopper interface {
 func (s *Shell) engineExit(ticker *time.Ticker) {
 	ticker.Stop()
 	s.wake.Stop()
+	s.stopBound()
 	// Shut the engine down before the final publish so the final CSV flush
 	// records zero in-flight requests and zero connections resetting.
 	if st, ok := s.core.(stopper); ok {

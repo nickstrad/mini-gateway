@@ -88,6 +88,11 @@ type drainShell struct {
 
 func startDrainShell(t *testing.T, edit func(*proxy.Config), keepOpen bool) *drainShell {
 	t.Helper()
+	return startDrainShellOn(t, edit, keepOpen, nil)
+}
+
+func startDrainShellOn(t *testing.T, edit func(*proxy.Config), keepOpen bool, wrap func(*pipeListener) net.Listener) *drainShell {
+	t.Helper()
 	w, err := proxysim.BuildWorld(proxysim.WorldConfig{Seed: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -103,6 +108,9 @@ func startDrainShell(t *testing.T, edit func(*proxy.Config), keepOpen bool) *dra
 	}
 	l := newPipeListener()
 	cfg := testConfig(l)
+	if wrap != nil {
+		cfg.Listener = wrap(l)
+	}
 	cfg.Timeouts = pc.Timeouts
 	cfg.Dial = func(ctx context.Context, _ string) (net.Conn, error) {
 		<-ctx.Done()

@@ -43,7 +43,8 @@ func (s *Shell) beginDrain() {
 	}
 	s.dr.started = true
 	s.listenerDraining.Store(true)
-	s.step(proxy.Event{Kind: proxy.EvDraining, On: true})
+	s.stepOnce(proxy.Event{Kind: proxy.EvDraining, On: true})
+	s.drainDeferred()
 	s.publish()
 	if !s.dr.keepOpen {
 		_ = s.cfg.Listener.Close()
@@ -51,6 +52,13 @@ func (s *Shell) beginDrain() {
 	s.dr.bound = time.NewTimer(s.cfg.Timeouts.DrainBound())
 	s.dr.boundC = s.dr.bound.C
 	s.checkDrained()
+}
+
+func (s *Shell) stopBound() {
+	s.dr.boundC = nil
+	if s.dr.bound != nil {
+		s.dr.bound.Stop()
+	}
 }
 
 func (s *Shell) checkDrained() {
@@ -67,10 +75,7 @@ func (s *Shell) endDrain() {
 		return
 	}
 	s.dr.finished = true
-	s.dr.boundC = nil
-	if s.dr.bound != nil {
-		s.dr.bound.Stop()
-	}
+	s.stopBound()
 	close(s.dr.done)
 }
 
