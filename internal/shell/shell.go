@@ -242,7 +242,9 @@ func (s *Shell) ListenerLost() <-chan struct{} { return s.lost }
 
 // Close stops listeners, aborts live connections, waits for every goroutine to
 // exit, and closes observability writers. Safe to call multiple times.
-func (s *Shell) Close() error {
+func (s *Shell) Close() error { return s.closeWithStop(context.Background()) }
+
+func (s *Shell) closeWithStop(stop context.Context) error {
 	s.closeOnce.Do(func() {
 		s.mu.Lock()
 		s.closing = true
@@ -254,7 +256,7 @@ func (s *Shell) Close() error {
 		s.mu.Unlock()
 		close(s.stop)
 		_ = s.cfg.Listener.Close()
-		s.stopAdmin()
+		s.stopAdmin(stop)
 		for _, c := range live {
 			c.abort()
 		}

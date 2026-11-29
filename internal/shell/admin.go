@@ -114,14 +114,14 @@ func (s *Shell) startAdmin() {
 	s.spawn(func() { _ = srv.Serve(ln) }, nil)
 }
 
-func (s *Shell) stopAdmin() {
+func (s *Shell) stopAdmin(stop context.Context) {
 	if s.admin == nil {
 		if s.cfg.AdminListener != nil {
 			_ = s.cfg.AdminListener.Close()
 		}
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), adminShutdownTimeout)
+	ctx, cancel := context.WithTimeout(stop, adminShutdownTimeout)
 	defer cancel()
 	if err := s.admin.Shutdown(ctx); err != nil {
 		_ = s.admin.Close()

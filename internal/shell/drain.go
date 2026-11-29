@@ -42,6 +42,7 @@ func (s *Shell) beginDrain() {
 	if s.dr.started {
 		return
 	}
+	s.dr.flushBy = time.Now().Add(s.cfg.Timeouts.DrainBound())
 	s.dr.started = true
 	s.listenerDraining.Store(true)
 	s.stepOnce(proxy.Event{Kind: proxy.EvDraining, On: true})
@@ -50,8 +51,7 @@ func (s *Shell) beginDrain() {
 	if !s.dr.keepOpen {
 		_ = s.cfg.Listener.Close()
 	}
-	s.dr.flushBy = time.Now().Add(s.cfg.Timeouts.DrainBound())
-	s.dr.bound = time.NewTimer(s.cfg.Timeouts.DrainBound())
+	s.dr.bound = time.NewTimer(max(time.Until(s.dr.flushBy), 0))
 	s.dr.boundC = s.dr.bound.C
 	s.checkDrained()
 }
@@ -95,13 +95,13 @@ func (s *Shell) RunDrain(drain, stop context.Context) error {
 		case <-stop.Done():
 			done = true
 		case <-s.dr.done:
-			s.flushClients(s.dr.flushBy)
+			s.flushClients(stop, s.dr.flushBy)
 			done = true
 		case <-s.lost:
 			lost, done = true, true
 		}
 	}
-	err := s.Close()
+	err := s.closeWithStop(stop)
 	if lost {
 		return errListenerDown(err)
 	}
@@ -120,7 +120,10 @@ func (s *Shell) listenerCheck() obs.CheckResult {
 	return l
 }
 
-func (s *Shell) flushClients(by time.Time) {
+func (s *Shell) flushClients(stop context.Context, by time.Time) {
+	if stop.Err() != nil {
+		return
+	}
 	s.mu.Lock()
 	var writers []chan struct{}
 	for c := range s.live {
@@ -138,6 +141,8 @@ func (s *Shell) flushClients(by time.Time) {
 	for _, w := range writers {
 		select {
 		case <-w:
+		case <-stop.Done():
+			return
 		case <-t.C:
 			return
 		}

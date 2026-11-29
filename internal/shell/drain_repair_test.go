@@ -3,6 +3,7 @@ package shell
 import (
 	"bytes"
 	"net"
+	"net/http"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -146,6 +147,55 @@ func TestDrainEndAtTheBoundWaitsForNoWrite(t *testing.T) {
 		done, err := d.exited(t)
 		if !done || err != nil || time.Since(d.began) != bound {
 			t.Fatalf("exit %v %v after %s, bound %s", done, err, time.Since(d.began), bound)
+		}
+	})
+}
+
+func TestDrainSecondSignalInterruptsFinalReplyFlush(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := startDrainShell(t, nil, false)
+		slow := connectUnread(t, d.l, 0)
+		slow.query("SELECT 1")
+		d.signal()
+		time.Sleep(d.e.Config().Timeouts.QueueWait)
+		synctest.Wait()
+		if done, _ := d.exited(t); done {
+			t.Fatal("premise: final reply must still be blocked")
+		}
+		d.stop()
+		synctest.Wait()
+		if done, err := d.exited(t); !done || err != nil {
+			t.Fatalf("second signal during flush: done=%v err=%v", done, err)
+		}
+	})
+}
+
+func TestDrainSecondSignalInterruptsAdminShutdown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := startDrainShell(t, nil, false)
+		l := newPipeListener()
+		entered := make(chan struct{})
+		d.s.admin = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			close(entered)
+			<-r.Context().Done()
+		})}
+		go func() { _ = d.s.admin.Serve(l) }()
+		c, err := l.Dial()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		go func() { _, _ = c.Write([]byte("GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n")) }()
+		<-entered
+		d.signal()
+		synctest.Wait()
+		if done, _ := d.exited(t); done {
+			t.Fatal("premise: admin shutdown was not waiting")
+		}
+		d.stop()
+		synctest.Wait()
+		if done, err := d.exited(t); !done || err != nil {
+			t.Fatalf("second signal during admin shutdown: done=%v err=%v", done, err)
 		}
 	})
 }
