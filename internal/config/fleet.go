@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strconv"
 
+	"github.com/nickstrad/mini-gateway/internal/obs/fleetsrc"
 	"github.com/nickstrad/mini-gateway/internal/proxy"
 )
 
@@ -72,3 +73,12 @@ func (f *File) cancelReserveWarning() string {
 }
 
 func itoa(v int) string { return strconv.Itoa(v) }
+
+func (f *File) FleetSnapshot() fleetsrc.Snapshot {
+	g := f.rateGate()
+	return fleetsrc.Snapshot{Instances: int64(f.Fleet.Instances), BackendConnections: int64(f.Fleet.BackendConnections),
+		ConnectRate: int64(f.Fleet.ConnectRatePerS), BackendMax: int64(f.Fleet.BackendMaxConnections), Reserve: BackendReserve,
+		MaxCancels: int64(f.Pool.MaxCancels), RetryFloor: f.Retry.Floor, GateRate: f.RateGate.RatePerS,
+		PoolShare: int64(f.Pool.Connections), RateShare: int64(f.ratePerInstance()), RetryFloorShare: f.retryCore().FloorTokens,
+		GateRateShare: g.Rate}
+}

@@ -235,3 +235,13 @@ func TestFleetRetryFloorIsDividedOnlyWhileOn(t *testing.T) {
 		t.Fatalf("largest floor per instance %d", big.RetryFloorPerInstance())
 	}
 }
+
+func TestFleetSnapshotCarriesTheBudgetsAndThisInstancesShares(t *testing.T) {
+	f := mustParse(t, merge(fleetEdits(3, 96, 30, 120), map[string]any{"retry.policy": "pre-forward-once", "retry.floor": 30,
+		"rate_gate.rate_per_s": 300}))
+	s := f.FleetSnapshot()
+	if s.Instances != 3 || s.BackendConnections != 96 || s.ConnectRate != 30 || s.BackendMax != 120 || s.Reserve != config.BackendReserve ||
+		s.PoolShare != 32 || s.RateShare != 10 || s.RetryFloorShare != 10 || s.GateRateShare != 100 || s.MaxCancels != 16 {
+		t.Fatalf("%+v", s)
+	}
+}

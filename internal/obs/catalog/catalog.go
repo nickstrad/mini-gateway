@@ -14,6 +14,7 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs/coalsrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/csvflush"
 	"github.com/nickstrad/mini-gateway/internal/obs/enginesrc"
+	"github.com/nickstrad/mini-gateway/internal/obs/fleetsrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/poolsrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/retrysrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/simsrc"
@@ -58,6 +59,9 @@ func Registry() (*obs.Registry, error) {
 		}
 	}
 	if err := reg.Declare(obs.ComponentLoadgen, loadgen.Metrics()...); err != nil {
+		return nil, err
+	}
+	if err := reg.Declare(obs.ComponentFleet, fleetsrc.Metrics()...); err != nil {
 		return nil, err
 	}
 	return &reg, nil

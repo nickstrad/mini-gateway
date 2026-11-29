@@ -22,6 +22,7 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/config"
 	"github.com/nickstrad/mini-gateway/internal/obs"
 	"github.com/nickstrad/mini-gateway/internal/obs/enginesrc"
+	"github.com/nickstrad/mini-gateway/internal/obs/fleetsrc"
 	"github.com/nickstrad/mini-gateway/internal/pgwire"
 	"github.com/nickstrad/mini-gateway/internal/proxy"
 	"github.com/nickstrad/mini-gateway/internal/shell"
@@ -187,7 +188,8 @@ func shellConfig(f *config.File, engine *proxy.Engine, ln, admin net.Listener) s
 		Obs: shell.ObsConfig{Instance: f.Instance, Build: build(), ConfigFingerprint: f.Fingerprint(), Detail: f.Obs.Detail,
 			CSVDir: f.Obs.CSV.Dir, CSVMaxBytes: f.Obs.CSV.MaxBytes, CSVScenario: f.Obs.CSV.Scenario},
 		Sources: func(c *obs.Collector, sh func() proxy.ShellSnapshot) error {
-			return enginesrc.Register(c, engine, sh)
+			fleet := f.FleetSnapshot()
+			return errors.Join(enginesrc.Register(c, engine, sh), c.Register(fleetsrc.Source(func() fleetsrc.Snapshot { return fleet })))
 		},
 		HealthRules: enginesrc.HealthRules(),
 		KeepAlive:   f.KeepAlive(),
