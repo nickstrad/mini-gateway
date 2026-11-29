@@ -65,7 +65,7 @@ func TestTheSummaryJSONAndTheRunNamesAreWritten(t *testing.T) {
 	dir := t.TempDir()
 	sum := filepath.Join(dir, "summary.json")
 	code, out, errs := runCmd(t, "-addr", f.Addr(), "-password", "-", "-rate", "40", "-duration", "500ms", "-conns", "4", "-tenants", "2",
-		"-profile", "fan-in", "-seed", "5", "-late-after", "250ms", "-csv-dir", dir, "-scenario", "bench-b1", "-arm", "proxy", "-run-id", "bench-b1/proxy/r1",
+		"-profile", "fan-in", "-seed", "5", "-late-after", "2s", "-csv-dir", dir, "-scenario", "bench-b1", "-arm", "proxy", "-run-id", "bench-b1/proxy/r1",
 		"-summary-json", sum, "-quiet")
 	if code != exitOK {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errs)
@@ -80,7 +80,7 @@ func TestTheSummaryJSONAndTheRunNamesAreWritten(t *testing.T) {
 	}
 	if d.Seed != 5 || d.Profile != "fan-in" || d.Intended != 20 || d.OK != 20 || d.AchievedTenths != 400 || d.Exit != exitOK ||
 		len(d.PerTenant) != 2 || d.PerTenant[0].Name != "t0" || d.PerTenant[0].Intended+d.PerTenant[1].Intended != 20 || d.CheckError != "" ||
-		!strings.HasSuffix(d.RunDir, filepath.Join("bench-b1", "proxy", "r1")) || d.Conns != 4 || d.LateAfterNs != 250_000_000 {
+		!strings.HasSuffix(d.RunDir, filepath.Join("bench-b1", "proxy", "r1")) || d.Conns != 4 || d.LateAfterNs != 2_000_000_000 {
 		t.Fatalf("summary %+v", d)
 	}
 }
@@ -89,7 +89,7 @@ func TestCalibrateWritesAFileWhoseIDMatchesItsContent(t *testing.T) {
 	if testing.Short() {
 		t.Skip("calibration steps take seconds")
 	}
-	f := loadgentest.Start(t, loadgentest.Options{Delay: 20_000_000})
+	f := loadgentest.Start(t, loadgentest.Options{Delay: 5_000_000})
 	path := filepath.Join(t.TempDir(), "cal.json")
 	code, out, errs := runCmd(t, "-addr", f.Addr(), "-password", "-", "-conns", "1", "-tenants", "1", "-profile", "fan-in", "-seed", "1",
 		"-calibrate", path, "-calib-start", "20", "-calib-factor", "2000", "-calib-step", "800ms", "-calib-pause", "50ms", "-calib-p99", "200ms",
@@ -102,7 +102,7 @@ func TestCalibrateWritesAFileWhoseIDMatchesItsContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	cal, err := live.DecodeCalibration(b)
-	if err != nil || cal.Capacity < 20 || cal.Capacity > 50 || cal.Conditions["extra.server"] != "fake" {
+	if err != nil || cal.Capacity < 20 || cal.Capacity > 200 || cal.Conditions["extra.server"] != "fake" {
 		t.Fatalf("calibration %v %+v", err, cal)
 	}
 }

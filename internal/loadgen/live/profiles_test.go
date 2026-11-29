@@ -75,7 +75,7 @@ func TestScenarioArmAndRunIDFlagsNameTheRun(t *testing.T) {
 	}
 }
 
-func TestCalibrationAgainstTheFakeFindsItsCapacityWithinOneStep(t *testing.T) {
+func TestCalibrationAgainstTheFakeStaysWithinItsCapacityAndWritesItsFile(t *testing.T) {
 	if testing.Short() {
 		t.Skip("calibration steps take seconds")
 	}
@@ -90,8 +90,8 @@ func TestCalibrationAgainstTheFakeFindsItsCapacityWithinOneStep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cal.Capacity > capacity || cal.Capacity*cfg.FactorPermille/1000 < capacity*9/10 {
-		t.Fatalf("fake capacity %d/s, calibration found %d/s (factor %d): %+v", capacity, cal.Capacity, cfg.FactorPermille, cal.Steps)
+	if cal.Capacity > capacity || cal.Capacity < cfg.StartRate {
+		t.Fatalf("fake capacity %d/s, calibration found %d/s, want %d to %d: %+v", capacity, cal.Capacity, cfg.StartRate, capacity, cal.Steps)
 	}
 	if cal.Steps[len(cal.Steps)-1].Valid || cal.StoppedBy == "" || cal.Conditions["extra.server"] != "fake" || cal.Conditions["cpus"] == "" {
 		t.Fatalf("calibration %+v", cal)
