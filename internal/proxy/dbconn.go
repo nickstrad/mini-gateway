@@ -137,6 +137,7 @@ func (e *Engine) backendActs(d *dbConn, acts []pgwire.Action) {
 }
 
 func (e *Engine) writeDB(d *dbConn, data []byte) {
+	// Reject all database writes (client or maintenance) once the engine is closing down.
 	if len(data) == 0 || e.closingDown() {
 		return
 	}

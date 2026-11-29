@@ -44,6 +44,8 @@ func noQueuedWriteForwarded(t *testing.T, r *limitJoin, a []proxy.Action, reache
 	}
 }
 
+// TestDrainBoundForwardsNoQueuedWriteWhileItClosesTheClients proves hitting the drain
+// bound never dispatches a limit-held queued write to an idle database connection.
 func TestDrainBoundForwardsNoQueuedWriteWhileItClosesTheClients(t *testing.T) {
 	r := heldWriteBehindAnIdleConnection(t)
 	r.post()
@@ -60,6 +62,8 @@ func TestDrainBoundForwardsNoQueuedWriteWhileItClosesTheClients(t *testing.T) {
 	}
 }
 
+// TestShutdownForwardsNoQueuedWriteWhileItClosesTheClients proves Shutdown never
+// dispatches a limit-held queued write while tearing down clients.
 func TestShutdownForwardsNoQueuedWriteWhileItClosesTheClients(t *testing.T) {
 	r := heldWriteBehindAnIdleConnection(t)
 	reached := r.e.Snapshot().ReachedYes
@@ -70,6 +74,9 @@ func TestShutdownForwardsNoQueuedWriteWhileItClosesTheClients(t *testing.T) {
 	noQueuedWriteForwarded(t, r, a, reached)
 }
 
+// TestPoolCoreStopWithCancelCapAndQueuedDemand proves neither the drain bound nor
+// Shutdown emits any database open, write, or cancel when MaxCancels is saturated
+// with queued demand, nor after late timer or connection events.
 func TestPoolCoreStopWithCancelCapAndQueuedDemand(t *testing.T) {
 	for _, shutdown := range []bool{false, true} {
 		t.Run(fmt.Sprintf("shutdown=%v", shutdown), func(t *testing.T) {

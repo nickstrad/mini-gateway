@@ -173,6 +173,8 @@ type Snapshot struct {
 	RetryEnds               [NumRetryEnds]int64
 	RetryRows               [pgwire.ErrRowCount]int64
 
+	// Drain lifecycle and outcome counters. DrainRequests equals the sum of
+	// DrainServed, DrainRefused, DrainTimedOut, DrainCut, DrainOther, and DrainOpen.
 	DrainStarts     int64
 	DrainComplete   bool
 	DrainRequests   int64

@@ -55,6 +55,9 @@ func runFor(t *testing.T, w *proxysim.World, d time.Duration) {
 
 func drainNow(w *proxysim.World) { w.Proxy.Post(proxy.Event{Kind: proxy.EvDraining, On: true}) }
 
+// TestDrainFinishesAcceptedWorkRefusesNewWorkAndEndsWhenNothingIsLeft proves both
+// pool backends finish active, queued, and transactional work during drain, refuse
+// new idle-client work with 53M05, and end cleanly once work reaches zero.
 func TestDrainFinishesAcceptedWorkRefusesNewWorkAndEndsWhenNothingIsLeft(t *testing.T) {
 	for _, pc := range bothPools {
 		t.Run(pc.name, func(t *testing.T) {
@@ -121,6 +124,8 @@ func TestDrainFinishesAcceptedWorkRefusesNewWorkAndEndsWhenNothingIsLeft(t *test
 	}
 }
 
+// TestDrainWithNothingInProgressEndsAtOnce proves draining with only idle clients
+// completes immediately and closes every idle client as drained.
 func TestDrainWithNothingInProgressEndsAtOnce(t *testing.T) {
 	for _, pc := range bothPools {
 		t.Run(pc.name, func(t *testing.T) {
@@ -148,6 +153,8 @@ func TestDrainWithNothingInProgressEndsAtOnce(t *testing.T) {
 	}
 }
 
+// TestDrainLetsAClientInStartupFinishThenRefusesItsFirstRequest proves a client in
+// startup finishes its handshake during a drain and gets 53M05 on its first query.
 func TestDrainLetsAClientInStartupFinishThenRefusesItsFirstRequest(t *testing.T) {
 	w := drainWorld(t, true, 1)
 	tx := ready(t, w, 1)
@@ -180,6 +187,8 @@ func newDrainRig(t *testing.T, edit func(*proxy.Config)) *drainRig {
 	return &drainRig{coreRig: r, id: id}
 }
 
+// TestDrainBoundCutsATransactionStillOpenAndNotBefore proves a long transaction stays
+// open until the exact drain bound and is then closed and counted as cut.
 func TestDrainBoundCutsATransactionStillOpenAndNotBefore(t *testing.T) {
 	r := newDrainRig(t, nil)
 	r.post()
@@ -206,6 +215,8 @@ func TestDrainBoundCutsATransactionStillOpenAndNotBefore(t *testing.T) {
 	}
 }
 
+// TestDrainBoundNotArmedNeverEnds proves PlantDrainNoBound disables the drain bound
+// timer so an active transaction keeps the drain open past the bound.
 func TestDrainBoundNotArmedNeverEnds(t *testing.T) {
 	r := newDrainRig(t, func(c *proxy.Config) { c.Plant |= proxy.PlantDrainNoBound })
 	r.post()
@@ -216,6 +227,8 @@ func TestDrainBoundNotArmedNeverEnds(t *testing.T) {
 	}
 }
 
+// TestDrainAStatementWhoseDeadlineIsTheBoundTimesOutAndIsNotCut proves a statement
+// deadline coinciding with the drain bound fires first and counts as timed out, not cut.
 func TestDrainAStatementWhoseDeadlineIsTheBoundTimesOutAndIsNotCut(t *testing.T) {
 	r := newDrainRig(t, nil)
 	r.post()
@@ -230,6 +243,8 @@ func TestDrainAStatementWhoseDeadlineIsTheBoundTimesOutAndIsNotCut(t *testing.T)
 	}
 }
 
+// TestDrainSecondSignalCutsWorkInProgressAndConserves proves Shutdown during an active
+// drain cuts work in progress, conserves counters, and leaves the engine quiescent.
 func TestDrainSecondSignalCutsWorkInProgressAndConserves(t *testing.T) {
 	r := newDrainRig(t, nil)
 	r.post()
@@ -247,6 +262,8 @@ func TestDrainSecondSignalCutsWorkInProgressAndConserves(t *testing.T) {
 	}
 }
 
+// TestShutdownWithoutDrainCountsWhatItCuts proves Shutdown without a preceding drain
+// increments ReqCut and TxCut while leaving drain-specific counters at zero.
 func TestShutdownWithoutDrainCountsWhatItCuts(t *testing.T) {
 	r := newDrainRig(t, nil)
 	r.login(12, 1)
@@ -261,6 +278,8 @@ func TestShutdownWithoutDrainCountsWhatItCuts(t *testing.T) {
 	}
 }
 
+// TestDrainClosesIdlePoolConnectionsAtOnceAndReleasedOnesAsTheyFreeUp proves the pool
+// core closes idle connections at drain start and closes lent ones once reset finishes.
 func TestDrainClosesIdlePoolConnectionsAtOnceAndReleasedOnesAsTheyFreeUp(t *testing.T) {
 	r := newDrainRig(t, nil)
 	r.login(12, 1)
@@ -289,6 +308,8 @@ func TestDrainClosesIdlePoolConnectionsAtOnceAndReleasedOnesAsTheyFreeUp(t *test
 	}
 }
 
+// TestDrainInvariantsCatchANewRequestLentWhileDraining proves Engine.Invariants detects
+// a request received after drain start that is mistakenly lent a database connection.
 func TestDrainInvariantsCatchANewRequestLentWhileDraining(t *testing.T) {
 	r := newDrainRig(t, func(c *proxy.Config) { c.Plant |= proxy.PlantDrainAdmitsNew })
 	r.login(12, 1)
@@ -309,6 +330,8 @@ func TestDrainInvariantsCatchANewRequestLentWhileDraining(t *testing.T) {
 	}
 }
 
+// TestDrainInvariantsCatchAnUnwrittenRequestLeftUncounted proves Engine.Invariants
+// catches an active unwritten request omitted from drain accounting at drain start.
 func TestDrainInvariantsCatchAnUnwrittenRequestLeftUncounted(t *testing.T) {
 	r := newCoreRig(t, func(c *proxy.Config) { c.Plant |= proxy.PlantDrainSkipsUnwritten })
 	r.login(11, 0)
@@ -326,6 +349,8 @@ func TestDrainInvariantsCatchAnUnwrittenRequestLeftUncounted(t *testing.T) {
 	}
 }
 
+// TestDrainSnapshotCountsClientsByPhaseAndWorkInProgress proves Snapshot.ClientsByPhase,
+// ClientPhaseName, and WorkInProgress accurately reflect active client states.
 func TestDrainSnapshotCountsClientsByPhaseAndWorkInProgress(t *testing.T) {
 	r := newDrainRig(t, nil)
 	r.login(12, 1)
@@ -350,6 +375,8 @@ func dials(a []proxy.Action) []proxy.ConnID {
 	return out
 }
 
+// TestDrainSnapshotConservationLine proves Snapshot.Check rejects unbalanced drain
+// outcome totals, mismatched draining refusal counts, and drain cuts exceeding stop cuts.
 func TestDrainSnapshotConservationLine(t *testing.T) {
 	s := proxy.Snapshot{DrainRequests: 3, DrainServed: 1, DrainCut: 1}
 	s.DrainOpen.Set(0)

@@ -136,6 +136,7 @@ func (e *Engine) queueExpired(c *client) {
 }
 
 func (e *Engine) dispatch() {
+	// Never lend a queued request once the drain ended, reached its bound, or shut down.
 	if e.closingDown() {
 		return
 	}

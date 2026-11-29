@@ -8,10 +8,14 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/pgwire"
 )
 
+// DrainSlack is added to Timeouts.Statement to form the drain bound so a
+// statement that reaches its deadline finishes before the drain cuts it.
 const DrainSlack = time.Second
 
 const drainOuter = "drain (statement deadline + 1s)"
 
+// DrainBound returns the maximum duration a graceful drain waits for accepted
+// work to finish (Timeouts.Statement + DrainSlack, saturating at math.MaxInt64).
 func (t Timeouts) DrainBound() time.Duration {
 	if t.Statement > time.Duration(math.MaxInt64)-DrainSlack {
 		return time.Duration(math.MaxInt64)
@@ -40,6 +44,9 @@ func drainTimeoutRows(t Timeouts) []TimeoutRow {
 	}
 }
 
+// DrainNestingErrors reports every inner wait that does not strictly precede
+// DrainBound. Checked by config validation at load time; direct proxy.Config
+// callers are not refused so tests can exercise arbitrary timer orderings.
 func (t Timeouts) DrainNestingErrors() []error {
 	var errs []error
 	for _, n := range t.drainNesting() {
@@ -62,12 +69,20 @@ type drainState struct {
 	expect   int64
 }
 
+// Drained reports whether the engine has finished draining (either naturally
+// with zero work left or by reaching the drain bound).
 func (e *Engine) Drained() bool { return e.dr.done }
 
+// closingDown is true once Shutdown was called, the drain finished, or the
+// clock reached the drain bound. Checking the bound directly prevents other
+// timers due at the same instant from lending, writing, dialing, or cancelling
+// before tDrain runs.
 func (e *Engine) closingDown() bool {
 	return e.stopping || e.dr.done || (e.draining && e.now-e.dr.at >= Instant(e.cfg.Timeouts.DrainBound()))
 }
 
+// DrainStartedAt returns the engine instant at which draining began and whether
+// a drain has started.
 func (e *Engine) DrainStartedAt() (Instant, bool) { return e.dr.at, e.dr.began }
 
 func (e *Engine) setDraining(on bool) {
@@ -227,6 +242,9 @@ func (e *Engine) drainBoundFired() {
 	if !e.draining || e.dr.done {
 		return
 	}
+	// Yield to any other timer due at the same instant so a statement, queue,
+	// or idle-in-transaction deadline fires and is classified as timed out
+	// rather than cut by the drain bound.
 	if next := e.t.next(); next != 0 && next <= e.now {
 		e.t.arm(&e.dr.t, e.now, tDrain, nil, nil)
 		return
@@ -235,6 +253,8 @@ func (e *Engine) drainBoundFired() {
 }
 
 func (e *Engine) endDrain(busy CloseReason) {
+	// Mark done before closing clients so releasing a lease or removing a client
+	// cannot trigger dispatch, dials, or writes while tearing down.
 	e.dr.done = true
 	e.t.cancel(&e.dr.t)
 	for i := len(e.clientList) - 1; i >= 0; i-- {
@@ -263,16 +283,22 @@ func (e *Engine) endDrain(busy CloseReason) {
 }
 
 const (
+	// PlantDrainAdmitsNew disables the draining refusal stage (drain canary).
 	PlantDrainAdmitsNew Plant = 1 << (6 + iota)
+	// PlantDrainNoBound omits arming the drain-bound timer (drain-bound canary).
 	PlantDrainNoBound
+	// PlantDrainMissesClass skips drain-outcome accounting on coalesced replies (conservation canary).
 	PlantDrainMissesClass
+	// PlantDrainSkipsUnwritten omits active requests with zero bytes relayed when drain starts (accounting canary).
 	PlantDrainSkipsUnwritten
 )
 
+// NumClientPhases is the cardinality of client lifecycle phases in Snapshot.ClientsByPhase.
 const NumClientPhases = int(cpCoalesced) + 1
 
 var clientPhaseNames = [NumClientPhases]string{"startup", "idle", "queued", "active", "held", "closed", "coalesced"}
 
+// ClientPhaseName returns the canonical metric label for client phase index i, or "?" if out of range.
 func ClientPhaseName(i int) string {
 	if i >= 0 && i < NumClientPhases {
 		return clientPhaseNames[i]

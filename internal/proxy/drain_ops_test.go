@@ -311,6 +311,10 @@ func runDrainOpsSequence(t *testing.T, seed uint64, seen *drainSeen) {
 	o.end(seen)
 }
 
+// TestDrainRandomStagesFlightsRetriesLimitAndTransactionsKeepTheInvariantsTheClassesAndQuiesce
+// proves randomized full-stack sequences with drains ending naturally, at the bound, or
+// by second signal preserve all engine invariants, outcome conservation, no post-closure
+// database actions, and clean quiescence.
 func TestDrainRandomStagesFlightsRetriesLimitAndTransactionsKeepTheInvariantsTheClassesAndQuiesce(t *testing.T) {
 	n := drainOpsSequences
 	if testing.Short() {
@@ -342,6 +346,8 @@ func TestDrainRandomStagesFlightsRetriesLimitAndTransactionsKeepTheInvariantsThe
 	}
 }
 
+// TestDrainInvariantsCatchAClassCounterMissedOnTheCoalescedReplyPath proves Engine.Invariants
+// catches a coalesced reply that omits drain-outcome accounting under PlantDrainMissesClass.
 func TestDrainInvariantsCatchAClassCounterMissedOnTheCoalescedReplyPath(t *testing.T) {
 	for _, plant := range []proxy.Plant{0, proxy.PlantDrainMissesClass} {
 		r := fairRig(t, 1, func(c *proxy.Config) {

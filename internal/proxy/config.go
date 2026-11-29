@@ -86,8 +86,11 @@ const (
 	CloseDBCleanupFailed
 	// CloseDBCancelCap records a dirty database connection closed because pool.max_cancels was reached.
 	CloseDBCancelCap
+	// CloseClientDrained records an idle or startup client closed when a drain completed cleanly.
 	CloseClientDrained
+	// CloseClientDrainCut records a client with an in-progress request or transaction cut at the drain bound.
 	CloseClientDrainCut
+	// CloseDBDrained records a database connection closed because the instance was draining.
 	CloseDBDrained
 	// NumCloseReasons is the cardinality of CloseReason for fixed-size metric arrays.
 	NumCloseReasons

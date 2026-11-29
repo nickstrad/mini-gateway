@@ -173,6 +173,7 @@ func (e *Engine) poolTimer() {
 }
 
 func (e *Engine) coreExec(a pool.Action) {
+	// Once closing down, only closes may proceed; no dial, cancel, or write may start.
 	if e.closingDown() && a.Kind != pool.ActClose {
 		return
 	}
