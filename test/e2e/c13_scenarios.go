@@ -16,8 +16,9 @@ const (
 	coldBudget       = 96
 	coldRate         = 30
 	coldMax          = 120
-	DialWindow       = time.Second
-	fleetRowClients  = 1024
+	// DialWindow is the sliding window duration used to bound fleet dial rates.
+	DialWindow      = time.Second
+	fleetRowClients = 1024
 )
 
 func ownRead(k string) func(int, int) []string {
@@ -33,6 +34,8 @@ func fleetReadService(d time.Duration) fakepg.Service {
 	return fakepg.Service{PerKind: []fakepg.KindTime{{Kind: fakepg.KindRead, Time: d}}}
 }
 
+// FleetStormSpec builds the 3-instance connection-storm scenario (300 vanish clients
+// followed by 300 reconnecting clients over a 24-connection fleet budget).
 func FleetStormSpec(arm FleetArm) FleetSpec {
 	sp := FleetSpec{Scenario: "fleet-storm", Arm: arm, Budget: FleetBudget{Connections: stormBudget, RatePerS: stormRate, Max: stormMax},
 		Tenants: 4, Rows: fleetRows(), Service: fleetReadService(20 * time.Millisecond), Duration: 6 * time.Second, Fake: 1024, Flush: 2 * time.Second}
@@ -48,6 +51,8 @@ func FleetStormSpec(arm FleetArm) FleetSpec {
 	return sp
 }
 
+// FleetColdStartSpec builds the 3-instance cold-start dial-rate scenario with limit.floor
+// raised to the per-instance pool cap so the adaptive limit does not mask the dial limiter.
 func FleetColdStartSpec(arm FleetArm) FleetSpec {
 	sp := FleetSpec{Scenario: "fleet-cold-start", Arm: arm, Budget: FleetBudget{Connections: coldBudget, RatePerS: coldRate, Max: coldMax},
 		Edits: map[string]any{"pool.max_connecting": 32, "limit.floor": coldBudget / FleetN}, Tenants: 4, Rows: fleetRows(), Service: fleetReadService(200 * time.Millisecond),
@@ -58,6 +63,8 @@ func FleetColdStartSpec(arm FleetArm) FleetSpec {
 	return sp
 }
 
+// DialBound returns the exact upper bound on fleet dials in window w across n
+// instances each limited to perInstance dials per second: n * (floor(w*perInstance/1s) + 1).
 func DialBound(n, perInstance int, w time.Duration) int {
 	return n * (int(w*time.Duration(perInstance)/time.Second) + 1)
 }
@@ -130,10 +137,12 @@ func checkFleetDialRate(r *FleetResult) error {
 	return nil
 }
 
+// FleetDialPeak returns the maximum number of fleet dials recorded in any DialWindow.
 func FleetDialPeak(r *FleetResult) int { return MaxInWindow(sortedTimes(r.Dials), DialWindow) }
 
 func at(d time.Duration) sim.Time { return sim.Time(d) }
 
+// FleetScenarioNames returns the canonical list of fleet scenario directories checked by reports.
 func FleetScenarioNames() []string {
 	return []string{"fleet-storm", "fleet-cold-start", "fleet-hot-key-strict", "fleet-hot-key-relaxed", "fleet-kill",
 		"fleet-rolling-restart", "fleet-fair", "fleet-gate", "fleet-stall", "fleet-results", "fleet-steady-state", "fleet-retry-storm"}

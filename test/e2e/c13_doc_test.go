@@ -17,6 +17,7 @@ import (
 )
 
 const (
+	// FleetDocPath is the repository-relative path of the generated fleet guarantees table.
 	FleetDocPath = "docs/fleet-guarantees.md"
 	fleetDocSeed = 1
 )
@@ -192,6 +193,7 @@ func fleetDocRows(t *testing.T, runs map[string]*FleetResult) []docRow {
 	return append(rows, perInstanceKeys(t)...)
 }
 
+// FleetGuaranteesMarkdown formats the generated docs/fleet-guarantees.md table from rows.
 func FleetGuaranteesMarkdown(rows []docRow) []byte {
 	var b bytes.Buffer
 	b.WriteString("# Fleet guarantees\n\n")
@@ -206,6 +208,8 @@ func FleetGuaranteesMarkdown(rows []docRow) []byte {
 
 func cell(s string) string { return strings.ReplaceAll(s, "|", `\|`) }
 
+// TestFleetGuaranteesDocument runs the seed-1 fleet scenarios and writes docs/fleet-guarantees.md
+// when invoked with -fleet-doc-out or -update-fleet-doc.
 func TestFleetGuaranteesDocument(t *testing.T) {
 	if *fleetDocOut == "" && !*updateFleetDoc {
 		t.Skip("runs the fleet scenarios; scripts/gen-docs.sh runs it with -fleet-doc-out or -update-fleet-doc")

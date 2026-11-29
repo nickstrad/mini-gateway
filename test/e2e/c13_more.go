@@ -13,37 +13,44 @@ import (
 const (
 	hotPerInstance  = 20
 	fleetHotService = 100 * time.Millisecond
-	HotKeySQL       = "SELECT v FROM kv WHERE k = 'hot'"
+	// HotKeySQL is the identical read statement sent by all clients in hot-key scenarios.
+	HotKeySQL = "SELECT v FROM kv WHERE k = 'hot'"
 
-	killBudget    = 12
-	killService   = 20 * time.Millisecond
-	killClients   = 48
-	killThink     = 80 * time.Millisecond
-	killJitter    = 40 * time.Millisecond
-	killRehome    = 500 * time.Millisecond
-	KillAt        = 4 * time.Second
-	RestartAt     = 8 * time.Second
-	killDuration  = 12 * time.Second
-	KillBandLow   = 55
-	KillBandHigh  = 67
-	rollBudget    = 12
-	rollClients   = 30
-	rollThink     = 40 * time.Millisecond
-	rollRehome    = time.Second
-	rollService   = 10 * time.Millisecond
-	rollFirst     = 2 * time.Second
-	rollEvery     = 3 * time.Second
-	rollRestart   = 1500 * time.Millisecond
-	rollDuration  = 12 * time.Second
-	fairBudget    = 6
-	fairService   = 20 * time.Millisecond
-	fairHeavy     = 24
-	fairLight     = 6
-	fairDuration  = 6 * time.Second
-	fairThink     = 5 * time.Millisecond
+	killBudget  = 12
+	killService = 20 * time.Millisecond
+	killClients = 48
+	killThink   = 80 * time.Millisecond
+	killJitter  = 40 * time.Millisecond
+	killRehome  = 500 * time.Millisecond
+	// KillAt is the virtual time when the fleet-kill scenario abruptly kills one instance.
+	KillAt = 4 * time.Second
+	// RestartAt is the virtual time when the fleet-kill scenario restarts the killed instance.
+	RestartAt    = 8 * time.Second
+	killDuration = 12 * time.Second
+	// KillBandLow is the lower bound (% of fleet capacity) for surviving goodput after a kill.
+	KillBandLow = 55
+	// KillBandHigh is the upper bound (% of fleet capacity) for surviving goodput after a kill.
+	KillBandHigh = 67
+	rollBudget   = 12
+	rollClients  = 30
+	rollThink    = 40 * time.Millisecond
+	rollRehome   = time.Second
+	rollService  = 10 * time.Millisecond
+	rollFirst    = 2 * time.Second
+	rollEvery    = 3 * time.Second
+	rollRestart  = 1500 * time.Millisecond
+	rollDuration = 12 * time.Second
+	fairBudget   = 6
+	fairService  = 20 * time.Millisecond
+	fairHeavy    = 24
+	fairLight    = 6
+	fairDuration = 6 * time.Second
+	fairThink    = 5 * time.Millisecond
+	// HeavyTenant is the tenant index generating heavy load in fleet-fair and fleet-gate scenarios.
 	HeavyTenant   = 3
 	gateFleetRate = 30
 	gateBurst     = 2
+	// GateWindow is the sliding window duration used to check per-tenant gate rates.
 	GateWindow    = time.Second
 	stallFrom     = 2 * time.Second
 	stallTo       = 4 * time.Second
@@ -53,6 +60,7 @@ const (
 	resultOps     = 20
 )
 
+// FleetHotKeySpec builds the 3-instance hot-key coalescing scenario for join mode "strict" or "relaxed".
 func FleetHotKeySpec(join string, arm FleetArm) FleetSpec {
 	sp := FleetSpec{Scenario: "fleet-hot-key-" + join, Arm: arm, Budget: FleetBudget{Connections: 12, RatePerS: 3000, Max: 100},
 		Edits: map[string]any{"coalesce.join": join}, Tenants: 4, Rows: fleetRows(),
@@ -65,6 +73,7 @@ func FleetHotKeySpec(join string, arm FleetArm) FleetSpec {
 	return sp
 }
 
+// HotReads counts how many times fakepg executed HotKeySQL in r.
 func HotReads(r *FleetResult) int {
 	n := 0
 	for _, s := range r.Fleet.Fake.StatementLog() {
@@ -89,6 +98,8 @@ func checkFleetHotKey(r *FleetResult) error {
 	return nil
 }
 
+// HotBound returns the upper bound on hot-key database reads for r: N with relaxed
+// joins and 2*N with strict joins (where a held flight promotes once the leader ends).
 func HotBound(r *FleetResult) int {
 	per := 1
 	if r.Spec.Edits["coalesce.join"] == "strict" {
@@ -97,6 +108,8 @@ func HotBound(r *FleetResult) int {
 	return per * len(r.Fleet.Proxies)
 }
 
+// FleetKillSpec builds the 3-instance instance-kill scenario at ~80% fleet load,
+// killing instance 2 at KillAt and restarting it at RestartAt when kill is true.
 func FleetKillSpec(arm FleetArm, kill bool) FleetSpec {
 	sp := FleetSpec{Scenario: "fleet-kill", Arm: arm, Budget: FleetBudget{Connections: killBudget, RatePerS: 3000, Max: 100},
 		Tenants: 4, Rows: fleetRows(), Service: fleetReadService(killService), Duration: killDuration, Flush: 2 * time.Second}
@@ -110,8 +123,10 @@ func FleetKillSpec(arm FleetArm, kill bool) FleetSpec {
 	return sp
 }
 
+// KillCapacity returns the fleet's theoretical read capacity (ops/s) for the kill scenario.
 func KillCapacity() float64 { return float64(killBudget) / killService.Seconds() }
 
+// Goodput counts operations in r served with completion time in [from, to).
 func Goodput(r *FleetResult, from, to time.Duration) int {
 	n := 0
 	for _, c := range r.Clients {
@@ -124,6 +139,7 @@ func Goodput(r *FleetResult, from, to time.Duration) int {
 	return n
 }
 
+// Outcomes counts operations in r with the given outcome and completion time in [from, to).
 func Outcomes(r *FleetResult, outcome string, from, to time.Duration) int {
 	n := 0
 	for _, c := range r.Clients {
@@ -136,6 +152,7 @@ func Outcomes(r *FleetResult, outcome string, from, to time.Duration) int {
 	return n
 }
 
+// KillNumbers summarizes goodput, shedding, cuts, queue waits, and connection peak for a fleet-kill run.
 type KillNumbers struct {
 	Before, After, Restarted, Control int
 	AfterPct, BeforePct               int
@@ -152,6 +169,8 @@ func killWindows() (before, after, restarted [2]time.Duration) {
 
 func perSecond(n int, w [2]time.Duration) float64 { return float64(n) / (w[1] - w[0]).Seconds() }
 
+// KillMeasure computes the window goodput, survivor shedding, and queue-wait metrics
+// comparing a kill run r against its no-kill control run.
 func KillMeasure(r, control *FleetResult) KillNumbers {
 	b, a, re := killWindows()
 	k := KillNumbers{Before: Goodput(r, b[0], b[1]), After: Goodput(r, a[0], a[1]), Restarted: Goodput(r, re[0], re[1]),
@@ -194,6 +213,8 @@ func checkFleetKill(r, control *FleetResult) error {
 	return nil
 }
 
+// FleetRollingSpec builds the 3-instance rolling-restart scenario that drains and
+// restarts each instance in turn under mixed single-query and transactional load.
 func FleetRollingSpec(arm FleetArm) FleetSpec {
 	sp := FleetSpec{Scenario: "fleet-rolling-restart", Arm: arm, Budget: FleetBudget{Connections: rollBudget, RatePerS: 3000, Max: 100},
 		Tenants: 4, Rows: fleetRows(), Service: fleetReadService(rollService), Duration: rollDuration}
@@ -208,6 +229,8 @@ func FleetRollingSpec(arm FleetArm) FleetSpec {
 	return sp
 }
 
+// RollNumbers summarizes client outcomes, engine cuts, drain refusals, and drain durations
+// across a rolling-restart run.
 type RollNumbers struct {
 	Served, Cut, Refused, TimedOut, Other int
 	EngineCut                             int64
@@ -215,6 +238,7 @@ type RollNumbers struct {
 	Exits                                 []time.Duration
 }
 
+// RollMeasure aggregates client and engine drain metrics from a rolling-restart FleetResult.
 func RollMeasure(r *FleetResult) RollNumbers {
 	var n RollNumbers
 	n.Served, n.Cut, n.Refused, n.Other = r.ClientTotals()
@@ -259,6 +283,8 @@ func checkDrainOffCuts(r *FleetResult) error {
 	return nil
 }
 
+// FleetFairSpec builds the 3-instance fairness scenario with HeavyTenant either
+// spread across all instances (pinned=false) or pinned to instance 0 (pinned=true).
 func FleetFairSpec(arm FleetArm, pinned bool) FleetSpec {
 	sp := FleetSpec{Scenario: "fleet-fair", Arm: arm, Budget: FleetBudget{Connections: fairBudget, RatePerS: 3000, Max: 100},
 		Tenants: 4, Rows: fleetRows(), Service: fleetReadService(fairService), Duration: fairDuration, Flush: 2 * time.Second}
@@ -273,6 +299,7 @@ func FleetFairSpec(arm FleetArm, pinned bool) FleetSpec {
 	return sp
 }
 
+// TenantShare returns the number of operations served for tenant and across all tenants in r.
 func TenantShare(r *FleetResult, tenant int) (served, all int) {
 	for i, c := range r.Clients {
 		n := c.Count(OutcomeServed)
@@ -284,6 +311,7 @@ func TenantShare(r *FleetResult, tenant int) (served, all int) {
 	return
 }
 
+// TenantP99 returns the 99th-percentile operation latency for served requests of tenant in r.
 func TenantP99(r *FleetResult, tenant int) time.Duration {
 	var lat []time.Duration
 	for i, c := range r.Clients {
@@ -303,6 +331,8 @@ func TenantP99(r *FleetResult, tenant int) time.Duration {
 	return lat[(len(lat)*99)/100]
 }
 
+// FleetGateSpec builds the 3-instance per-tenant rate-gate scenario with HeavyTenant
+// either spread across all instances or pinned to instance 0.
 func FleetGateSpec(arm FleetArm, pinned bool) FleetSpec {
 	sp := FleetFairSpec(arm, pinned)
 	sp.Scenario = "fleet-gate"
@@ -316,10 +346,13 @@ func FleetGateSpec(arm FleetArm, pinned bool) FleetSpec {
 	return sp
 }
 
+// GateBound returns the maximum requests allowed in window w across instances each
+// configured with perInstance tokens/s and gateBurst burst capacity.
 func GateBound(perInstance int64, instances int, w time.Duration) int64 {
 	return int64(instances) * (perInstance*int64(w)/int64(time.Second) + gateBurst)
 }
 
+// FleetAllowedPeak returns the highest number of gate allows across all instances in any window w.
 func FleetAllowedPeak(r *FleetResult, w time.Duration) int {
 	var all []sim.Time
 	for _, ts := range r.Allows {
@@ -353,6 +386,8 @@ func checkFleetGate(r *FleetResult) error {
 	return nil
 }
 
+// FleetStallSpec builds the 3-instance backend-stall scenario verifying that each
+// instance's adaptive limit drops during the stall and recovers to its ceiling afterward.
 func FleetStallSpec(arm FleetArm) FleetSpec {
 	sp := FleetSpec{Scenario: "fleet-stall", Arm: arm, Budget: FleetBudget{Connections: 12, RatePerS: 3000, Max: 100},
 		Edits: map[string]any{"queue.interval": "500ms"}, Tenants: 4, Rows: fleetRows(),
@@ -384,6 +419,8 @@ func checkFleetStall(r *FleetResult) error {
 	return nil
 }
 
+// FleetResultsSpec builds the 3-instance result-equivalence scenario comparing
+// reads, writes, and multi-statement transactions through the fleet against direct fakepg.
 func FleetResultsSpec(arm FleetArm) FleetSpec {
 	sp := FleetSpec{Scenario: "fleet-results", Arm: arm, Budget: FleetBudget{Connections: 12, RatePerS: 3000, Max: 100},
 		Tenants: 4, Rows: fleetRows(), Service: fleetReadService(time.Millisecond), Duration: 4 * time.Second, Flush: 2 * time.Second}

@@ -15,11 +15,17 @@ import (
 )
 
 const (
-	FleetRetryScenario    = "fleet-retry-storm"
-	FleetRetryFloor       = retry.DefaultFloorTokens
-	FleetRetryWindow      = time.Second
-	FleetRetryStormAt     = 1050 * time.Millisecond
-	FleetRetryStormFor    = time.Second
+	// FleetRetryScenario is the scenario directory name for the 3-instance retry storm.
+	FleetRetryScenario = "fleet-retry-storm"
+	// FleetRetryFloor is the fleet-wide retry floor divided across instances in base runs.
+	FleetRetryFloor = retry.DefaultFloorTokens
+	// FleetRetryWindow is the tumbling window length for retry-budget window accounting.
+	FleetRetryWindow = time.Second
+	// FleetRetryStormAt is the virtual time when the relay fault storm starts.
+	FleetRetryStormAt = 1050 * time.Millisecond
+	// FleetRetryStormFor is the duration of the relay fault storm.
+	FleetRetryStormFor = time.Second
+	// FleetRetryRecovery is the virtual time after which clients verify clean recovery.
 	FleetRetryRecovery    = 7300 * time.Millisecond
 	fleetRetryPerInstance = 8
 	fleetRetryClients     = fleetRetryPerInstance * FleetN
@@ -48,6 +54,8 @@ type retryPoint struct {
 
 func (p retryPoint) draw() int64 { return p.R*retry.WithdrawTenths - p.A*retry.DepositTenths }
 
+// FleetRetryWindowStat records per-instance attempts, retries, and carried credit
+// for one FleetRetryWindow slice.
 type FleetRetryWindowStat struct {
 	From     sim.Time
 	Attempts []int64
@@ -55,6 +63,7 @@ type FleetRetryWindowStat struct {
 	Carried  []int64
 }
 
+// Sum aggregates attempts, retries, and carried credit across all instances in w.
 func (w FleetRetryWindowStat) Sum() (attempts, retries, carried int64) {
 	for i := range w.Attempts {
 		attempts += w.Attempts[i]
@@ -64,6 +73,7 @@ func (w FleetRetryWindowStat) Sum() (attempts, retries, carried int64) {
 	return attempts, retries, carried
 }
 
+// FleetRetry tracks per-event retry budget observations and window summaries across a fleet.
 type FleetRetry struct {
 	Clients     []RetryClientResult
 	WantShare   int64
@@ -82,6 +92,9 @@ type FleetRetry struct {
 	lastWindow  int
 }
 
+// FleetRetrySpec builds the 3-instance retry-storm scenario with a fault-injecting
+// relay between the proxies and fakepg; the undivided arm gives each instance the
+// full fleet retry floor.
 func FleetRetrySpec(arm FleetArm) FleetSpec {
 	share := int64(FleetRetryFloor / FleetN)
 	if arm.Undivided {
@@ -215,6 +228,7 @@ func (st *FleetRetry) observe(f *proxysim.Fleet) {
 	st.last, st.cur = cur, st.last
 }
 
+// Windows returns per-window retry accounting slices derived from recorded boundary marks.
 func (st *FleetRetry) Windows() []FleetRetryWindowStat {
 	var out []FleetRetryWindowStat
 	for k, start := range st.marks {
@@ -233,8 +247,10 @@ func (st *FleetRetry) Windows() []FleetRetryWindowStat {
 	return out
 }
 
+// FleetFloorTenths returns the fleet retry floor expressed in tenths of a token.
 func (st *FleetRetry) FleetFloorTenths() int64 { return FleetRetryFloor * retry.WithdrawTenths }
 
+// Final returns the last observed retry-budget state for each instance.
 func (st *FleetRetry) Final() []retryPoint { return st.last }
 
 func checkFleetRetry(r *FleetResult) error {
@@ -365,6 +381,7 @@ func checkFleetRetryPerInstance(r *FleetResult) error {
 	return nil
 }
 
+// FleetRetryCapsTenths returns the sum of retry bucket caps (in tenths) across all instances.
 func FleetRetryCapsTenths(r *FleetResult) int64 {
 	var caps int64
 	for _, p := range r.Retry.Final() {
@@ -388,6 +405,7 @@ func checkFleetRetryWindows(r *FleetResult) error {
 	return nil
 }
 
+// FleetRetryShares returns the sum of per-instance retry floors (in tenths) across all instances.
 func FleetRetryShares(r *FleetResult) int64 {
 	var floors int64
 	for _, p := range r.Retry.Final() {
@@ -408,6 +426,7 @@ func checkFleetFloor(r *FleetResult) error {
 	return nil
 }
 
+// FleetRetryRefused sums retry refusals for reason across every instance in r.
 func FleetRetryRefused(r *FleetResult, reason retry.Reason) int64 {
 	var n int64
 	for _, h := range r.Fleet.Proxies {
@@ -456,6 +475,7 @@ func worstWindow(r *FleetResult, instance int) (int64, int64) {
 	return br, ba
 }
 
+// FleetRetrySummary formats a concise diagnostic line for a retry-storm run.
 func FleetRetrySummary(r *FleetResult) string {
 	if r.Retry == nil {
 		return "no retry storm"

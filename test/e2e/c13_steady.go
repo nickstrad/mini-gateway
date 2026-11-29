@@ -10,16 +10,22 @@ const (
 	steadyTenants   = 64
 	steadyActive    = 4
 	steadyPeriod    = time.Second
-	SteadyGate      = 30 * time.Second
+	// SteadyGate is the default simulated duration for the steady-state memory-bound test.
+	SteadyGate = 30 * time.Second
+	// SteadyLong is the extended soak duration for manual long steady-state runs.
 	SteadyLong      = 300 * time.Second
 	steadyPerTenant = 2
 )
 
+// SteadyGauges lists the internal state-table gauges sampled at the three steady-state checkpoints.
 var SteadyGauges = []string{"admission tenant queues", "fairness tenant states", "fairness active tenants", "gate tenant states",
 	"coalescer no-share entries", "clients connected", "engine timers pending", "pool connections open", "retries pending"}
 
+// SteadyTolerance lists the maximum allowed drift for each gauge in SteadyGauges.
 var SteadyTolerance = []int64{steadyActive, steadyActive, steadyActive, steadyActive, 1, steadyActive * steadyPerTenant, 2 * steadyActive * steadyPerTenant, 1, 1}
 
+// FleetSteadySpec builds the single-instance rotating-tenant steady-state scenario
+// that checks internal tables stay bounded across three evenly spaced sample points.
 func FleetSteadySpec(length time.Duration) FleetSpec {
 	sp := FleetSpec{Scenario: "fleet-steady-state", Arm: FleetArm{Instances: 1}, Budget: FleetBudget{Connections: 8 * FleetN, RatePerS: 3000, Max: 100},
 		Edits:   map[string]any{"rate_gate.rate_per_s": 300 * FleetN, "rate_gate.burst": 4},
@@ -41,6 +47,8 @@ func FleetSteadySpec(length time.Duration) FleetSpec {
 	return sp
 }
 
+// SteadyPoints returns the three sample times (L/3, 2L/3, L, each minus half a period)
+// at which steady-state gauges are recorded and flushed.
 func SteadyPoints(length time.Duration) []time.Duration {
 	var out []time.Duration
 	for i := 1; i <= 3; i++ {

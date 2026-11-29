@@ -27,6 +27,8 @@ func timeoutRefusals(t *testing.T, o GatewayOpts) string {
 	return strings.Join(out, "\n")
 }
 
+// TestTierRGatewayTimeoutsNestInsideTheDrainBound proves tier-R gateway presets
+// load cleanly through config.Parse and that an unnested queue wait is refused.
 func TestTierRGatewayTimeoutsNestInsideTheDrainBound(t *testing.T) {
 	for name, o := range map[string]GatewayOpts{
 		"coalescer hot key": c11GatewayOpts("c11-check", "on", "strict"),

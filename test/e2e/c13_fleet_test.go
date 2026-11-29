@@ -74,6 +74,8 @@ func skipFleetShort(t *testing.T) {
 	}
 }
 
+// TestScenarioFleetStorm proves a 3-instance fleet holds database connections to the
+// fleet budget under a 300+300 client storm while an undivided fleet exceeds the budget.
 func TestScenarioFleetStorm(t *testing.T) {
 	skipFleetShort(t)
 	t.Parallel()
@@ -94,6 +96,8 @@ func TestScenarioFleetStorm(t *testing.T) {
 	}
 }
 
+// TestScenarioFleetColdStart proves divided per-instance connect rates hold fleet
+// dials within DialBound on cold start while undivided rates exceed it.
 func TestScenarioFleetColdStart(t *testing.T) {
 	skipFleetShort(t)
 	t.Parallel()
@@ -113,6 +117,8 @@ func TestScenarioFleetColdStart(t *testing.T) {
 	}
 }
 
+// TestScenarioFleetHotKey proves a burst of identical reads across 3 instances costs
+// at most 2N database reads with strict joins and N with relaxed joins, vs more with coalescing off.
 func TestScenarioFleetHotKey(t *testing.T) {
 	skipFleetShort(t)
 	t.Parallel()
@@ -137,6 +143,8 @@ func TestScenarioFleetHotKey(t *testing.T) {
 	}
 }
 
+// TestScenarioFleetKill proves killing one of three instances under ~80% load leaves
+// survivors serving inside the 55%-67% goodput band with bounded queue wait and full recovery after restart.
 func TestScenarioFleetKill(t *testing.T) {
 	skipFleetShort(t)
 	t.Parallel()
@@ -152,6 +160,8 @@ func TestScenarioFleetKill(t *testing.T) {
 	}
 }
 
+// TestScenarioFleetRollingRestart proves draining each instance in turn under mixed
+// load cuts zero requests and finishes within the drain bound, while stopping without drain cuts work.
 func TestScenarioFleetRollingRestart(t *testing.T) {
 	skipFleetShort(t)
 	t.Parallel()
@@ -170,6 +180,8 @@ func TestScenarioFleetRollingRestart(t *testing.T) {
 	}
 }
 
+// TestScenarioFleetFairShare proves per-instance fairness gives a spread heavy tenant
+// its fleet share while pinning it to one instance strictly lowers its share.
 func TestScenarioFleetFairShare(t *testing.T) {
 	skipFleetShort(t)
 	t.Parallel()
@@ -192,6 +204,8 @@ func TestScenarioFleetFairShare(t *testing.T) {
 	}
 }
 
+// TestScenarioFleetRateGate proves divided per-tenant GCRA gates hold fleet allows
+// within rate*W + N*burst for spread and pinned traffic while undivided rates exceed it.
 func TestScenarioFleetRateGate(t *testing.T) {
 	skipFleetShort(t)
 	t.Parallel()
@@ -222,6 +236,8 @@ func withRate(r *FleetResult) *FleetResult {
 	return &c
 }
 
+// TestScenarioFleetStall proves every instance's AIMD adaptive limit reduces during a
+// database stall, keeps the sum within ceiling sum, and recovers once the stall ends.
 func TestScenarioFleetStall(t *testing.T) {
 	skipFleetShort(t)
 	t.Parallel()
@@ -236,6 +252,8 @@ func TestScenarioFleetStall(t *testing.T) {
 	}
 }
 
+// TestScenarioFleetResultsEqualDirect proves reads, updates, and transactions through
+// a 3-instance fleet produce identical results to direct fakepg and never split a transaction across backends.
 func TestScenarioFleetResultsEqualDirect(t *testing.T) {
 	skipFleetShort(t)
 	t.Parallel()
@@ -250,6 +268,8 @@ func TestScenarioFleetResultsEqualDirect(t *testing.T) {
 	}
 }
 
+// TestScenarioFleetSteadyState proves internal tables and gauges remain bounded across
+// 30s of rotating tenants on a full-stack instance.
 func TestScenarioFleetSteadyState(t *testing.T) {
 	skipFleetShort(t)
 	t.Parallel()
@@ -261,6 +281,7 @@ func TestScenarioFleetSteadyState(t *testing.T) {
 	t.Logf("%v at %s: %v", SteadyGauges, SteadyGate, r.Sizes)
 }
 
+// TestSoakFleetSteadyStateLong proves internal tables stay bounded over an extended 300s soak run.
 func TestSoakFleetSteadyStateLong(t *testing.T) {
 	skipFleetShort(t)
 	r := runFleetArm(t, FleetSteadySpec(SteadyLong), 1)

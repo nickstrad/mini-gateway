@@ -186,6 +186,8 @@ func runRealWorkers(env *RealEnv, f *RealFleet, n int, d time.Duration, steps []
 	}
 }
 
+// TestTierRFleetStormStaysWithinTheFleetBudget proves three real mini-gateway processes
+// hold real PostgreSQL backend sessions within the configured fleet budget under a two-wave storm.
 func TestTierRFleetStormStaysWithinTheFleetBudget(t *testing.T) {
 	env := tierR(t)
 	f := startRealFleet(t, env, "tierr-fleet")
@@ -222,6 +224,8 @@ func TestTierRFleetStormStaysWithinTheFleetBudget(t *testing.T) {
 	}
 }
 
+// TestTierRFleetKillCutsAndTheSurvivorsServe proves SIGKILL of one real gateway process
+// cuts in-flight work while surviving processes keep PostgreSQL backends within the fleet budget.
 func TestTierRFleetKillCutsAndTheSurvivorsServe(t *testing.T) {
 	env := tierR(t)
 	f := startRealFleet(t, env, tierRKilledScenario)
@@ -275,6 +279,9 @@ func rollingRestart(t *testing.T, env *RealEnv, drainOff bool) (*realOutcomes, [
 	return out, exits
 }
 
+// TestTierRFleetRollingRestartWithDrainCutsNothing proves rolling SIGTERM restarts
+// across three real gateways exit within the drain bound and cut zero transactions,
+// whereas SIGKILL cuts in-flight work.
 func TestTierRFleetRollingRestartWithDrainCutsNothing(t *testing.T) {
 	env := tierR(t)
 	out, exits := rollingRestart(t, env, false)

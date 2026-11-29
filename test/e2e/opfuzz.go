@@ -59,6 +59,7 @@ const (
 	OpDBFirstByte
 	OpDBReset
 	OpBadReset
+	// OpDrain posts EvDraining to the simulated engine.
 	OpDrain
 	opEnd
 )

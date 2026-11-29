@@ -12,10 +12,14 @@ import (
 )
 
 const (
-	MergeFile     = "merge.csv"
+	// MergeFile is the CSV file storing fleet-merged scalar metrics beside a run.
+	MergeFile = "merge.csv"
+	// MergeHistFile is the CSV file storing fleet-merged histogram buckets beside a run.
 	MergeHistFile = "merge_hist.csv"
 )
 
+// FlushedFinals reads each instance's last flushed snapshot from dir and restores
+// its build and config fingerprint metadata for fleet merging.
 func FlushedFinals(dir string, finals []obs.InstanceSnapshot) ([]obs.InstanceSnapshot, error) {
 	run, err := csvflush.Read(dir)
 	if err != nil {
@@ -30,6 +34,8 @@ func FlushedFinals(dir string, finals []obs.InstanceSnapshot) ([]obs.InstanceSna
 	return out, nil
 }
 
+// WriteMerge merges finals via obs.Merge and writes merge.csv and merge_hist.csv
+// into dir, returning the number of merged scalar points written.
 func WriteMerge(dir, runID string, reg *obs.Registry, finals []obs.InstanceSnapshot) (int, error) {
 	m, err := obs.Merge(reg, "fleet", finals...)
 	if err != nil {

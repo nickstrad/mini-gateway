@@ -18,14 +18,20 @@ import (
 )
 
 const (
-	fleetRedial     = 10 * time.Millisecond
-	maxFleetOps     = 1 << 14
-	OutcomeServed   = "served"
-	OutcomeCut      = "cut"
+	fleetRedial = 10 * time.Millisecond
+	maxFleetOps = 1 << 14
+	// OutcomeServed records a client operation whose full sequence completed cleanly.
+	OutcomeServed = "served"
+	// OutcomeCut records an in-progress operation whose connection dropped mid-reply or mid-transaction.
+	OutcomeCut = "cut"
+	// OutcomeRefusedC records a request refused fast by a draining proxy (SQLSTATE 53M05).
 	OutcomeRefusedC = "53M05"
-	OutcomeCrossed  = "crossed"
+	// OutcomeCrossed records a standalone query that crossed an idle-client close with no reply.
+	OutcomeCrossed = "crossed"
 )
 
+// FleetClientSpec defines one simulated client's tenant, instance assignment, schedule,
+// reconnection behaviour, and SQL generator for a fleet scenario.
 type FleetClientSpec struct {
 	Tenant    int
 	Instance  int
@@ -41,6 +47,7 @@ type FleetClientSpec struct {
 	Rehome    time.Duration
 }
 
+// FleetOp records the timing, target instance, outcome, and reply summary of one client operation.
 type FleetOp struct {
 	Start    sim.Time
 	Done     sim.Time
@@ -50,6 +57,7 @@ type FleetOp struct {
 	Rows     string
 }
 
+// FleetClientResult holds all operations and connection counters recorded by one fleet client.
 type FleetClientResult struct {
 	Ops        []FleetOp
 	Connects   int64
@@ -58,6 +66,7 @@ type FleetClientResult struct {
 	Overflow   int64
 }
 
+// Count returns how many recorded operations in r ended with the given outcome string.
 func (r FleetClientResult) Count(outcome string) int {
 	n := 0
 	for _, op := range r.Ops {
@@ -93,6 +102,7 @@ type fleetClient struct {
 	since    sim.Time
 }
 
+// SpreadInstance assigns client index client round-robin across n fleet instances.
 func SpreadInstance(client, n int) int { return client % n }
 
 func (r *FleetResult) startClients() {
@@ -320,6 +330,8 @@ func (c *fleetClient) lost() {
 	c.end = nil
 	if c.op != nil {
 		c.op.Outcome, c.op.Done = OutcomeCut, c.r.Fleet.S.Now()
+		// A non-transactional query whose socket closed before any reply byte arrived
+		// crossed an idle-client close rather than being cut mid-answer.
 		if !c.inTx && !c.gotReply {
 			c.op.Outcome = OutcomeCrossed
 		}
@@ -384,6 +396,7 @@ func (c *fleetClient) stopWhenIdle() {
 	}
 }
 
+// ClientTotals aggregates served, cut, 53M05-refused, and other operation counts across all clients.
 func (r *FleetResult) ClientTotals() (served, cut, refused, other int) {
 	for _, cr := range r.Clients {
 		for _, op := range cr.Ops {
@@ -408,6 +421,7 @@ func (r *FleetResult) clientSource() obs.Source {
 	return obs.NewSource(obs.ComponentWorkload, simsrc.WorkloadMetrics(), r.WorkloadSnapshot, simsrc.MapWorkload)
 }
 
+// WorkloadSnapshot builds a workload.Snapshot summarizing all fleet clients for CSV observability.
 func (r *FleetResult) WorkloadSnapshot() workload.Snapshot {
 	tenants := make([]workload.TenantSnapshot, max(r.Spec.Tenants, proxysim.DefaultTenants))
 	lat := make([]*obs.Histogram, len(tenants))

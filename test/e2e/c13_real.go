@@ -9,6 +9,7 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/proxy/proxysim"
 )
 
+// Kill sends SIGKILL to the gateway subprocess and waits for it to terminate.
 func (g *Gateway) Kill() error {
 	var err error
 	g.stopOnce.Do(func() {
@@ -22,8 +23,11 @@ func (g *Gateway) Kill() error {
 	return err
 }
 
+// Signal delivers an OS signal (such as SIGTERM or SIGINT) to the gateway process.
 func (g *Gateway) Signal(sig syscall.Signal) error { return g.cmd.Process.Signal(sig) }
 
+// Exited waits up to timeout for the gateway process to exit on its own, returning
+// its exit error and true; on timeout it kills the process and returns false.
 func (g *Gateway) Exited(timeout time.Duration) (error, bool) {
 	var err error
 	ok := false
@@ -39,12 +43,15 @@ func (g *Gateway) Exited(timeout time.Duration) (error, bool) {
 	return err, ok
 }
 
+// RealFleet tracks a set of live tier-R gateway subprocesses and their addresses
+// for concurrent client dialing during rolling restarts and kills.
 type RealFleet struct {
 	mu    sync.Mutex
 	gws   []*Gateway
 	addrs []string
 }
 
+// Set replaces slot i with g (or clears its address if g is nil).
 func (f *RealFleet) Set(i int, g *Gateway) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -58,24 +65,29 @@ func (f *RealFleet) Set(i int, g *Gateway) {
 	}
 }
 
+// Gateway returns the current Gateway handle in slot i.
 func (f *RealFleet) Gateway(i int) *Gateway {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.gws[i]
 }
 
+// Addr returns the listening address for slot i modulo the fleet size.
 func (f *RealFleet) Addr(i int) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.addrs[i%len(f.addrs)]
 }
 
+// N returns the number of instance slots in f.
 func (f *RealFleet) N() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return len(f.addrs)
 }
 
+// FleetDial dials a real gateway starting at slot inst and falling over across
+// remaining live slots, returning the connected client and the chosen slot index.
 func (env *RealEnv) FleetDial(f *RealFleet, inst, tenant int) (*RealClient, int, error) {
 	var last error
 	for k := range f.N() {

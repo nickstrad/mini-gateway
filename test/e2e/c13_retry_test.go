@@ -8,6 +8,9 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/retry"
 )
 
+// TestScenarioFleetRetryStorm proves divided retry floors bound fleet retry draw
+// within the fleet floor and per-window cap while preventing duplicate writes, and
+// an undivided floor exceeds the fleet floor.
 func TestScenarioFleetRetryStorm(t *testing.T) {
 	skipFleetShort(t)
 	t.Parallel()
@@ -30,6 +33,8 @@ func TestScenarioFleetRetryStorm(t *testing.T) {
 	}
 }
 
+// TestCanaryFleetRetryStormCatchesAPolicyThatIgnoresReached proves checkFleetRetry
+// catches retry.PlantIgnoreReached retrying a non-retryable error row.
 func TestCanaryFleetRetryStormCatchesAPolicyThatIgnoresReached(t *testing.T) {
 	if testing.Short() {
 		t.Skip("three-instance canary: runs in the full test set, not under -short")

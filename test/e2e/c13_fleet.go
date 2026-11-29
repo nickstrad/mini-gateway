@@ -32,6 +32,7 @@ import (
 )
 
 const (
+	// FleetN is the default instance count for multi-instance fleet scenarios.
 	FleetN              = 3
 	fleetSeeds          = 2
 	fleetSeedsEnv       = "MG_FLEET_SEEDS"
@@ -41,12 +42,16 @@ const (
 	fleetTenantVerifier = "SCRAM-SHA-256$4096:YWxpY2Utc2FsdC0xNmJ5dA==$wFsWRjw4CdurXhNfUCJ5TYgWLpm7VaVe1BnlT3YMkHQ=:kigZ7dHs129bcEpWRXAE1OULr7tdMHWVvgKrM5fmcQU="
 )
 
+// FleetBudget holds the fleet-wide connection, dial-rate, and database max budgets
+// written into each simulated instance's JSON configuration.
 type FleetBudget struct {
 	Connections int
 	RatePerS    int
 	Max         int
 }
 
+// FleetArm selects a scenario variant (such as base, undivided budgets, drain off,
+// direct-to-database, or fault-injected canaries).
 type FleetArm struct {
 	Name       string
 	Undivided  bool
@@ -60,20 +65,26 @@ type FleetArm struct {
 	RetryPlant retry.Plant
 }
 
+// EventKind identifies a scheduled lifecycle event on a fleet instance.
 type EventKind uint8
 
 const (
+	// EventKill abruptly kills an instance via proxysim.Fleet.Kill.
 	EventKill EventKind = iota + 1
+	// EventRestart launches a replacement harness for a dead instance.
 	EventRestart
+	// EventDrain initiates a graceful drain (or immediate stop when Arm.DrainOff is set).
 	EventDrain
 )
 
+// FleetEvent schedules a kill, restart, or drain on Instance at virtual time At.
 type FleetEvent struct {
 	At       time.Duration
 	Kind     EventKind
 	Instance int
 }
 
+// FleetSpec completely describes a deterministic multi-instance fleet scenario.
 type FleetSpec struct {
 	Scenario string
 	Arm      FleetArm
@@ -97,6 +108,8 @@ type FleetSpec struct {
 	Watch    func(*FleetResult) error
 }
 
+// FleetResult holds the simulated fleet, parsed configs, client outcomes, flushed CSV
+// metadata, and recorded event traces after a fleet scenario runs.
 type FleetResult struct {
 	Spec      FleetSpec
 	Seed      int64
@@ -199,6 +212,8 @@ func indexByte(s string, c byte) int {
 	return -1
 }
 
+// FleetEngine parses a JSON config file through internal/config and returns the
+// derived proxy.Config and parsed File used to build one simulated fleet instance.
 func FleetEngine(b []byte) (proxy.Config, *config.File, error) {
 	f, err := config.Parse(b)
 	if err != nil {
@@ -245,6 +260,8 @@ func (s FleetSpec) fleetBudget() int64 {
 	return int64(s.Budget.Connections * s.instances() / FleetN)
 }
 
+// BuildFleetRun parses configs, constructs the simulated fleet and optional relay,
+// injects configured faults, and registers the per-step fleet observer invariant.
 func BuildFleetRun(spec FleetSpec, seed int64, replay string) (*FleetResult, error) {
 	engines, files, err := spec.engines()
 	if err != nil {
@@ -377,6 +394,8 @@ func (r *FleetResult) sources(i int) []obs.Source {
 	return out
 }
 
+// RunFleet executes spec on seed, optionally flushing per-instance CSVs and merged
+// fleet CSVs into dir, and returns the completed FleetResult.
 func RunFleet(spec FleetSpec, seed int64, dir, replay string) (*FleetResult, error) {
 	r, err := BuildFleetRun(spec, seed, replay)
 	if err != nil {
@@ -480,6 +499,7 @@ func (r *FleetResult) stop(i int) {
 	r.Stops = append(r.Stops, r.Fleet.S.Now())
 }
 
+// Engines returns the final proxy.Snapshot for every instance generation in the run.
 func (r *FleetResult) Engines() []proxy.Snapshot {
 	var out []proxy.Snapshot
 	for i := range r.Fleet.Proxies {
@@ -490,6 +510,7 @@ func (r *FleetResult) Engines() []proxy.Snapshot {
 	return out
 }
 
+// EngineSum returns a proxy.Snapshot summing additive counters across every instance generation.
 func (r *FleetResult) EngineSum() proxy.Snapshot {
 	var t proxy.Snapshot
 	for _, s := range r.Engines() {
@@ -513,6 +534,7 @@ func (r *FleetResult) EngineSum() proxy.Snapshot {
 	return t
 }
 
+// MaxInWindow returns the maximum number of sorted timestamps falling inside any half-open interval of length w.
 func MaxInWindow(times []sim.Time, w time.Duration) int {
 	best, j := 0, 0
 	for i := range times {
