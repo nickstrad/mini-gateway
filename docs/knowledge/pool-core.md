@@ -143,3 +143,13 @@ core path in `internal/proxy`, or the pool scenarios. Full record:
   breaker in at most 2.84 ms. Debug such races by stepping the simulator event by event
   (`w.S.Step()`) and reading `PoolSnapshot` / `AdmissionSnapshot` after each step.
 - Record: `agent_work/chunks/c07-pool/NOTES.md`, "Join with chunk 8" and "Join repair round".
+
+## Draining (chunk 13)
+
+`Pool.Drain(now, out)` (and `Undrain`) set a draining flag. While it is set and nothing waits
+(`Demand`'s waiting count and the engine's queue length passed by `Pool.Queued` are both 0),
+idle connections are closed with `CloseDrain` at the end of every call, and no dial or half-open
+trial starts. A connection released while draining is reset, then closed when it would go idle.
+`Snapshot.Draining` is 1 while draining; `Invariants` refuses an idle connection kept while
+draining with nothing waiting (`PlantDrainKeepsIdle` plants that bug). `Counts()` returns the
+snapshot without histograms for checks that run after every event. See `fleet-drain.md`.

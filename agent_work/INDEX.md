@@ -251,3 +251,15 @@ Record: `chunks/c10-limit-gate/` (notes, gate extra).
 | `../scripts/fuzz-plant.sh` (changed) | Also plants `admission.LimitPlantAccountAfter` (`MG_FUZZ_PLANT=limit-account-after`) for `FuzzLimitOps` and `admission.GatePlantNoHeapFix` (`MG_FUZZ_PLANT=gate-heap-fix`) for `FuzzRateGateOps`; no committed seed finds either on its own | Opus | Both found in under 1 s of 20 s (empty cache) |
 | `chunks/c10-limit-gate/gate/extra.sh` | G10: `fuzz-plant.sh`, then the limit and gate canaries in `internal/admission`, `internal/proxy` and `test/e2e` on their own | Opus | — |
 | `../docs/knowledge/adaptive-limit.md` | Facts for chunks 11 to 14: the AIMD limit and its API, the engine's signal points, the GCRA gate and its state, the config keys, the spec-suite-3 shape | Opus | — |
+
+## Chunk 13 — Fleet configuration and graceful drain (Opus, 2026-11-29)
+
+Record: `chunks/c13-fleet-drain/` (notes, gate extra).
+
+| Path | Purpose and how to run | Author seat | What it proved / last result |
+| --- | --- | --- | --- |
+| `../scripts/gen-docs.d/c13-fleet.sh` | Part of `scripts/gen-docs.sh`: renders `docs/fleet-guarantees.md` by running every fleet scenario at seed 1 (TestFleetGuaranteesDocument); `--check` diffs | Opus | 51 s; every row has a number or "not measured" with its reason |
+| `../scripts/fuzz-plant.sh` (changed) | Also plants `proxy.PlantDrainSkipsUnwritten` (`MG_FUZZ_PLANT=drain-unwritten`) for `FuzzEngineOps` with its new drain operation | Opus | Found after 2 s of 20 s; no committed seed reaches it |
+| `../test/analysis/fleet-*/` | SQL over the fleet runs: the fleet connection bound per flush, dials per second, hot-key flights, fair share, gate allows per second, limits, cut with and without drain (counter resets added back), and `merge.sql` (SQL sums and bucket merges against `obs.Merge`'s `merge.csv`) | Opus | Green over the 3-seed sweep |
+| `chunks/c13-fleet-drain/gate/extra.sh` | G10: the drain, fleet and merge canaries and the 300-sequence randomized drain test on their own | Opus | — |
+| `../docs/knowledge/fleet-drain.md` | Facts for later chunks: the fleet block, the engine's drain and its classes, the pool's draining, the shell's `RunDrain`, the simulator fleet, scenario pitfalls | Opus | — |
