@@ -137,12 +137,12 @@ func listenerAttack(t *testing.T, v int) {
 		t.Fatal(r.String())
 	}
 	if r.Engine.ByRow[pgwire.ErrRowDraining] != 1 {
-		t.Fatalf("accepted just before drain: 53M05=%d want 1", r.Engine.ByRow[pgwire.ErrRowDraining])
+		t.Fatalf("existing connection first request during drain: 53M05=%d want 1", r.Engine.ByRow[pgwire.ErrRowDraining])
 	}
 }
-func TestAdv_13_ImmediatePublication(t *testing.T)  { healthAttack(t, 0) }
-func TestAdv_13_DrainBeforeStart(t *testing.T)      { healthAttack(t, 1) }
-func TestAdv_13_RepeatedSignalAdmin(t *testing.T)   { healthAttack(t, 2) }
-func TestAdv_14_ClosedListener(t *testing.T)        { listenerAttack(t, 0) }
-func TestAdv_14_PreStartDrainListener(t *testing.T) { listenerAttack(t, 1) }
-func TestAdv_14_StartupCrossesDrain(t *testing.T)   { listenerAttack(t, 2) }
+func TestAdv_13_ImmediatePublication(t *testing.T)           { healthAttack(t, 0) }
+func TestAdv_13_DrainBeforeStart(t *testing.T)               { healthAttack(t, 1) }
+func TestAdv_13_RepeatedSignalAdmin(t *testing.T)            { healthAttack(t, 2) }
+func TestAdv_14_ClosedListener(t *testing.T)                 { listenerAttack(t, 0) }
+func TestAdv_14_PreStartDrainListener(t *testing.T)          { listenerAttack(t, 1) }
+func TestAdv_14_ExistingConnectionFirstRequest(t *testing.T) { listenerAttack(t, 2) }

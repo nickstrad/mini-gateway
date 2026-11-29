@@ -150,6 +150,7 @@ func retryAttack(t *testing.T, v int) {
 	}
 }
 func budgetsAttack(t *testing.T, v int) {
+	t.Log("seed=0 (config matrix)")
 	keys := [][]string{{"pool.max_connecting", "queue.capacity", "limits.max_clients"}, {"coalesce.max_waiters", "coalesce.max_reply_bytes", "retry.bucket_cap"}, {"rate_gate.burst", "limit.max_step", "limits.max_startup"}}[v]
 	for _, key := range keys {
 		ed := map[string]any{key: 17}
@@ -286,6 +287,7 @@ func metricsAttack(t *testing.T, v int) {
 	}
 }
 func staticAttack(t *testing.T, v int) {
+	t.Logf("seed=%d", 1640+v)
 	switch v {
 	case 0: // Runtime fleet membership would require forbidden new dependencies.
 		for _, dir := range []string{"../../../internal/proxy", "../../../internal/shell"} {
@@ -401,7 +403,7 @@ func op(kind sim.FaultKind, client int64, at time.Duration) sim.Fault {
 	return sim.Fault{Kind: kind, Target: client, At: sim.Time(at)}
 }
 func refusedAttack(t *testing.T, v int) {
-	ops := []sim.Fault{op(e2e.OpConnect, 0, 0), op(e2e.OpConnect, 1, 0), op(e2e.OpSlowRead, 0, 10*time.Millisecond), op(e2e.OpDrain, 0, 20*time.Millisecond), op(e2e.OpRead, 1, time.Duration(21+v)*time.Millisecond)}
+	ops := []sim.Fault{op(e2e.OpConnect, 0, 0), op(e2e.OpConnect, 1, 0), op(e2e.OpSlowRead, 0, 10*time.Millisecond), op(e2e.OpDrain, 0, 20*time.Millisecond), op([]sim.FaultKind{e2e.OpRead, e2e.OpWrite, e2e.OpBegin}[v], 1, 21*time.Millisecond)}
 	r := e2e.RunOps(ops, 0)
 	t.Log("seed=1")
 	if r.Failed() {
@@ -445,14 +447,16 @@ func fuzzAttack(t *testing.T, v int) {
 			t.Fatalf("decoder changed %d operations / seed=%d", changed, e2e.OpSeed)
 		}
 	case 2:
-		ops := []sim.Fault{op(e2e.OpConnect, 0, 0), op(e2e.OpConnect, 1, 0), op(e2e.OpSlowRead, 0, 10*time.Millisecond), op(e2e.OpSlowRead, 1, 11*time.Millisecond), op(e2e.OpDrain, 0, 12*time.Millisecond)}
+		delay := op(e2e.OpDBFirstByte, 0, 0)
+		delay.Arg1 = 63
+		ops := []sim.Fault{op(e2e.OpConnect, 0, 0), op(e2e.OpConnect, 1, 0), delay, op(e2e.OpSlowRead, 0, 10*time.Millisecond), op(e2e.OpSlowRead, 1, time.Millisecond), op(e2e.OpDrain, 0, time.Millisecond), op(e2e.OpAdvance, 0, 20*time.Millisecond)}
 		a := e2e.RunOps(ops, 0)
 		if a.Failed() {
 			t.Fatal(a.String())
 		}
 		b := e2e.RunOps(ops, proxy.PlantDrainSkipsUnwritten)
 		if !b.Failed() {
-			t.Fatal("drain class plant escaped independent op sequence")
+			t.Fatalf("drain unwritten-request plant escaped: received=%d drainRequests=%d starts=%d served=%d other=%d", b.Engine.Received, b.Engine.DrainRequests, b.Engine.DrainStarts, b.Engine.DrainServed, b.Engine.DrainOther)
 		}
 	}
 }

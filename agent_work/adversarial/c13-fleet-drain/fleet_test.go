@@ -264,6 +264,18 @@ func drainSpec(v int) e2e.FleetSpec {
 }
 func acceptedAttack(t *testing.T, v int) {
 	s := drainSpec(v)
+	if v == 1 {
+		s.Edits["coalesce.mode"] = "auto"
+		s.Edits["coalesce.join"] = "relaxed"
+		for i := range s.Clients {
+			s.Clients[i].Tenant = 0
+			s.Clients[i].SQL = func(int, int) []string { return []string{"SELECT v FROM kv WHERE k = 'a'"} }
+		}
+		s.Events[0].At = 10 * time.Millisecond
+	}
+	if v == 2 {
+		s.Edits["limit.floor"] = 1
+	}
 	r := run(t, s, int64(1380+v))
 	x := r.EngineSum()
 	if x.DrainRequests == 0 {
@@ -277,6 +289,24 @@ func acceptedAttack(t *testing.T, v int) {
 	}
 }
 func boundAttack(t *testing.T, v int) {
+	if v == 1 {
+		t.Log("seed=1")
+		ops := []sim.Fault{op(e2e.OpConnect, 0, 0), op(e2e.OpBegin, 0, 10*time.Millisecond), op(e2e.OpDrain, 0, 10*time.Millisecond)}
+		for i := 0; i < 3; i++ {
+			x := op(e2e.OpAdvance, 0, 0)
+			x.Arg1 = 39
+			ops = append(ops, x)
+		}
+		r := e2e.RunOps(ops, 0)
+		if r.Failed() {
+			t.Fatal(r.String())
+		}
+		if !r.Engine.DrainComplete || r.Engine.DrainTxCut != 1 {
+			t.Fatalf("bound elapsed with held transaction: complete=%v cut=%d want true/1", r.Engine.DrainComplete, r.Engine.DrainTxCut)
+		}
+		return
+	}
+
 	s := drainSpec(v)
 	if v == 0 {
 		s.Clients = nil
@@ -380,3 +410,24 @@ func longCampaign(t *testing.T) {
 
 var _ = strings.Contains
 var _ = proxy.DrainSlack
+
+// Preserve the original short-transaction attack with the shipped queue bound.
+// Queue shedding is an ordinary exit, but contradicts claim 16's unqualified
+// normal-reply wording even though all this work fits within the 31s drain bound.
+func defaultQueueAcceptedAttack(t *testing.T, v int) {
+	s := drainSpec(v)
+	delete(s.Edits, "queue.interval")
+	r := run(t, s, int64(1380+v))
+	outcomes := map[string]int{}
+	for _, c := range r.Clients {
+		for _, o := range c.Ops {
+			outcomes[o.Outcome]++
+		}
+	}
+	if successes(r) != len(s.Clients) {
+		t.Fatalf("short accepted work inside 31s drain bound: served=%d want=%d outcomes=%v; drain cut=%d", successes(r), len(s.Clients), outcomes, r.EngineSum().DrainCut)
+	}
+}
+func TestAdv_16_DefaultQueueFirst(t *testing.T)  { defaultQueueAcceptedAttack(t, 0) }
+func TestAdv_16_DefaultQueueSecond(t *testing.T) { defaultQueueAcceptedAttack(t, 1) }
+func TestAdv_16_DefaultQueueThird(t *testing.T)  { defaultQueueAcceptedAttack(t, 2) }
