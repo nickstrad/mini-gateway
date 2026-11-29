@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/nickstrad/mini-gateway/internal/config"
@@ -59,14 +60,42 @@ func (cryptoRandom) Uint64() uint64 {
 	return binary.LittleEndian.Uint64(b[:])
 }
 
-type contextFunc func() (context.Context, context.CancelFunc)
+type contextFunc func() (drain, stop context.Context, cancel context.CancelFunc)
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, signalContext))
 }
 
-func signalContext() (context.Context, context.CancelFunc) {
-	return signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+func signalContext() (drain, stop context.Context, cancel context.CancelFunc) {
+	drain, drainNow := context.WithCancel(context.Background())
+	stop, stopNow := context.WithCancel(context.Background())
+	sigs := make(chan os.Signal, signalsToStop)
+	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT)
+	quit := make(chan struct{})
+	go func() {
+		defer signal.Stop(sigs)
+		for seen := 0; ; {
+			select {
+			case <-sigs:
+				seen++
+				drainNow()
+				if seen >= signalsToStop {
+					stopNow()
+					return
+				}
+			case <-quit:
+				return
+			}
+		}
+	}()
+	var once sync.Once
+	return drain, stop, func() {
+		once.Do(func() {
+			close(quit)
+			drainNow()
+			stopNow()
+		})
+	}
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer, ctxFn contextFunc) int {
@@ -107,32 +136,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, ctxFn context
 		}
 		return exitOK
 	}
-	ctx, cancel := ctxFn()
+	ctx, stop, cancel := ctxFn()
 	defer cancel()
-	stop, stopNow := secondSignal()
-	defer stopNow()
 	return serve(ctx, stop, f, stdout, stderr)
-}
-
-func secondSignal() (context.Context, context.CancelFunc) {
-	stop, cancel := context.WithCancel(context.Background())
-	sigs := make(chan os.Signal, signalsToStop)
-	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT)
-	go func() {
-		defer signal.Stop(sigs)
-		for seen := 0; ; {
-			select {
-			case <-sigs:
-				if seen++; seen >= signalsToStop {
-					cancel()
-					return
-				}
-			case <-stop.Done():
-				return
-			}
-		}
-	}()
-	return stop, cancel
 }
 
 func printVerifier(password string, iterations int, stdin io.Reader, stdout, stderr io.Writer) int {

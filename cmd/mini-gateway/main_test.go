@@ -38,9 +38,9 @@ func (s *syncBuffer) String() string {
 }
 
 func neverCalled(t *testing.T) contextFunc {
-	return func() (context.Context, context.CancelFunc) {
+	return func() (context.Context, context.Context, context.CancelFunc) {
 		t.Fatal("the server was started")
-		return nil, nil
+		return nil, nil, nil
 	}
 }
 
@@ -157,8 +157,8 @@ func TestServeStartsAndStopsCleanly(t *testing.T) {
 	var out, errOut syncBuffer
 	done := make(chan int, 1)
 	go func() {
-		done <- run([]string{"-config", path}, strings.NewReader(""), &out, &errOut, func() (context.Context, context.CancelFunc) {
-			return ctx, func() {}
+		done <- run([]string{"-config", path}, strings.NewReader(""), &out, &errOut, func() (context.Context, context.Context, context.CancelFunc) {
+			return ctx, context.Background(), func() {}
 		})
 	}()
 	var m []string
@@ -211,8 +211,9 @@ func TestListenFailureExitsOne(t *testing.T) {
 		return strings.Replace(ephemeral(s), `"listen": "127.0.0.1:0"`, `"listen": "`+busy.Addr().String()+`"`, 1)
 	})
 	var out, errOut bytes.Buffer
-	code := run([]string{"-config", path}, strings.NewReader(""), &out, &errOut, func() (context.Context, context.CancelFunc) {
-		return context.WithCancel(context.Background())
+	code := run([]string{"-config", path}, strings.NewReader(""), &out, &errOut, func() (context.Context, context.Context, context.CancelFunc) {
+		ctx, cancel := context.WithCancel(context.Background())
+		return ctx, context.Background(), cancel
 	})
 	if code != exitRuntime || !strings.Contains(errOut.String(), "listen") {
 		t.Fatalf("exit %d: %s", code, errOut.String())
@@ -222,16 +223,29 @@ func TestListenFailureExitsOne(t *testing.T) {
 // TestSignalsEndTheRunContext proves signalContext cancels cleanly on SIGINT/SIGTERM.
 func TestSignalsEndTheRunContext(t *testing.T) {
 	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGINT} {
-		ctx, stop := signalContext()
+		drain, stop, cancel := signalContext()
 		if err := syscall.Kill(os.Getpid(), sig); err != nil {
 			t.Fatal(err)
 		}
 		select {
-		case <-ctx.Done():
+		case <-drain.Done():
 		case <-time.After(5 * time.Second):
-			t.Fatalf("%v did not end the context", sig)
+			t.Fatalf("%v did not begin the drain", sig)
 		}
-		stop()
+		select {
+		case <-stop.Done():
+			t.Fatalf("one %v stopped at once", sig)
+		case <-time.After(50 * time.Millisecond):
+		}
+		if err := syscall.Kill(os.Getpid(), sig); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-stop.Done():
+		case <-time.After(5 * time.Second):
+			t.Fatalf("a second %v did not stop", sig)
+		}
+		cancel()
 	}
 }
 
@@ -243,5 +257,32 @@ func TestCryptoRandomVaries(t *testing.T) {
 	}
 	if build() == "" {
 		t.Fatal("empty build string")
+	}
+}
+
+func TestCheckPrintsEveryRemainder(t *testing.T) {
+	path := exampleConfig(t, func(s string) string {
+		s = strings.Replace(s, `"pool": {"connections": 4}`, `"pool": {"max_cancels": 30}`, 1)
+		s = strings.Replace(s, `"fleet": {"instances": 1, "backend_connections": 4, "connect_rate_per_s": 10, "backend_max_connections": 100}`,
+			`"fleet": {"instances": 3, "backend_connections": 10, "connect_rate_per_s": 11, "backend_max_connections": 100},
+  "retry": {"policy": "pre-forward-once", "floor": 31}`, 1)
+		return strings.Replace(s, `"rate_gate": {"rate_per_s": 0,`, `"rate_gate": {"rate_per_s": 32,`, 1)
+	})
+	code, out, errOut := runCmd(t, "", "-config", path, "-check")
+	if code != exitOK {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	f, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"fleet.backend_connections 10 leaves a remainder of 1", "fleet.connect_rate_per_s 11 leaves a remainder of 2",
+		"retry.floor", "rate_gate.rate_per_s", "pool.max_cancels 30"} {
+		if !strings.Contains(out, key) {
+			t.Errorf("-check does not report %q:\n%s", key, out)
+		}
+	}
+	if n := strings.Count(out, "\nwarning: "); n != len(f.Warnings()) || n < 5 {
+		t.Fatalf("%d warning lines for %d warnings:\n%s", n, len(f.Warnings()), out)
 	}
 }
