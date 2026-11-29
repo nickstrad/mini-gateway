@@ -51,3 +51,22 @@ Wrote Chapter 10, updated the book manifest and README, revised the chunk 10 kno
 - `PATH=/usr/local/go/bin:$PATH go test -count=1 -timeout 2m -v -run '^(TestJoinLimitOneFlight|TestJoinLimitAZeroByteRefusal|TestJoinGateStandsBefore|TestJoinGateARetry|TestJoinLimitAnError|TestLimitASlowReadingClient|TestLimitALoweredLimitPreemptsNothing)' ./internal/proxy` — pass (0.035s).
 - `PATH=/usr/local/go/bin:$PATH scripts/site.sh` — built 31 pages into `_site`, confirmed `book/10-adaptive-limit.html` in `_site/pages.txt` and `_site/book/index.html`.
 - `gofmt -l internal test cmd` (empty) and `go build ./...` (pass).
+
+## Run C — the slow-statement limit
+
+Added the all-slow-workload stated limit and simulator test citations to Chapter 10, rewrote the matching knowledge-note bullet in Clarity rewrite mode, and added/restored Go doc comments on the new and updated `test/e2e` code (comments only; no code tokens changed).
+
+### Files written or updated
+
+- `book/chapters/10-adaptive-limit.md` (commit `7dcbcf0`): added stated limit 10 describing how an all-slow workload holds the adaptive limit at its floor (with the Postgres 17 measurements, conditions, `limit.threshold` mitigation, shipped-defaults shedding/recovery behavior, and the `pool.connections <= 2` floor-equals-ceiling note), tightened stated limit 4 so it names both the threshold and `2 * in_flight >= limit` conditions for increases, and added a tier S bullet naming `TestScenarioLimitSlowStatementsHoldTheLimitAtItsFloorUnlessTheThresholdIsAboveThem` and `TestScenarioLimitSlowStatementsUnderTheShippedDefaultsShedAndTheLimitRecovers` in `test/e2e/c10_slow_test.go`.
+- `docs/knowledge/adaptive-limit.md` (commit `764dccd`): rewrote the slow-statement bullet in Clarity rewrite mode while preserving every fact, condition, and both test names.
+- `test/e2e/c10_slow_test.go`, `test/e2e/c10_limit.go`, `test/e2e/c10_tierr_test.go`, `test/e2e/c11_tierr_test.go` (commit `26f0164`): added doc comments on both slow-statement tests and helpers (`slowSpec`, `slowDefaultsSpec`, `runSlow`, `runSlowTwice`) in `c10_slow_test.go`, documented `limitShortBaselineSpecs` and restored the doc comment on `LimitBaseline` in `c10_limit.go`, added the three-attempt / per-attempt count-check sentence to `TestTierRHeadline3QuietP99FIFOAgainstTheFullStack` in `c10_tierr_test.go`, and commented `c11LimitAbove` in `c11_tierr_test.go`.
+
+### Commands run
+
+- `PATH=/usr/local/go/bin:$PATH go test -count=1 -timeout 10m -run '^TestScenarioLimitSlow' ./test/e2e 2>&1 | tail -n 5` — pass (`ok github.com/nickstrad/mini-gateway/test/e2e 26.483s`).
+- `PATH=/usr/local/go/bin:$PATH gofmt -l internal test cmd` — empty.
+- `PATH=/usr/local/go/bin:$PATH go build ./...` — pass.
+- `PATH=/usr/local/go/bin:$PATH go vet ./test/e2e` — pass.
+- `PATH=/usr/local/go/bin:$PATH scripts/site.sh 2>&1 | tail -n 10` — `built 31 pages into /root/Software/mini-gateway-work/c10/_site`.
+- `git status --short` — empty.
