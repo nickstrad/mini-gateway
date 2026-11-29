@@ -382,6 +382,24 @@ Repair round (decision g), measured on this host (load 7–10) at the gate's own
 
 ## Gate run
 
+**Repair round, full gate once on the clean tree `79feddf`** (build stage, detached, about 2 h
+40 min on the loaded host): G0, G1, G2 pass; **G3 unit fail, only on the five retained
+adversarial tests of the narrowed claims 3 and 16** (`TestAdv_3_StrictBurst`,
+`TestAdv_3_SingleStrictBurst`, `TestAdv_16_DefaultQueue{First,Second,Third}` in
+`agent_work/adversarial/c13-fleet-drain`, which `go test ./...` includes; every other package passes,
+`test/e2e` 850 s); G3 counted and race pass (113 s); G4 markers pass; **G4 sweep pass 1,983 s**
+(this chunk's share 238 s, measured alone); G5 fuzz pass 544 s (24 targets); **G6 tier R pass
+456 s**, including `TestTierRCoalesceHotKey` and the adjusted chunk 6 and chunk 11 gateways;
+**G7 CSV pass 4,644 s** over 5,885 run directories (this chunk's share 174 s, 177 MB, measured
+alone); G8 gen-docs pass 33 s; G9 site pass; G10 extra pass 18 s. `overall=fail` and
+`counts_for_landing=false` only because of those five adversarial tests: the harness is evidence and
+is not edited; the narrowed claims (decisions d and e) are the orchestrator's to accept, after which
+the adversary's tests need to assert the narrowed wording. The gate rewrote tracked
+`agent_work/adversarial/lease-lab-port/evidence/*.log` files; they were restored with
+`git checkout -- agent_work/adversarial`.
+
+First build's runs (for the record):
+
 Earlier full runs on this branch (2026-11-29): G3 unit 652 s (pass), G4 sweep 1645 s (the
 chunk 10 join measured 1528 s, so this chunk added about 2–5 minutes depending on load), G5
 540 s, G8 35 s, G10 16 s, all pass. G6 tier R failed on `TestTierRCoalesceHotKey` (chunk 11: the
