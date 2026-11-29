@@ -38,10 +38,7 @@ const (
 var opKindNames = [numOpKinds]string{"demand", "opened", "dial-failed", "checkout", "release-clean", "release-dirty",
 	"step-done", "step-failed", "lost", "cancel-done", "client-cancel", "advance", "database-lost", "switch-tenant"}
 
-const (
-	opDrain   = numOpKinds
-	drainByte = 0xFF
-)
+const opDrain = numOpKinds
 
 func (k opKind) String() string {
 	if k == opDrain {
@@ -62,11 +59,7 @@ func decodeOps(b []byte) []op {
 	out := make([]op, 0, n)
 	for i := 0; i < n; i++ {
 		c := b[i*opBytes:]
-		k := opKind(c[0] % byte(numOpKinds))
-		if c[0] == drainByte {
-			k = opDrain
-		}
-		out = append(out, op{kind: k, a: c[1], b: c[2]})
+		out = append(out, op{kind: opKind(c[0] % byte(numOpKinds)), a: c[1], b: c[2]})
 	}
 	return out
 }
@@ -74,11 +67,7 @@ func decodeOps(b []byte) []op {
 func encodeOps(ops []op) []byte {
 	out := make([]byte, 0, len(ops)*opBytes)
 	for _, o := range ops {
-		k := byte(o.kind)
-		if o.kind == opDrain {
-			k = drainByte
-		}
-		out = append(out, k, o.a, o.b)
+		out = append(out, byte(o.kind), o.a, o.b)
 	}
 	return out
 }

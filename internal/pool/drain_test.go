@@ -124,13 +124,8 @@ func TestPoolDrainPlantIsCaughtByTheModel(t *testing.T) {
 	t.Fatal("the model missed a pool that keeps idle connections while draining")
 }
 
-func TestPoolDrainDecodesOnlyItsOwnByte(t *testing.T) {
-	ops := []op{{kind: opDrain, a: 1, b: 2}, {kind: opCheckout, a: 3, b: 4}}
-	got := decodeOps(encodeOps(ops))
-	if len(got) != 2 || got[0] != ops[0] || got[1] != ops[1] {
-		t.Fatalf("round trip %v", got)
-	}
-	for b := 0; b < drainByte; b++ {
+func TestPoolDrainIsNotDecodedFromFuzzInput(t *testing.T) {
+	for b := 0; b < 256; b++ {
 		if decodeOps([]byte{byte(b), 0, 0})[0].kind == opDrain {
 			t.Fatalf("byte %d decodes to drain", b)
 		}

@@ -87,6 +87,9 @@ func baselineRuns(t *testing.T) string {
 		if baselineErr == nil {
 			baselineErr = loadgenRuns()
 		}
+		if baselineErr == nil {
+			baselineErr = fleetSettingsRun()
+		}
 	})
 	if baselineErr != nil {
 		t.Fatal(baselineErr)
