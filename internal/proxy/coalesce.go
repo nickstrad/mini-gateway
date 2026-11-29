@@ -396,7 +396,9 @@ func (e *Engine) coalAnswer(c *client, n coalesce.Notice) {
 		end = flightEnd{row: pgwire.ErrRowShed, reached: work.No}
 	}
 	e.coalUnfollow(c)
-	e.drainEnded(c.req, n.Kind == coalesce.NoticeReply && e.cfg.Plant&PlantDrainMissesClass == 0)
+	if e.cfg.Plant&PlantDrainMissesClass == 0 || n.Kind != coalesce.NoticeReply {
+		e.drainEnded(c.req, n.Kind == coalesce.NoticeReply)
+	}
 	c.req = nil
 	c.phase = cpIdle
 	switch n.Kind {
@@ -577,6 +579,7 @@ func (e *Engine) coalHandoff(old, nc *client) {
 	delete(e.followers, nc.wid)
 	e.snap.Coalesced.Add(-1)
 	e.snap.CoalesceHandoffs++
+	e.drainHandoff(nc.req, req)
 	nc.req = req
 	old.req = nil
 	switch old.phase {

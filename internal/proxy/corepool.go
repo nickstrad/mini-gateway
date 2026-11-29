@@ -151,6 +151,7 @@ func (e *Engine) coreRun(acts []pool.Action) {
 
 func (e *Engine) corePump() {
 	acts := e.core.take()
+	e.core.p.Queued(e.seams.Queue.Len())
 	// Report only releasable demand so held-back requests neither dial past the
 	// fair limit nor trigger dial/idle-close cycles while waiting.
 	acts = e.core.p.Demand(e.pnow(), e.releasable(), acts)

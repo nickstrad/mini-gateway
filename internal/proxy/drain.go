@@ -150,6 +150,17 @@ func (e *Engine) drainEnded(req *request, served bool) {
 	}
 }
 
+func (e *Engine) drainHandoff(follower, moved *request) {
+	if follower == nil || !follower.drain {
+		return
+	}
+	if moved.drain {
+		e.drainEnded(follower, false)
+		return
+	}
+	follower.drain, moved.drain = false, true
+}
+
 func isDeadline(k timerKind) bool {
 	return k == tQueueWait || k == tDBStatement || k == tClientIdleTx || k == tCoalesce
 }

@@ -323,6 +323,7 @@ type Pool struct {
 	atCap     bool
 	refuse    bool
 	draining  bool
+	queued    int
 	snap      Snapshot
 	leaseHist *obs.Histogram
 	ageHist   *obs.Histogram
