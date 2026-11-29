@@ -32,6 +32,9 @@ type FleetConfig struct {
 	Tap       func(sim.Record)
 
 	DirectClients bool
+
+	DBAddr      string
+	BeforeProxy func(*simnet.Net, *fakepg.Server) error
 }
 
 type Fleet struct {
@@ -87,6 +90,11 @@ func BuildFleet(cfg FleetConfig) (*Fleet, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.BeforeProxy != nil {
+		if err := cfg.BeforeProxy(net, srv); err != nil {
+			return nil, err
+		}
+	}
 	f := &Fleet{S: s, Net: net, Fake: srv, Cfg: cfg, tenants: tt, starts: make([]int, len(cfg.Engines))}
 	for i := range cfg.Engines {
 		h, err := f.start(i, FleetName(i))
@@ -113,7 +121,14 @@ func (f *Fleet) engineConfig(i int) proxy.Config {
 }
 
 func (f *Fleet) start(i int, name string) (*Harness, error) {
-	return New(f.Net, Config{Addr: FleetName(i), Name: name, DBAddr: f.Fake.Addr(), Options: f.Cfg.DBOptions, Engine: f.engineConfig(i)})
+	return New(f.Net, Config{Addr: FleetName(i), Name: name, DBAddr: f.dbAddr(), Options: f.Cfg.DBOptions, Engine: f.engineConfig(i)})
+}
+
+func (f *Fleet) dbAddr() string {
+	if f.Cfg.DBAddr != "" {
+		return f.Cfg.DBAddr
+	}
+	return f.Fake.Addr()
 }
 
 func (f *Fleet) Addr(i int) string { return FleetName(i) }
