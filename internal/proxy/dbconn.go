@@ -64,7 +64,7 @@ type dbConn struct {
 }
 
 func (e *Engine) dialMore() {
-	if e.core != nil || e.dialing > 0 || e.stopping {
+	if e.core != nil || e.dialing > 0 || e.closingDown() {
 		return
 	}
 	slot := -1
@@ -137,7 +137,8 @@ func (e *Engine) backendActs(d *dbConn, acts []pgwire.Action) {
 }
 
 func (e *Engine) writeDB(d *dbConn, data []byte) {
-	if len(data) == 0 {
+	// Reject all database writes (client or maintenance) once the engine is closing down.
+	if len(data) == 0 || e.closingDown() {
 		return
 	}
 	d.queued += int64(len(data))

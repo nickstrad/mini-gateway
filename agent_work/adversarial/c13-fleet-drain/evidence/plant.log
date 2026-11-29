@@ -1,0 +1,5 @@
+=== RUN   TestAdv_27_DrainPlant
+    core_test.go:420: seed=1 (fuzz engine constant)
+--- PASS: TestAdv_27_DrainPlant (0.01s)
+PASS
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/c13-fleet-drain	0.027s

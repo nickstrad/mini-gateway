@@ -5,14 +5,14 @@ flowchart TB
   TELEMETRY[["Metrics and log readers"]]:::planned
   subgraph SCOPE["mini-gateway process"]
     C_SHELL["Shell and binary<br/>cmd/mini-gateway"]:::built
-    C_ENGINE["Engine<br/>internal/proxy"]:::planned
+    C_ENGINE["Engine<br/>internal/proxy"]:::built
     C_PGWIRE["Wire layer<br/>internal/pgwire"]:::planned
     C_ADM["Admission<br/>internal/admission"]:::built
     C_COAL["Coalescer<br/>internal/coalesce"]:::built
     C_POOL["Pool<br/>internal/pool"]:::built
     C_RETRY["Retry policy<br/>internal/retry"]:::built
     C_OBS["Observability<br/>internal/obs"]:::planned
-    C_CONFIG["Configuration<br/>internal/config"]:::planned
+    C_CONFIG["Configuration<br/>internal/config"]:::built
   end
   APP -->|1| C_SHELL
   OPERATOR -->|2| C_SHELL

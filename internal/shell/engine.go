@@ -24,6 +24,10 @@ func (s *Shell) engineLoop() {
 			s.step(proxy.Event{Kind: proxy.EvTimer})
 		case <-ticker.C:
 			s.step(proxy.Event{Kind: proxy.EvPublish})
+		case <-s.dr.bell:
+			s.beginDrain()
+		case <-s.dr.boundC:
+			s.endDrain()
 		}
 	}
 }
@@ -35,6 +39,7 @@ type stopper interface {
 func (s *Shell) engineExit(ticker *time.Ticker) {
 	ticker.Stop()
 	s.wake.Stop()
+	s.stopBound()
 	// Shut the engine down before the final publish so the final CSV flush
 	// records zero in-flight requests and zero connections resetting.
 	if st, ok := s.core.(stopper); ok {
@@ -98,6 +103,7 @@ func (s *Shell) deliver(env envelope) {
 func (s *Shell) step(ev proxy.Event) {
 	s.stepOnce(ev)
 	s.drainDeferred()
+	s.checkDrained()
 }
 
 func (s *Shell) drainDeferred() {

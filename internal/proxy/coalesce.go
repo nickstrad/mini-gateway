@@ -183,12 +183,14 @@ func (e *Engine) coalJoin(c *client, req *request) {
 	if j.Verdict == coalesce.VerdictRefuse {
 		e.snap.Rejected++
 		e.snap.StageRefuse[StageCoalesce]++
+		e.drainRefused(StageCoalesce)
 		e.snap.CoalesceRefused++
 		e.reply(c, pgwire.ErrRowCoalesceCap)
 		e.coalNotices()
 		return
 	}
 	e.snap.Accepted++
+	e.drainAccept(req)
 	c.req = req
 	e.snap.StagePassed[StageCoalesce]++
 	switch j.Verdict {
@@ -307,7 +309,7 @@ func (e *Engine) expireQueued(id RequestID) {
 // breaker flushing or half-open trial limits), and updates enq for queue-wait
 // measurement while leaving arrived untouched to bound retries.
 func (e *Engine) coalStart(c *client, f coalesce.FlightID) {
-	if c.phase != cpCoalesced || c.req == nil || e.stopping {
+	if c.phase != cpCoalesced || c.req == nil || e.closingDown() {
 		return
 	}
 	delete(e.followers, c.wid)
@@ -330,6 +332,7 @@ func (e *Engine) refusePromoted(c *client) {
 	req := c.req
 	e.snap.CoalescePromotedRefused++
 	e.coalFailed(c, req, pgwire.ErrRowBreakerOpen, work.No)
+	e.drainEnded(req, false)
 	e.snap.Failed++
 	e.reached(work.No)
 	e.retryEnded(req, RetryEndBreaker)
@@ -393,6 +396,9 @@ func (e *Engine) coalAnswer(c *client, n coalesce.Notice) {
 		end = flightEnd{row: pgwire.ErrRowShed, reached: work.No}
 	}
 	e.coalUnfollow(c)
+	if e.cfg.Plant&PlantDrainMissesClass == 0 || n.Kind != coalesce.NoticeReply {
+		e.drainEnded(c.req, n.Kind == coalesce.NoticeReply)
+	}
 	c.req = nil
 	c.phase = cpIdle
 	switch n.Kind {
@@ -520,6 +526,7 @@ func (e *Engine) coalClosing(c *client) {
 	if !e.coalLeave(c, coalesce.LeaveGone) && owner {
 		return
 	}
+	e.drainEnded(c.req, false)
 	e.snap.Failed++
 	e.snap.FailedNoReply++
 	e.reached(reached)
@@ -572,6 +579,7 @@ func (e *Engine) coalHandoff(old, nc *client) {
 	delete(e.followers, nc.wid)
 	e.snap.Coalesced.Add(-1)
 	e.snap.CoalesceHandoffs++
+	e.drainHandoff(nc.req, req)
 	nc.req = req
 	old.req = nil
 	switch old.phase {
@@ -599,6 +607,7 @@ func (e *Engine) coalCancel(c *client) bool {
 	if !e.coalLeave(c, coalesce.LeaveCancel) {
 		return false
 	}
+	e.drainEnded(c.req, false)
 	e.snap.Failed++
 	e.reached(work.No)
 	e.snap.CancelsCoalesced++

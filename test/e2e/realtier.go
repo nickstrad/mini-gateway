@@ -95,6 +95,8 @@ type GatewayOpts struct {
 	RateGate   map[string]any
 	Coalesce   map[string]any
 	Retry      map[string]any
+	Instance   string
+	Fleet      map[string]any
 }
 
 // Gateway represents a running mini-gateway process (or in-process shell for ablations).
@@ -183,6 +185,15 @@ func (env *RealEnv) gatewayConfig(o GatewayOpts, dir string) map[string]any {
 	}
 	if o.Retry != nil {
 		cfg["retry"] = o.Retry
+	}
+	if o.Instance != "" {
+		cfg["instance"] = o.Instance
+	}
+	if o.Fleet != nil {
+		cfg["fleet"] = o.Fleet
+		if p, ok := cfg["pool"].(map[string]any); ok {
+			delete(p, "connections")
+		}
 	}
 	return cfg
 }

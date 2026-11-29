@@ -17,11 +17,13 @@ import (
 	"os/signal"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/nickstrad/mini-gateway/internal/config"
 	"github.com/nickstrad/mini-gateway/internal/obs"
 	"github.com/nickstrad/mini-gateway/internal/obs/enginesrc"
+	"github.com/nickstrad/mini-gateway/internal/obs/fleetsrc"
 	"github.com/nickstrad/mini-gateway/internal/pgwire"
 	"github.com/nickstrad/mini-gateway/internal/proxy"
 	"github.com/nickstrad/mini-gateway/internal/shell"
@@ -31,7 +33,7 @@ const usage = `mini-gateway is a PostgreSQL gateway: it holds a fixed set of dat
 lends one to a client for each transaction.
 
 Usage:
-  mini-gateway -config <file>                 run until SIGTERM or SIGINT
+  mini-gateway -config <file>                 run until SIGTERM or SIGINT; the first drains, a second stops at once
   mini-gateway -config <file> -check          validate the config, print its fingerprint
   mini-gateway -verifier -password <pw|->     print a SCRAM-SHA-256 verifier for the tenant table
                [-iterations N]                ("-" reads the password from the first line of stdin)
@@ -46,6 +48,8 @@ const (
 	saltLen     = pgwire.ScramSaltLen
 	maxPassword = 1 << 10
 	revisionLen = 12
+
+	signalsToStop = 2
 )
 
 type cryptoRandom struct{}
@@ -56,14 +60,46 @@ func (cryptoRandom) Uint64() uint64 {
 	return binary.LittleEndian.Uint64(b[:])
 }
 
-type contextFunc func() (context.Context, context.CancelFunc)
+type contextFunc func() (drain, stop context.Context, cancel context.CancelFunc)
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, signalContext))
 }
 
-func signalContext() (context.Context, context.CancelFunc) {
-	return signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+// signalContext returns two contexts driven by a single signal registration: the
+// first SIGTERM or SIGINT cancels drain, and a second cancels stop. Keeping one
+// buffered channel registered avoids any gap where a back-to-back second signal
+// could be missed between handler setups.
+func signalContext() (drain, stop context.Context, cancel context.CancelFunc) {
+	drain, drainNow := context.WithCancel(context.Background())
+	stop, stopNow := context.WithCancel(context.Background())
+	sigs := make(chan os.Signal, signalsToStop)
+	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT)
+	quit := make(chan struct{})
+	go func() {
+		defer signal.Stop(sigs)
+		for seen := 0; ; {
+			select {
+			case <-sigs:
+				seen++
+				drainNow()
+				if seen >= signalsToStop {
+					stopNow()
+					return
+				}
+			case <-quit:
+				return
+			}
+		}
+	}()
+	var once sync.Once
+	return drain, stop, func() {
+		once.Do(func() {
+			close(quit)
+			drainNow()
+			stopNow()
+		})
+	}
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer, ctxFn contextFunc) int {
@@ -104,9 +140,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, ctxFn context
 		}
 		return exitOK
 	}
-	ctx, cancel := ctxFn()
+	ctx, stop, cancel := ctxFn()
 	defer cancel()
-	return serve(ctx, f, stdout, stderr)
+	return serve(ctx, stop, f, stdout, stderr)
 }
 
 func printVerifier(password string, iterations int, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -133,7 +169,7 @@ func printVerifier(password string, iterations int, stdin io.Reader, stdout, std
 	return exitOK
 }
 
-func serve(ctx context.Context, f *config.File, stdout, stderr io.Writer) int {
+func serve(ctx, stop context.Context, f *config.File, stdout, stderr io.Writer) int {
 	for _, w := range f.Warnings() {
 		fmt.Fprintf(stderr, "mini-gateway: warning: %s\n", w)
 	}
@@ -168,7 +204,7 @@ func serve(ctx context.Context, f *config.File, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "mini-gateway %s listening on %s, admin on %s, config fingerprint %s\n", f.Instance, ln.Addr(),
 		admin.Addr(), f.Fingerprint())
-	if err := sh.Run(ctx); err != nil {
+	if err := sh.RunDrain(ctx, stop); err != nil {
 		fmt.Fprintf(stderr, "mini-gateway: %v\n", err)
 		return exitRuntime
 	}
@@ -187,7 +223,8 @@ func shellConfig(f *config.File, engine *proxy.Engine, ln, admin net.Listener) s
 		Obs: shell.ObsConfig{Instance: f.Instance, Build: build(), ConfigFingerprint: f.Fingerprint(), Detail: f.Obs.Detail,
 			CSVDir: f.Obs.CSV.Dir, CSVMaxBytes: f.Obs.CSV.MaxBytes, CSVScenario: f.Obs.CSV.Scenario},
 		Sources: func(c *obs.Collector, sh func() proxy.ShellSnapshot) error {
-			return enginesrc.Register(c, engine, sh)
+			fleet := f.FleetSnapshot()
+			return errors.Join(enginesrc.Register(c, engine, sh), c.Register(fleetsrc.Source(func() fleetsrc.Snapshot { return fleet })))
 		},
 		HealthRules: enginesrc.HealthRules(),
 		KeepAlive:   f.KeepAlive(),

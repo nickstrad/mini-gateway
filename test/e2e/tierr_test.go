@@ -784,7 +784,7 @@ func TestTierRSilentDatabase(t *testing.T) {
 	if ev(final, "database_connect_failures", obs.Labels{Reason: "deadline"}) == 0 {
 		t.Fatal("no connect deadline counted")
 	}
-	g2 := gateway(t, env, GatewayOpts{Scenario: "tierr-silent-db", Conns: 1, Timeouts: map[string]string{"statement": "1s"}})
+	g2 := gateway(t, env, silentStatementOpts())
 	c2, err := env.Dial(g2, 0, false)
 	if err != nil {
 		t.Fatal(err)
@@ -953,4 +953,9 @@ func TestTierRSmokePsqlAndPgbench(t *testing.T) {
 	if ev(final, "requests_completed", obs.Labels{}) < 800 {
 		t.Fatalf("completed %d", ev(final, "requests_completed", obs.Labels{}))
 	}
+}
+
+func silentStatementOpts() GatewayOpts {
+	return GatewayOpts{Scenario: "tierr-silent-db", Conns: 1, Timeouts: map[string]string{"statement": "1s", "queue_wait": "1900ms", "database_connect": "1500ms",
+		"idle_in_transaction": "1900ms", "client_write": "1900ms"}}
 }

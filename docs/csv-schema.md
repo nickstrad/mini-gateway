@@ -226,6 +226,7 @@ Every metric a component may export. Kind `histogram` rows go to `histograms.csv
 | `engine` | `client_cancels` | counter | outcome | count | sum | Client cancel requests by outcome (forwarded, queued, refused, unmatched, ignored). |
 | `engine` | `client_closes` | counter | reason | count | sum | Client connections closed, by reason. |
 | `engine` | `clients_accepted` | counter | — | count | sum | Client connections accepted. |
+| `engine` | `clients_by_phase` | gauge | mode | count | sum | Client connections now by phase (mode: startup, idle, queued, active, held, closed, coalesced; closed is always 0). |
 | `engine` | `clients_by_tls` | gauge | mode | count | sum | Ready client connections by TLS version (mode: plain, 1.2, 1.3). |
 | `engine` | `clients_connected` | gauge | — | count | sum | Client connections open now. |
 | `engine` | `clients_connected_peak` | gauge | — | count | max | Most client connections open at once. |
@@ -245,6 +246,7 @@ Every metric a component may export. Kind `histogram` rows go to `histograms.csv
 | `engine` | `coalesce_refused` | counter | — | count | sum | Requests refused 53M04 at the coalescer's waiter cap before acceptance. |
 | `engine` | `connections_resetting` | gauge | — | count | sum | Database connections being reset now. |
 | `engine` | `connections_resetting_peak` | gauge | — | count | max | Most database connections being reset at once. |
+| `engine` | `cut` | counter | outcome | count | sum | Clients the proxy closed at the drain bound or at a stop with work outstanding (outcome: request: an accepted request without its complete reply, transaction: a transaction open between statements). |
 | `engine` | `database_capacity` | gauge | — | count | sum | Size of the fixed set of database connections. |
 | `engine` | `database_closes` | counter | reason | count | sum | Database connections closed, by reason. |
 | `engine` | `database_connect_failures` | counter | reason | count | sum | Database connects that failed, by class (reason). |
@@ -260,6 +262,15 @@ Every metric a component may export. Kind `histogram` rows go to `histograms.csv
 | `engine` | `database_open` | gauge | — | count | sum | Database connections open now (idle, lent or resetting). |
 | `engine` | `database_open_peak` | gauge | — | count | max | Most database connections open at once. |
 | `engine` | `database_ready` | counter | — | count | sum | Database connections that finished startup. |
+| `engine` | `drain_complete` | gauge | — | count | sum | 1 once a drain found nothing left in progress or reached its bound; the process then exits. |
+| `engine` | `drain_idle_closed` | counter | — | count | sum | Idle clients and clients in startup closed when the drain ended; they had nothing outstanding. |
+| `engine` | `drain_late_lends` | counter | — | count | sum | Requests received after the drain began that were lent a connection; always 0. |
+| `engine` | `drain_open` | gauge | — | count | sum | Requests counted since the drain began that have not ended yet. |
+| `engine` | `drain_open_peak` | gauge | — | count | max | Most requests open at once since the drain began. |
+| `engine` | `drain_outcomes` | counter | outcome | count | sum | Requests after the drain began, by class (outcome: served, refused_fast 53M05, timed_out by their own deadline, cut mid-answer, other: shed, cancel, client gone, Postgres errors). |
+| `engine` | `drain_requests` | counter | — | count | sum | Requests open when the drain began or received during it; each ends in one class (outcome). |
+| `engine` | `drain_starts` | counter | — | count | sum | Drains begun (SIGTERM or SIGINT). |
+| `engine` | `drain_transactions` | counter | outcome | count | sum | Open transactions with no statement running that the drain ended (outcome: timed_out at timeouts.idle_in_transaction, cut at the drain bound or a second signal). |
 | `engine` | `draining` | gauge | — | count | sum | 1 while the draining input is set. |
 | `engine` | `events` | counter | — | count | sum | Events handled by the engine. |
 | `engine` | `failures_reached` | counter | outcome | count | sum | Failures by whether the request may have reached the database (outcome: no, yes). |
@@ -332,6 +343,7 @@ Every metric a component may export. Kind `histogram` rows go to `histograms.csv
 | `engine` | `statement_time_clamped_low` | counter | — | count | sum | Values recorded into statement_time below its range, clamped to the lowest bucket. |
 | `engine` | `timers_pending` | gauge | — | count | sum | Engine deadlines armed now. |
 | `engine` | `timers_pending_peak` | gauge | — | count | max | Most engine deadlines armed at once. |
+| `engine` | `work_in_progress` | gauge | — | count | sum | Requests queued, in flight or waiting on a flight, plus transactions held open between statements. |
 | `fakepg` | `bad_hellos` | counter | — | count | sum | Handshakes refused for a bad hello. |
 | `fakepg` | `bytes_in` | counter | — | bytes | sum | Bytes read from clients. |
 | `fakepg` | `bytes_out` | counter | — | bytes | sum | Bytes written to clients. |
@@ -382,6 +394,18 @@ Every metric a component may export. Kind `histogram` rows go to `histograms.csv
 | `fakepg` | `write_log_dropped` | counter | — | count | sum | Write log entries not kept. |
 | `fakepg` | `write_log_len` | gauge | — | count | sum | Entries held in the write log. |
 | `fakepg` | `writes_applied` | counter | — | count | sum | Writes applied to the table. |
+| `fleet` | `backend_connections` | gauge | — | count | max | fleet.backend_connections: the fleet's database connection budget. |
+| `fleet` | `backend_max_connections` | gauge | — | count | max | fleet.backend_max_connections: what the database allows. |
+| `fleet` | `connect_rate_per_s` | gauge | — | count | max | fleet.connect_rate_per_s: the fleet's database connect rate budget. |
+| `fleet` | `connect_rate_share` | gauge | — | count | sum | This instance's connect rate per second; summed over a fleet it stays at or below connect_rate_per_s. |
+| `fleet` | `gate_rate_per_s` | gauge | — | count | max | rate_gate.rate_per_s: the fleet's per-tenant gate rate (0 off). |
+| `fleet` | `gate_rate_share` | gauge | — | count | sum | This instance's gate rate per tenant per second (0 off). |
+| `fleet` | `instances` | gauge | — | count | max | fleet.instances: the instance count this instance's budgets were divided by at load. |
+| `fleet` | `max_cancels` | gauge | — | count | max | pool.max_cancels: cancel connections one instance may open outside its pool. |
+| `fleet` | `pool_share` | gauge | — | count | sum | This instance's pool cap; summed over a fleet it stays at or below backend_connections. |
+| `fleet` | `reserve` | gauge | — | count | max | Connections kept free under fleet.backend_max_connections for admin sessions. |
+| `fleet` | `retry_floor` | gauge | — | count | max | retry.floor: the fleet's retry floor (divided only while retry.policy is on). |
+| `fleet` | `retry_floor_share` | gauge | — | count | sum | This instance's retry floor in tokens. |
 | `loadgen` | `completed` | counter | outcome | count | sum | Sent requests by final outcome (ok, db-error, refused, lost). |
 | `loadgen` | `connect_failures` | counter | — | count | sum | Load connections that failed to connect or log in. |
 | `loadgen` | `conns_open` | gauge | — | count | sum | Load connections open now. |
@@ -443,6 +467,7 @@ Every metric a component may export. Kind `histogram` rows go to `histograms.csv
 | `pool` | `dials_opened` | counter | — | count | sum | Dials that finished startup. |
 | `pool` | `dirty_closed` | counter | reason | count | sum | Dirty-table entries that ended in a close, by how the lease ended. |
 | `pool` | `dirty_reused` | counter | reason | count | sum | Dirty-table entries that ended in reuse after a completed clean-up, by how the lease ended. |
+| `pool` | `draining` | gauge | — | count | sum | 1 while the instance drains: idle connections close and a released one closes instead of going idle once nothing waits. |
 | `pool` | `exhausted` | counter | — | count | sum | Checkouts refused with open plus connecting at the cap. |
 | `pool` | `idle` | gauge | — | count | sum | Idle connections now. |
 | `pool` | `idle_age_at_lend` | histogram | — | ns | by bucket | How long a connection had been idle when it was lent. |

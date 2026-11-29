@@ -75,10 +75,14 @@ func c11Calls(t *testing.T, env *RealEnv, query string) int64 {
 }
 
 func c11Gateway(t *testing.T, env *RealEnv, scenario, mode, join string) *Gateway {
-	return gateway(t, env, GatewayOpts{Scenario: scenario, Conns: c11Conns, QueueCap: 1024, Tenants: 4, MaxStartup: 1024,
-		MaxClients: 2048, Timeouts: map[string]string{"queue_wait": "60s"},
+	return gateway(t, env, c11GatewayOpts(scenario, mode, join))
+}
+
+func c11GatewayOpts(scenario, mode, join string) GatewayOpts {
+	return GatewayOpts{Scenario: scenario, Conns: c11Conns, QueueCap: 1024, Tenants: 4, MaxStartup: 1024,
+		MaxClients: 2048, Timeouts: map[string]string{"queue_wait": "60s", "statement": "60s"},
 		Queue:    map[string]any{"rule": "timeout", "interval": "60s", "target": "30s", "tenant_capacity": 1024},
-		Coalesce: map[string]any{"mode": mode, "join": join}, Limit: map[string]any{"threshold": c11LimitAbove}})
+		Coalesce: map[string]any{"mode": mode, "join": join}, Limit: map[string]any{"threshold": c11LimitAbove}}
 }
 
 type burstResult struct {

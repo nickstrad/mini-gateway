@@ -38,7 +38,7 @@ var leaseOutcomes = [...]string{"reset", "close", "as-is", "dirty"}
 
 // Metrics returns the metric descriptors exported from proxy.Snapshot.
 func Metrics() []obs.MetricDesc {
-	return []obs.MetricDesc{
+	return append([]obs.MetricDesc{
 		obs.GaugeDesc("clients_connected", 0, "Client connections open now."),
 		obs.HighWaterDesc("clients_connected_peak", 0, "Most client connections open at once."),
 		obs.GaugeDesc("clients_in_startup", 0, "Client connections in startup now."),
@@ -131,7 +131,7 @@ func Metrics() []obs.MetricDesc {
 		obs.HighWaterDesc("retries_pending_peak", 0, "Most requests run again with no outcome yet at once."),
 		obs.CounterDesc("retry_rows", lr, "Retries granted, by the error-contract row the failure would have been answered with (reason)."),
 		obs.CounterDesc("retry_ends", lo, "Requests run again, by how they ended (outcome: completed, failed, shed, gone, breaker: refused at the forward because the breaker opened after the grant)."),
-	}
+	}, drainMetrics()...)
 }
 
 // ShellMetrics returns the metric descriptors exported from proxy.ShellSnapshot.
@@ -170,6 +170,7 @@ func Map(s proxy.Snapshot, e *obs.Emitter) {
 	e.Gauge("draining", none, boolInt(s.Draining))
 	e.Counter("events", none, s.Events)
 	mapPoolPath(s, e)
+	mapDrain(s, e)
 }
 
 func mapPoolPath(s proxy.Snapshot, e *obs.Emitter) {
@@ -413,5 +414,5 @@ func HealthRules() []obs.Rule {
 			return obs.StateDegraded, "database unreachable: no usable connection and dials failing"
 		}
 		return obs.StateOK, "database reachable"
-	}}, poolsrc.HealthRules()[0]}, append(admsrc.HealthRules(), coalsrc.HealthRules()...)...)
+	}}, poolsrc.HealthRules()[0]}, append(append(admsrc.HealthRules(), coalsrc.HealthRules()...), DrainRule())...)
 }

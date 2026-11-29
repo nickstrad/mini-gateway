@@ -26,8 +26,10 @@ func (e *Engine) startRequest(c *client, body []byte) {
 	e.snap.StagePassed[StageReject]++
 	e.nextReq++
 	req := &request{id: e.nextReq, msg: pgwire.AppendQuery(nil, text), unit: u, inTx: inTx, enq: e.now, arrived: e.now, tenant: c.tenant}
+	req.late = e.drainReceived()
 	if inTx && c.db != nil {
 		e.snap.Accepted++
+		e.drainAccept(req)
 		c.req = req
 		e.fairStatementStart(c)
 		e.forward(c)
@@ -43,6 +45,7 @@ func (e *Engine) startRequest(c *client, body []byte) {
 		return
 	}
 	e.snap.Accepted++
+	e.drainAccept(req)
 	c.req = req
 	if e.seams.Coalescer.Join(e.now, req.id, &req.unit) {
 		e.snap.StagePassed[StageCoalesce]++
@@ -56,10 +59,11 @@ func (e *Engine) gates(c *client) bool {
 	refuse := func(stage Stage, row pgwire.ErrRowID) bool {
 		e.snap.Rejected++
 		e.snap.StageRefuse[stage]++
+		e.drainRefused(stage)
 		e.reply(c, row)
 		return false
 	}
-	if e.draining {
+	if e.draining && e.cfg.Plant&PlantDrainAdmitsNew == 0 {
 		return refuse(StageDraining, pgwire.ErrRowDraining)
 	}
 	e.snap.StagePassed[StageDraining]++
@@ -79,7 +83,7 @@ func (e *Engine) enqueue(c *client) {
 	attempted := false
 	// Skip the direct-lend fast path for ShedQueue so the rule and load gauge
 	// observe zero-wait requests as well as queued ones.
-	if e.shedQ == nil && e.seams.Queue.Len() == 0 && e.seams.Pool.Idle() > 0 {
+	if !e.closingDown() && e.shedQ == nil && e.seams.Queue.Len() == 0 && e.seams.Pool.Idle() > 0 {
 		attempted = true
 		if id, ok := e.seams.Pool.Checkout(e.now, c.req.tenant); ok {
 			e.snap.StagePassed[StageQueue]++
@@ -105,6 +109,7 @@ func (e *Engine) enqueue(c *client) {
 }
 
 func (e *Engine) shed(c *client) {
+	e.drainEnded(c.req, false)
 	e.coalRefused(c, pgwire.ErrRowShed)
 	e.snap.Shed++
 	e.retryEnded(c.req, RetryEndShed)
@@ -131,6 +136,10 @@ func (e *Engine) queueExpired(c *client) {
 }
 
 func (e *Engine) dispatch() {
+	// Never lend a queued request once the drain ended, reached its bound, or shut down.
+	if e.closingDown() {
+		return
+	}
 	for e.seams.Queue.Len() > 0 && e.seams.Pool.Idle() > 0 {
 		// Re-check the breaker before lending to any queued retry so a breaker
 		// opening after the grant cannot forward the retry on a custom seam.
@@ -167,6 +176,7 @@ func (e *Engine) dispatch() {
 }
 
 func (e *Engine) lend(c *client, d *dbConn) {
+	e.drainLend(c.req)
 	e.snap.StagePassed[StageLease]++
 	e.snap.LeasesStarted++
 	// Track lease lifetime rather than statement lifetime so open transactions count against their tenant's share.
@@ -318,6 +328,7 @@ func (e *Engine) replyDone(d *dbConn, c *client, status byte) {
 	c.req = nil
 	e.t.cancel(&d.stmtT)
 	e.retryEnded(req, RetryEndCompleted)
+	e.drainEnded(req, true)
 	e.snap.Completed++
 	e.snap.InFlight.Add(-1)
 	e.limitReplied(d, req)
@@ -424,6 +435,7 @@ func (e *Engine) statementLost(c *client, d *dbConn) {
 		return
 	}
 	e.coalFailed(c, req, row, reached)
+	e.drainEnded(req, false)
 	e.snap.Failed++
 	e.reached(reached)
 	e.retryEnded(req, RetryEndFailed)

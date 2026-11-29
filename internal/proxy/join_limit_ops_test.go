@@ -55,7 +55,7 @@ type limitOpsMoved struct {
 	retriedAfterError               int64
 }
 
-func newLimitOpsRig(t *testing.T, seed uint64) *limitOps {
+func newLimitOpsRig(t *testing.T, seed uint64, edits ...func(*proxy.Config)) *limitOps {
 	t.Helper()
 	rng := rand.New(rand.NewPCG(seed, 0x6c696d74))
 	join := coalesce.JoinStrict
@@ -77,6 +77,9 @@ func newLimitOpsRig(t *testing.T, seed uint64) *limitOps {
 		c.Limit = admission.LimitConfig{Adaptive: true, Floor: floor, MaxStep: step, MinInterval: admission.Time(interval)}
 		c.Timeouts.LimitThreshold = limitThreshold
 		c.Rate = admission.GateConfig{Rate: rate, Burst: burst}
+		for _, edit := range edits {
+			edit(c)
+		}
 	})
 	profile := rng.IntN(len(limitOpsProfiles))
 	o := &opsRig{coreRig: r, rng: rng, b: b, maxStep: 150 / (1 + profile), busy: map[proxy.ConnID]bool{}, next: opsFirstClient,

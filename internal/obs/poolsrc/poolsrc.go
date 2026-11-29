@@ -79,6 +79,7 @@ func Metrics() []obs.MetricDesc {
 		obs.CounterDesc("breaker_failures", 0, "Connection-class failures seen by the breaker."),
 		obs.HistogramDesc("lease_time", 0, obs.UnitNs, "Time from lend to the end of the lease."),
 		obs.HistogramDesc("idle_age_at_lend", 0, obs.UnitNs, "How long a connection had been idle when it was lent."),
+		obs.GaugeDesc("draining", 0, "1 while the instance drains: idle connections close and a released one closes instead of going idle once nothing waits."),
 	}
 }
 
@@ -98,6 +99,7 @@ func Map(s pool.Snapshot, e *obs.Emitter) {
 	for _, g := range gauges {
 		e.Gauge(g.name, none, g.v)
 	}
+	e.Gauge("draining", none, s.Draining)
 	counters := []struct {
 		name string
 		v    int64

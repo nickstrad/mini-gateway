@@ -1,5 +1,5 @@
 flowchart TB
-  N_ENGINE["Engine"]:::planned
+  N_ENGINE["Engine"]:::built
   N_WORK["Work vocabulary"]:::built
   N_OBS["Observability"]:::planned
   subgraph SCOPE["Pool"]
@@ -12,6 +12,7 @@ flowchart TB
     P_REAPER["Idle and lifetime reaper"]:::built
     P_CANCEL["Cancel table"]:::built
     P_SNAP["Pool snapshot"]:::built
+    P_DRAIN["Drain switch"]:::built
   end
   N_ENGINE -->|1| P_LEASE
   N_ENGINE -->|2| P_BREAKER
@@ -21,18 +22,21 @@ flowchart TB
   N_ENGINE -->|6| P_CHECK
   N_ENGINE -->|7| P_CREATE
   N_ENGINE -->|8| P_REAPER
-  P_LEASE -->|9| P_ACCT
-  P_LEASE -->|10| P_CHECK
-  P_ACCT -->|11| P_CREATE
-  P_CREATE -->|12| P_BREAKER
-  P_DIRTY -->|13| P_ACCT
-  P_DIRTY -->|14| P_CANCEL
-  P_REAPER -->|15| P_ACCT
-  P_CHECK -->|16| P_ACCT
-  P_BREAKER -->|17| P_CHECK
-  P_CANCEL -->|18| P_LEASE
-  P_LEASE -->|19| N_WORK
-  P_SNAP -->|20| N_OBS
+  N_ENGINE -->|9| P_DRAIN
+  P_LEASE -->|10| P_ACCT
+  P_LEASE -->|11| P_CHECK
+  P_ACCT -->|12| P_CREATE
+  P_CREATE -->|13| P_BREAKER
+  P_DIRTY -->|14| P_ACCT
+  P_DIRTY -->|15| P_CANCEL
+  P_REAPER -->|16| P_ACCT
+  P_CHECK -->|17| P_ACCT
+  P_BREAKER -->|18| P_CHECK
+  P_CANCEL -->|19| P_LEASE
+  P_DRAIN -->|20| P_ACCT
+  P_DRAIN -->|21| P_CREATE
+  P_LEASE -->|22| N_WORK
+  P_SNAP -->|23| N_OBS
   subgraph KEY["Key"]
     KEY_BUILT["Built"]:::built
     KEY_PLANNED["Planned"]:::planned

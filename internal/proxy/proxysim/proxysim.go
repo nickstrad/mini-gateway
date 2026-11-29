@@ -37,6 +37,8 @@ type Config struct {
 	Handshake  time.Duration
 	TLSVersion pgwire.TLSVersion
 	Trace      bool
+	// Name distinguishes multiple harnesses in the same simulator (RNG stream, invariants, state).
+	Name string
 }
 
 // Harness adapts proxy.Engine to simnet listeners, dials, and sim.Sim timers.
@@ -56,6 +58,8 @@ type Harness struct {
 	buf     [proxy.MaxRead]byte
 	steps   int64
 	overrun int64
+	dead    bool
+	onDrain func()
 }
 
 type side uint8
@@ -97,7 +101,7 @@ func New(net *simnet.Net, cfg Config) (*Harness, error) {
 		cfg.TLSVersion = pgwire.TLSVersion13
 	}
 	s := net.Sim()
-	rnd := s.Stream("proxysim/engine")
+	rnd := s.Stream(cfg.streamLabel())
 	ec := cfg.Engine
 	ec.Client.Random = rnd
 	ec.Backend.Random = rnd
@@ -118,8 +122,9 @@ func New(net *simnet.Net, cfg Config) (*Harness, error) {
 		return nil, err
 	}
 	h.l = l
-	err = errors.Join(s.RegisterQuiesce("proxy", h.quiesce), s.RegisterInvariant("proxy.engine", eng.Invariants),
-		s.RegisterState("proxy", h.writeState))
+	name := cfg.name()
+	err = errors.Join(s.RegisterQuiesce(name, h.quiesce), s.RegisterInvariant(name+".engine", eng.Invariants),
+		s.RegisterState(name, h.writeState))
 	if err != nil {
 		return nil, err
 	}
@@ -161,6 +166,9 @@ func (h *Harness) Finish() error {
 }
 
 func (h *Harness) quiesce() error {
+	if h.dead {
+		return nil
+	}
 	var errs []error
 	if err := h.Engine.Quiesce(); err != nil {
 		errs = append(errs, err)
@@ -189,6 +197,9 @@ func (h *Harness) writeState(w sim.StateSink) {
 }
 
 func (h *Harness) post(ev proxy.Event) {
+	if h.dead {
+		return
+	}
 	if len(h.queue) >= maxEventQueue {
 		h.overrun++
 		return
@@ -231,6 +242,7 @@ func (h *Harness) drain() {
 	h.queue = nil
 	h.readers = nil
 	h.running = false
+	h.drained()
 }
 
 func (h *Harness) execute() {

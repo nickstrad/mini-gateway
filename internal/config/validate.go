@@ -48,9 +48,7 @@ func (f *File) applyDefaults() {
 	if f.Fleet.Instances == 0 {
 		f.Fleet.Instances = DefaultFleetInstances
 	}
-	if f.Fleet.BackendConnections == 0 && f.Fleet.Instances > 0 {
-		f.Fleet.BackendConnections = f.Pool.Connections * f.Fleet.Instances
-	}
+	f.deriveFleetBudget()
 	if f.Fleet.ConnectRatePerS == 0 {
 		f.Fleet.ConnectRatePerS = DefaultConnectRate
 	}
@@ -106,6 +104,7 @@ func (f *File) validate(base string) error {
 	add(f.validateBackendTLS(base))
 	add(f.validateTenants())
 	add(f.proxyCaps().Validate())
+	add(f.validateDrainNesting())
 	add(f.validateLease())
 	add(f.validateQueue())
 	add(f.validateObs())
@@ -348,19 +347,30 @@ func (f *File) validateObs() error {
 func (f *File) validateFleet() error {
 	fl := f.Fleet
 	var errs []error
+	if fl.Instances > proxy.MaxConnections {
+		return bad("fleet.instances", "must be 1 to %d, got %d", proxy.MaxConnections, fl.Instances)
+	}
 	for _, v := range []struct {
 		key string
 		n   int
 	}{{"fleet.instances", fl.Instances}, {"fleet.backend_connections", fl.BackendConnections},
 		{"fleet.connect_rate_per_s", fl.ConnectRatePerS}, {"fleet.backend_max_connections", fl.BackendMaxConnections}} {
-		if v.n < 1 {
+		if v.n < 1 && !(f.res.budgetUnset && v.key == "fleet.backend_connections") {
 			errs = append(errs, bad(v.key, "must be 1 or more, got %d", v.n))
 		}
 	}
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
-	if fl.Instances > proxy.MaxConnections || fl.BackendConnections > proxy.MaxConnections*fl.Instances {
+	// When pool.connections was out of range, backend_connections was left unset
+	// rather than multiplied; still validate the remaining independent fleet keys.
+	if f.res.budgetUnset {
+		if fl.ConnectRatePerS < fl.Instances {
+			return bad("fleet.connect_rate_per_s", "%d over fleet.instances %d leaves less than 1 per instance", fl.ConnectRatePerS, fl.Instances)
+		}
+		return nil
+	}
+	if fl.BackendConnections > proxy.MaxConnections*fl.Instances {
 		errs = append(errs, bad("fleet.backend_connections", "%d over %d instances is more than %d per instance",
 			fl.BackendConnections, fl.Instances, proxy.MaxConnections))
 	}
@@ -377,7 +387,7 @@ func (f *File) validateFleet() error {
 		errs = append(errs, bad("pool.connections", "%d is more than the per-instance budget %d (fleet.backend_connections %d / fleet.instances %d)",
 			f.Pool.Connections, per, fl.BackendConnections, fl.Instances))
 	}
-	if fl.BackendConnections+BackendReserve > fl.BackendMaxConnections {
+	if int64(fl.BackendConnections)+BackendReserve > int64(fl.BackendMaxConnections) {
 		errs = append(errs, bad("fleet.backend_max_connections", "%d cannot hold fleet.backend_connections %d plus a reserve of %d (admin, cancel)",
 			fl.BackendMaxConnections, fl.BackendConnections, BackendReserve))
 	}

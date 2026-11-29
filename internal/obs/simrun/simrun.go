@@ -45,6 +45,11 @@ type Options struct {
 	CSV       func(*csvflush.Config)
 	Prom      promtext.Config
 	Replay    string
+	Instance  string
+	Instances int
+
+	// StopFlushing, if non-nil, halts background periodic flushes once it returns true.
+	StopFlushing func() bool
 }
 
 // Run captures the world result, collector, final snapshot, CSV directory, and

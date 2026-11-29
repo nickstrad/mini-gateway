@@ -172,6 +172,26 @@ type Snapshot struct {
 	RetryPending            obs.Gauge
 	RetryEnds               [NumRetryEnds]int64
 	RetryRows               [pgwire.ErrRowCount]int64
+
+	// Drain lifecycle and outcome counters. DrainRequests equals the sum of
+	// DrainServed, DrainRefused, DrainTimedOut, DrainCut, DrainOther, and DrainOpen.
+	DrainStarts     int64
+	DrainComplete   bool
+	DrainRequests   int64
+	DrainServed     int64
+	DrainRefused    int64
+	DrainTimedOut   int64
+	DrainCut        int64
+	DrainOther      int64
+	DrainOpen       obs.Gauge
+	DrainTxTimedOut int64
+	DrainTxCut      int64
+	DrainIdleClosed int64
+	DrainLateLends  int64
+	ReqCut          int64
+	TxCut           int64
+	ClientsByPhase  [NumClientPhases]int64
+	WorkInProgress  int64
 }
 
 // Check enforces exact counter conservation and capacity invariants on s.
@@ -222,6 +242,9 @@ func (s Snapshot) Check() error {
 		errs = append(errs, fmt.Errorf("queue depth %d above its cap %d", s.Queued.Value, s.QueueCap))
 	}
 	if err := s.retryConserved(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := s.drainConserved(); err != nil {
 		errs = append(errs, err)
 	}
 	if s.RelayHighWater > s.RelayCap {

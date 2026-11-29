@@ -18,6 +18,7 @@ const (
 	tClientIdleTx
 	tAdmission
 	tCoalesce
+	tDrain
 )
 
 type timer struct {

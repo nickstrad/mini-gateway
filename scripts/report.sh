@@ -17,6 +17,18 @@
 # A SQL file whose `-- requires:` line names metrics of more than one component compares the
 # proxy's numbers with an independent record (workload, fakepg, loadgen): an ORACLE check,
 # listed in section 6. One naming a single component is an ASSERTION, listed in section 5.
+# A scenario's SQL files also see the variable run_files: the run.csv paths of that scenario's
+# runs, for the files that read merge.csv beside run.csv (the fleet scenarios' merge.sql).
+#
+# A run that holds more than one instance (run.csv `instances` above 1, or more than one `instance`
+# in metrics.csv) adds section 4.10, the fleet section: for each such run a table of headline metrics
+# (engine requests received, completed and shed, refused fast while draining, clients cut, database
+# connections open at the peak; pool dials), one column per instance from its last flush, the fleet
+# value combined as obs.Merge does (sum for counters, max for high-water marks) and the value of the
+# merge.csv the run wrote beside its files, when it has one. Two checks join the verdict, only when
+# such a run exists: `fleet: instances` (the distinct instances in metrics.csv equal run.csv's
+# `instances`) and `fleet: merge` (merge.csv agrees with the SQL merge, label row by label row, for
+# those metrics). A report over single-instance runs prints neither, byte for byte as before.
 #
 # Fails closed, never skips: no run directory; a run directory without run.csv, metrics.csv or
 # histograms.csv; a header that is not schema version 1; a row test/analysis/guard.sql rejects;
@@ -74,6 +86,24 @@ table() {
     }'
 }
 
+# fleet_table <run id>: the pipe table of one fleet run from the rows of fleet.sql in $tmp/fleet.
+fleet_table() {
+  awk -F'\t' -v run="$1" '
+    $1 == "V" && $2 == run {
+      if (!($6 in seen) && $6 !~ /^~/) { seen[$6] = 1; cols[++nc] = $6 }
+      if (!($3 in known)) { known[$3] = 1; keys[++nr] = $3 }
+      label[$3] = $4; rule[$3] = $5; val[$3, $6] = $7
+    }
+    END {
+      printf "metric\trule"; for (i = 1; i <= nc; i++) printf "\t%s", cols[i]; printf "\tfleet\tmerge.csv\n"
+      for (r = 1; r <= nr; r++) {
+        k = keys[r]; printf "%s\t%s", label[k], rule[k]
+        for (i = 1; i <= nc; i++) printf "\t%s", val[k, cols[i]]
+        m = val[k, "~merge.csv"]; printf "\t%s\t%s\n", val[k, "~fleet"], (m == "" ? "-" : m)
+      }
+    }' "$tmp/fleet" | table
+}
+
 # ---- duckdb
 duck_ok=0
 if ! command -v duckdb >/dev/null 2>&1; then
@@ -87,8 +117,19 @@ ddb() { duckdb -no-init -batch -bail -list -separator $'\t' -noheader -nullvalue
 
 # narrow <scenario>: the views over that scenario's runs; '' selects every run.
 narrow() {
-  if [ -n "$1" ]; then printf "SET VARIABLE scenario = '%s';\n" "${1//\'/\'\'}"; else echo "SET VARIABLE scenario = NULL;"; fi
+  if [ -n "$1" ]; then
+    printf "SET VARIABLE scenario = '%s';\n" "${1//\'/\'\'}"
+    printf "SET VARIABLE run_files = [%s];\n" "$(scenario_run_files "$1")"
+  else
+    echo "SET VARIABLE scenario = NULL;"
+  fi
   cat "$sections/select.sql"
+}
+
+# scenario_run_files <scenario>: the quoted run.csv paths of that scenario's runs, for the SQL
+# files that read a file beside run.csv (the fleet scenarios' merge.csv).
+scenario_run_files() {
+  awk -F'\t' -v sc="$1" '$1 == sc { gsub(/\047/, "\047\047", $2); printf "%s\047%s\047", sep, $2; sep = ", " }' "$tmp/scenarios"
 }
 
 # preamble <dir>...: the views over the given run directories (read once, by the load).
@@ -393,6 +434,38 @@ if [ $usable = 1 ]; then
   fi
 fi
 
+# The fleet runs (more than one instance): one query in its own session, so a failure of it never
+# touches the other sections. A report over single-instance runs gets no rows and prints nothing.
+fleet_n=0
+FLEET_INSTANCES_CLAIM="every run that holds more than one instance has as many distinct instances in metrics.csv as its run.csv declares"
+FLEET_MERGE_CLAIM="for every fleet run with a merge.csv, the instances' last flushes combined as obs.Merge does (sum, or max for high-water marks), label row by label row, give the merge.csv value of each headline metric of section 4.10"
+if [ $usable = 1 ]; then
+  mkdir "$tmp/nomerge"
+  echo 'run_id,component,metric,kind,merge,tenant,outcome,reason,mode,value' >"$tmp/nomerge/merge.csv"
+  mf="'$tmp/nomerge/merge.csv'"
+  for d in "${complete[@]}"; do [ -f "$d/merge.csv" ] && mf="$mf, '${d//\'/\'\'}/merge.csv'"; done
+  rc=0
+  { narrow ''; printf "SET VARIABLE merge_files = [%s];\n" "$mf"; cat "$sections/fleet.sql"; } | ddb >"$tmp/fleet" || rc=$?
+  if [ $rc != 0 ]; then
+    { echo "DuckDB error:"; sed 's/^/    /' "$tmp/fleet"; } >"$tmp/fleet.err"
+    check "fleet: instances" "$FLEET_INSTANCES_CLAIM" "DuckDB error" "0 failures" FAIL
+    structure_detail "fleet: instances" "$FLEET_INSTANCES_CLAIM" "$tmp/fleet.err"
+  else
+    fleet_n=$(grep -c '^R'$'\t' "$tmp/fleet")
+  fi
+fi
+if [ "$fleet_n" -gt 0 ]; then
+  awk -F'\t' '$1 == "B" && $2 == "instances" { print $4 }' "$tmp/fleet" >"$tmp/fleet.instances"
+  awk -F'\t' '$1 == "B" && $2 == "merge" { print $4 }' "$tmp/fleet" >"$tmp/fleet.merge"
+  n_bad=$(grep -c '' "$tmp/fleet.instances")
+  check "fleet: instances" "$FLEET_INSTANCES_CLAIM" "$((fleet_n - n_bad)) of $fleet_n fleet runs" "$fleet_n of $fleet_n fleet runs" "$(pfc [ "$n_bad" = 0 ])"
+  [ "$n_bad" = 0 ] || structure_detail "fleet: instances" "$FLEET_INSTANCES_CLAIM" "$tmp/fleet.instances"
+  n_merged=$(awk -F'\t' '$1 == "R" && $7 == "yes"' "$tmp/fleet" | grep -c '')
+  n_bad=$(grep -c '' "$tmp/fleet.merge")
+  check "fleet: merge" "$FLEET_MERGE_CLAIM" "$n_bad disagreeing rows over $n_merged merge.csv files; $((fleet_n - n_merged)) fleet runs without one" "0 disagreeing rows" "$(pfc [ "$n_bad" = 0 ])"
+  [ "$n_bad" = 0 ] || structure_detail "fleet: merge" "$FLEET_MERGE_CLAIM" "$tmp/fleet.merge"
+fi
+
 # ---- 1. What the runs prove
 p "# Story report" ""
 p "1. What the runs prove" ""
@@ -404,6 +477,12 @@ for k in "${!v_check[@]}"; do
   case "${v_check[$k]}" in "structure: "*) p "- ${v_check[$k]#structure: }: ${v_claim[$k]}" ;; esac
 done
 p ""
+if [ "$fleet_n" -gt 0 ]; then
+  p "The fleet checks (runs that hold more than one instance, section 4.10):"
+  p "- instances: $FLEET_INSTANCES_CLAIM"
+  p "- merge: $FLEET_MERGE_CLAIM"
+  p ""
+fi
 if [ $usable != 1 ]; then
   p "Scenario claims: not available (no run could be read: see the verdict table)." ""
 else
@@ -496,6 +575,21 @@ else
     cov loadgen-errors "Load tool: error replies by SQLSTATE class (loadgen errors_by_class)" class \
       "Error replies by the two-character SQLSTATE class. Classes that are 0 in every run are left out." 9
   fi
+fi
+
+# ---- 4.10 Fleet runs
+if [ "$fleet_n" -gt 0 ]; then
+  p "4.10 Fleet runs: per instance and merged totals" ""
+  while IFS=$'\t' read -r _ run sc declared seen names hasmerge; do
+    p "Run $run: scenario $sc, $seen instances (${names//,/, }); run.csv says $declared instances$([ "$hasmerge" = yes ] || echo '; no merge.csv beside it')" ""
+    fleet_table "$run" >>"$out"
+    p ""
+  done < <(awk -F'\t' '$1 == "R"' "$tmp/fleet")
+  p "Legend: one row per headline metric, one column per instance, from that instance's last flush. fleet: the instances'"
+  p "values combined the way obs.Merge does: summed for counters, the largest for high-water marks (rule max), label row by"
+  p "label row. merge.csv: the value the test wrote with obs.Merge beside the run, - when the run has none; a value that"
+  p "differs from fleet fails the fleet: merge check. engine refused fast while draining is drain_outcomes with outcome"
+  p "refused_fast; engine clients cut is cut over both outcomes." ""
 fi
 
 # ---- 5 and 6. Failures in full

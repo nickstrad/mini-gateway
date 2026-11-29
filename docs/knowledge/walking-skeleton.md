@@ -82,3 +82,9 @@ Facts a later builder (chunks 6a–13) needs before touching `internal/proxy`,
   1 connection so queueing is common) runs at roughly 130–250 executions per second on vm-1.
   Go's fuzz cache changes how fast a planted bug is found; `fuzz-plant.sh` uses an empty one. Its planted bug is checked by
   `scripts/fuzz-plant.sh`; the minimised input is `test/e2e/testdata/shrunk/queued-vanish.faults`.
+
+## Draining (chunk 13)
+
+The draining input is sequenced now: `EvDraining{On: true}` starts the drain described in
+`fleet-drain.md` (refuse new work, finish accepted work, end at completion or at
+`timeouts.statement + 1s`); the shell posts it on the first SIGTERM or SIGINT.

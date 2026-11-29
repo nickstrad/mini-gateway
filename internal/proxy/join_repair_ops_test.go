@@ -69,6 +69,8 @@ type opsRig struct {
 	sentNow    []proxy.ConnID
 	gotReply   []proxy.ConnID
 	trail      []string
+	onWrite    func(proxy.Action) bool
+	onAction   func(proxy.Action)
 }
 
 type opsMoved struct {
@@ -134,6 +136,11 @@ func (o *opsRig) ev(kind proxy.EventKind, conn proxy.ConnID, data []byte, n int)
 }
 
 func (o *opsRig) take(a []proxy.Action) {
+	if o.onAction != nil {
+		for _, x := range a {
+			o.onAction(x)
+		}
+	}
 	for _, x := range a {
 		switch x.Kind {
 		case proxy.ActClientWrite:
@@ -161,6 +168,9 @@ func (o *opsRig) take(a []proxy.Action) {
 }
 
 func (o *opsRig) dbWrite(x proxy.Action) {
+	if o.onWrite != nil && o.onWrite(x) {
+		return
+	}
 	switch {
 	case o.isRead(x.Data):
 		o.reads[x.Conn] += len(x.Data)

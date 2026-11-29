@@ -12,8 +12,11 @@ import (
 const plantEnv = "MG_FUZZ_PLANT"
 
 func fuzzPlant() proxy.Plant {
-	if os.Getenv(plantEnv) == "queued-vanish" {
+	switch os.Getenv(plantEnv) {
+	case "queued-vanish":
 		return proxy.PlantQueuedVanishKeepsSlot
+	case "drain-unwritten":
+		return proxy.PlantDrainSkipsUnwritten
 	}
 	return 0
 }
@@ -37,6 +40,8 @@ func seedCorpus() [][]sim.Fault {
 		{op(OpSlowRead, 0, 0, 0), op(OpSlowRead, 1, 0, 0), op(OpRead, 2, 0, 5), op(OpVanish, 1, 0, 2), op(OpRead, 0, 0, 2)},
 		{op(OpBegin, 0, 0, 0), op(OpBegin, 1, 0, 0), op(OpWrite, 2, 0, 5), op(OpVanish, 0, 0, 2), op(OpCommit, 1, 0, 2)},
 		{op(OpSlowRead, 2, 0, 0), op(OpBegin, 0, 0, 0), op(OpRead, 1, 0, 5), op(OpVanish, 2, 0, 3), op(OpRollback, 0, 0, 2)},
+		with(op(OpRead, 1, 0, 1), op(OpAdvance, 0, 5, 0), op(OpDrain, 0, 0, 2), op(OpRead, 2, 0, 1), op(OpSlowRead, 0, 0, 1)),
+		with(op(OpBegin, 0, 0, 0), op(OpAdvance, 0, 5, 0), op(OpDrain, 0, 0, 2), op(OpWrite, 0, 0, 1), op(OpCommit, 0, 0, 2)),
 	}
 }
 

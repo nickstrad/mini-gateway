@@ -151,6 +151,7 @@ func (e *Engine) coreRun(acts []pool.Action) {
 
 func (e *Engine) corePump() {
 	acts := e.core.take()
+	e.core.p.Queued(e.seams.Queue.Len())
 	// Report only releasable demand so held-back requests neither dial past the
 	// fair limit nor trigger dial/idle-close cycles while waiting.
 	acts = e.core.p.Demand(e.pnow(), e.releasable(), acts)
@@ -172,6 +173,10 @@ func (e *Engine) poolTimer() {
 }
 
 func (e *Engine) coreExec(a pool.Action) {
+	// Once closing down, only closes may proceed; no dial, cancel, or write may start.
+	if e.closingDown() && a.Kind != pool.ActClose {
+		return
+	}
 	id := ConnID(a.Conn)
 	if a.Kind == pool.ActDial {
 		e.coreDial(id)
@@ -247,6 +252,8 @@ func (e *Engine) closeReason(d *dbConn, r pool.CloseReason) CloseReason {
 		return CloseDBCancelCap
 	case pool.CloseShutdown:
 		return CloseDBShutdown
+	case pool.CloseDrain:
+		return CloseDBDrained
 	}
 	if d.lostReason != CloseNone {
 		return d.lostReason
@@ -571,6 +578,7 @@ func (e *Engine) clientCancel(key pgwire.BackendKey) {
 		delete(e.waiting, t.req.id)
 		e.t.cancel(&t.queueT)
 		e.snap.Queued.Add(-1)
+		e.drainEnded(t.req, false)
 		e.snap.Failed++
 		e.reached(work.No)
 		e.snap.CancelsQueued++
@@ -627,6 +635,7 @@ func (e *Engine) refuseAdmitted() {
 }
 
 func (e *Engine) refuseWaiting(c *client, end RetryEnd) {
+	e.drainEnded(c.req, false)
 	e.coalRefused(c, pgwire.ErrRowBreakerOpen)
 	e.t.cancel(&c.queueT)
 	e.snap.Queued.Add(-1)
@@ -661,6 +670,7 @@ func (e *Engine) idleInTx(c *client) {
 		return
 	}
 	e.snap.IdleInTxRolledBack++
+	e.drainTxTimedOut()
 	e.coreDirty(d, pool.EndIdleInTx, false, true)
 	e.setInTx(c, false)
 	e.snap.NonRequestReplies++
@@ -763,7 +773,7 @@ func (e *Engine) coreAgrees() error {
 	if int64(idle) != e.snap.DBIdle.Value {
 		return fmt.Errorf("%d core connections idle, gauge says %d", idle, e.snap.DBIdle.Value)
 	}
-	if s := e.core.p.Snapshot(); s.Idle.Value != int64(idle) || s.Open.Value+s.Connecting.Value != int64(len(e.coreConns)) {
+	if s := e.core.p.Counts(); s.Idle.Value != int64(idle) || s.Open.Value+s.Connecting.Value != int64(len(e.coreConns)) {
 		return fmt.Errorf("the pool core has %d idle and %d open or connecting, the engine %d idle of %d", s.Idle.Value,
 			s.Open.Value+s.Connecting.Value, idle, len(e.coreConns))
 	}

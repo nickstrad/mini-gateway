@@ -18,9 +18,10 @@ flowchart TB
     E_RELAY["Reply relay"]:::built
     E_FAIL["Failure classifier"]:::built
     E_CLOCK["Deadline table"]:::built
-    E_DRAIN["Drain controller"]:::planned
+    E_DRAIN["Drain controller"]:::built
     E_PUBLISH["Snapshot publisher"]:::built
     E_PROXYSIM["Simulator driver"]:::built
+    E_FLEETSIM["Simulator fleet"]:::built
     E_ADMQ["Admission queue adapter"]:::built
     E_COREPOOL["Pool core adapter"]:::built
     E_RETRY["Retry adapter"]:::built
@@ -90,12 +91,18 @@ flowchart TB
   E_FAIL -->|61| E_SEAMS
   E_CLOCK -->|62| E_PIPELINE
   E_DRAIN -->|63| E_PIPELINE
-  E_PUBLISH -->|64| N_OBS
-  E_PIPELINE -->|65| N_WORK
+  E_TRANSPORT -->|64| E_DRAIN
+  E_DRAIN -->|65| E_SESSIONS
+  E_DRAIN -->|66| E_COREPOOL
+  E_CLOCK -->|67| E_DRAIN
+  E_DRAIN -->|68| E_PUBLISH
+  E_FLEETSIM -->|69| E_PROXYSIM
+  E_FLEETSIM -->|70| N_SIM
+  E_PUBLISH -->|71| N_OBS
+  E_PIPELINE -->|72| N_WORK
   subgraph KEY["Key"]
     KEY_BUILT["Built"]:::built
     KEY_PLANNED["Planned"]:::planned
   end
   classDef built fill:#d9ecd9,stroke:#2e6b34,stroke-width:2px,color:#1c1e21
   classDef planned stroke-width:1px,stroke-dasharray:6 4
-  style SCOPE stroke-dasharray:6 4

@@ -86,6 +86,12 @@ const (
 	CloseDBCleanupFailed
 	// CloseDBCancelCap records a dirty database connection closed because pool.max_cancels was reached.
 	CloseDBCancelCap
+	// CloseClientDrained records an idle or startup client closed when a drain completed cleanly.
+	CloseClientDrained
+	// CloseClientDrainCut records a client with an in-progress request or transaction cut at the drain bound.
+	CloseClientDrainCut
+	// CloseDBDrained records a database connection closed because the instance was draining.
+	CloseDBDrained
 	// NumCloseReasons is the cardinality of CloseReason for fixed-size metric arrays.
 	NumCloseReasons
 )
@@ -95,7 +101,8 @@ var closeNames = [NumCloseReasons]string{"none", "client-gone", "client-terminat
 	"lost-in-transaction", "too-many-clients", "draining", "cancel-request", "connect-failed", "connect-deadline",
 	"connection-lost", "statement-deadline", "client-vanished", "reset-failed", "release-dirty", "unsolicited-bytes",
 	"protocol-violation", "server-fatal", "database-write-stalled", "client-shutdown", "database-shutdown",
-	"idle-in-transaction", "idle-timeout", "lifetime", "check-failed", "no-reply", "cleanup-failed", "cancel-cap"}
+	"idle-in-transaction", "idle-timeout", "lifetime", "check-failed", "no-reply", "cleanup-failed", "cancel-cap",
+	"drained", "drain-cut", "drain"}
 
 // String returns the canonical metric label name for the close reason.
 func (r CloseReason) String() string {
@@ -107,7 +114,8 @@ func (r CloseReason) String() string {
 
 // ClientSide reports whether r classifies a client-leg close rather than a database-leg close.
 func (r CloseReason) ClientSide() bool {
-	return (r >= CloseClientGone && r <= CloseClientCancelRequest) || r == CloseClientShutdown || r == CloseClientIdleInTx
+	return (r >= CloseClientGone && r <= CloseClientCancelRequest) || r == CloseClientShutdown || r == CloseClientIdleInTx ||
+		r == CloseClientDrained || r == CloseClientDrainCut
 }
 
 // ResetPolicy selects the lease-release reset behaviour (decision D8).
@@ -353,7 +361,9 @@ type TimeoutNest struct {
 
 // Nesting returns all timeout nesting constraints checked at config load and
 // rendered into docs/timeout-budget.md.
-func (t Timeouts) Nesting() []TimeoutNest {
+func (t Timeouts) Nesting() []TimeoutNest { return append(t.engineNesting(), t.drainNesting()...) }
+
+func (t Timeouts) engineNesting() []TimeoutNest {
 	n := func(inner, outer string, ik, ok string, iv, ov time.Duration) TimeoutNest {
 		return TimeoutNest{Inner: inner, Outer: outer, InnerKey: ik, OuterKey: ok, InnerValue: iv, OuterValue: ov}
 	}
@@ -393,7 +403,7 @@ func (t Timeouts) Validate() []error {
 	if len(errs) > 0 {
 		return errs
 	}
-	for _, n := range t.Nesting() {
+	for _, n := range t.engineNesting() {
 		if n.InnerValue >= n.OuterValue {
 			errs = append(errs, fmt.Errorf("%w: %s: the %s wait (%s) must end before the %s wait (%s, %s)", ErrConfig,
 				n.InnerKey, n.Inner, n.InnerValue, n.Outer, n.OuterValue, n.OuterKey))

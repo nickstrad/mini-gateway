@@ -38,6 +38,10 @@
 #     (admission.GatePlantNoHeapFix), so at the state cap a newcomer is refused while a state
 #     with no debt is held, or a sweep stops at a root with debt and leaves paid-off states behind
 #     ("after a sweep N states"). Shrunk: TestShrunkGateHeapFixReplays.
+#   FuzzEngineOps (drain): with MG_FUZZ_PLANT=drain-unwritten a drain that begins after a lend
+#     and before the first byte of its reply leaves that request out of the drain's books
+#     (proxy.PlantDrainSkipsUnwritten), so the requests counted since the drain began no longer
+#     equal those open at its start plus those received since. No committed seed reaches it.
 # Every switch is reachable from tests only.
 #
 # Usage: scripts/fuzz-plant.sh
@@ -88,6 +92,7 @@ plant FuzzCoalesceOps internal/coalesce coalesce-leaver-result 'left its flight|
 plant FuzzRetryOps internal/retry retry-withdraw-first 'reference|withdrawn for' withdraw-first || fail=1
 plant FuzzFairnessOps internal/admission fairness-unpop-turn 'the model gives|rounds [0-9]+, model' unpop-turn || fail=1
 plant FuzzLimitOps internal/admission limit-account-after 'time at floor [0-9]+, the model gives' limit-account-after || fail=1
+plant FuzzEngineOps test/e2e drain-unwritten 'drain: [0-9]+ requests counted since the drain began' drain-unwritten || fail=1
 plant FuzzRateGateOps internal/admission gate-heap-fix 'the reference model gives|out of order|after a sweep [0-9]+ states' gate-heap-fix || fail=1
 [ "$fail" = 0 ] || exit 1
 note=$(printf '%s; ' "${notes[@]}")

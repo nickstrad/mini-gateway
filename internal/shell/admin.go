@@ -97,10 +97,7 @@ func (s *Shell) Health() obs.Health {
 		h.State = obs.StateDegraded
 		h.Checks = append(h.Checks, obs.CheckResult{Name: obs.CheckCollector, State: obs.StateDegraded, Reason: notPublishedYet})
 	}
-	l := obs.CheckResult{Name: CheckListener, State: obs.StateOK, Reason: listenerUpReason}
-	if !s.listenerUp.Load() {
-		l.State, l.Reason = obs.StateFailed, listenerDownReason
-	}
+	l := s.listenerCheck()
 	h.Checks = append(h.Checks, l)
 	h.State = max(h.State, l.State)
 	return h
@@ -117,14 +114,16 @@ func (s *Shell) startAdmin() {
 	s.spawn(func() { _ = srv.Serve(ln) }, nil)
 }
 
-func (s *Shell) stopAdmin() {
+func (s *Shell) stopAdmin(stop context.Context) {
 	if s.admin == nil {
 		if s.cfg.AdminListener != nil {
 			_ = s.cfg.AdminListener.Close()
 		}
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), adminShutdownTimeout)
+	// Derive from stop so a second signal interrupts graceful HTTP shutdown
+	// and falls back to immediate Close instead of waiting out adminShutdownTimeout.
+	ctx, cancel := context.WithTimeout(stop, adminShutdownTimeout)
 	defer cancel()
 	if err := s.admin.Shutdown(ctx); err != nil {
 		_ = s.admin.Close()

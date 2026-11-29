@@ -2,7 +2,7 @@
  "schemaVersion": 1,
  "id": "mini-gateway",
  "title": "mini-gateway — target architecture",
- "revision": "target-approved-2026-11-24-rulings+built-through-chunk-12",
+ "revision": "target-approved-2026-11-24-rulings+built-through-chunk-13",
  "defaultDiagramId": "context",
  "model": {
   "elements": [
@@ -23,7 +23,7 @@
     "id": "operator",
     "kind": "person",
     "name": "Operator",
-    "description": "Runs proxy instances, writes the config file with its static fleet block, reads health and stats (directly or with mgctl), stops an instance with SIGTERM (a plain stop so far; a graceful drain from chunk 13).",
+    "description": "Runs proxy instances, writes the config file with its static fleet block, reads health and stats (directly or with mgctl), and stops an instance with SIGTERM or SIGINT: the first signal drains it, a second stops it at once.",
     "status": "existing",
     "tags": [],
     "plannedNotes": [],
@@ -53,7 +53,7 @@
     "status": "planned",
     "tags": [],
     "plannedNotes": [
-     "Built in chunk 6: a working proxy, the walking skeleton — cmd/mini-gateway terminates client TLS, logs clients in with SCRAM-SHA-256, lends a database connection per transaction, resets it after every lease, queues waiting requests, and serves health, stats and metrics from snapshots. Chunk 6a: the operator tools — the client mgctl, the load generator, the dev stack with its run targets, and the story report. Chunk 8: the admission queues — one bounded queue per tenant with the two CoDel modes, adaptive LIFO, and every shed request answered at once with 53M01. Chunk 7: the pool — connections opened on demand under a hard cap and a creation limit, checked before reuse, cleaned up or closed when a lease ends badly, reset by one of two release policies, client cancels forwarded, one breaker that answers 53M03 while the database is down, and the connection and creation-rate budgets taken from the fleet block. Chunk 9: fairness between tenants — each active tenant has a share of the database connections by its weight, a tenant below its share is served first, and a transaction held open counts against its tenant. Chunk 12: the retry policy — off by default; switched on, the proxy runs a request again at most once, only when nothing of it reached the database, outside a transaction, within a token budget. Chunk 11: read coalescing, on by default (auto, strict joins, keys shared across tenants) — identical reads that fit the safe shape share one database read, and each waiter gets the same reply bytes with its own end marker. Chunk 10: the adaptive limit and the rate gate — the limit on concurrent database work, which the tenants' shares divide, falls by a tenth when statements slow past a threshold, time out or lose their connection, and rises by one per fast completion up to the pool size; a per-tenant rate gate, off unless configured, refuses with 53M02. Not built: the OTLP push, and the rest of the fleet configuration and the drain of N instances."
+     "Built in chunk 6: a working proxy, the walking skeleton — cmd/mini-gateway terminates client TLS, logs clients in with SCRAM-SHA-256, lends a database connection per transaction, resets it after every lease, queues waiting requests, and serves health, stats and metrics from snapshots. Chunk 6a: the operator tools — mgctl, the load generator, the dev stack and the story report. Chunk 8: one bounded queue per tenant with the two CoDel modes and adaptive LIFO; a shed request is answered at once with 53M01. Chunk 7: the pool — connections opened on demand under a hard cap and a creation limit, checked before reuse, cleaned up or closed when a lease ends badly, two release policies, client cancels forwarded, one breaker that answers 53M03 while the database is down. Chunk 9: fairness — each active tenant has a share of the database connections by its weight, and a tenant below its share is served first. Chunk 12: the retry policy, off by default — at most one retry, only when nothing reached the database, outside a transaction, within a token budget. Chunk 11: read coalescing, on by default — identical reads that fit the safe shape share one database read. Chunk 10: the adaptive limit on concurrent database work, and a per-tenant rate gate, off unless configured, that refuses with 53M02. Chunk 13: the fleet configuration and the graceful drain — the fleet's budgets are divided by fleet.instances at load; a file whose budget does not fit the database's limit, or whose waits do not end inside the drain bound, is refused; the first SIGTERM or SIGINT drains an instance (new work refused with 53M05, accepted work finished within the statement deadline plus one second, then exit); three instances are measured in docs/fleet-guarantees.md. Not built: the OTLP push."
     ],
     "docIds": [],
     "sourceIds": [
@@ -178,7 +178,7 @@
     "id": "c-shell",
     "kind": "container",
     "name": "Shell and binary",
-    "description": "cmd/mini-gateway and internal/shell. The binary (-config, -check, -verifier) and the goroutine shell: the client listener, one reader and one writer goroutine per connection, one bounded mailbox into the engine's goroutine, a bounded write queue per connection, a deadline on every socket operation, TLS on both legs with crypto/tls (it reads exactly the 8 bytes of a client's first packet, upgrades the socket when the engine says so and buffers nothing across the upgrade), TCP keepalive on the database sockets by config, each cancel request sent on a database connection of its own, a short write deadline before every close so no close can wait, the admin listener on its own port, the collector with its JSON, Prometheus and CSV adapters, and signal handling: SIGTERM or SIGINT stops the process (a plain stop so far; the graceful drain is chunk 13). Makes no decisions: it posts events to the engine and performs the actions the engine returns.",
+    "description": "cmd/mini-gateway and internal/shell. The binary (-config, -check, -verifier) and the goroutine shell: the client listener, one reader and one writer goroutine per connection, one bounded mailbox into the engine's goroutine, a bounded write queue per connection, a deadline on every socket operation, TLS on both legs with crypto/tls (it reads exactly the 8 bytes of a client's first packet, upgrades the socket when the engine says so and buffers nothing across the upgrade), TCP keepalive on the database sockets by config, each cancel request sent on a database connection of its own, a short write deadline before every close so no close can wait, the admin listener on its own port, the collector with its JSON, Prometheus and CSV adapters, and signal handling. The first SIGTERM or SIGINT drains: the shell tells the engine, publishes at once and closes the client listener only, so health stays 200 and reads degraded. It exits when the engine reports the drain ended, after the last replies are written, or at the drain bound on its own clock. A second signal stops at once. Makes no decisions: it posts events to the engine and performs the actions the engine returns.",
     "status": "existing",
     "tags": [],
     "plannedNotes": [],
@@ -213,12 +213,10 @@
     "id": "c-engine",
     "kind": "container",
     "name": "Engine",
-    "description": "internal/proxy. One single-threaded, sans-I/O state machine per instance: events in, actions out. Holds the client and database connection tables and the request pipeline with its stage seams. The simulator and the shell drive this same code; its test package proxysim is the simulator's driver.",
-    "status": "planned",
+    "description": "internal/proxy. One single-threaded, sans-I/O state machine per instance: events in, actions out. Holds the client and database connection tables, the request pipeline with its stage seams and the drain sequence. The simulator and the shell drive this same code; its test package proxysim is the simulator's driver.",
+    "status": "existing",
     "tags": [],
-    "plannedNotes": [
-     "Built in chunk 6 (internal/proxy, internal/proxy/proxysim): every component drawn here except one part — the drain sequence (chunk 13). Chunk 7 put the pool core behind the pool, breaker and release seams (corepool.go) and chunk 8 the admission queues behind the queue seam (admission.go). Chunk 9 installed the fair dispatcher on those queues and reports every lease start and end to it (fairness.go). Chunk 12 put the retry policy behind the retry seam (retry.go); a granted retry re-enters at the queue stage. Chunk 11 put the flight table behind the coalescer seam (coalesce.go): the coalesce stage, the stored reply written to every waiter, and the join with chunks 9 and 12 (a flight is charged to the tenant its owner was queued under; a flight lost with nothing reached is retried once for the whole flight; a held flight promoted while the breaker is open is refused). Chunk 10 put the rate gate's core behind the rate gate seam and reports every forwarded statement, with its one outcome, to the adaptive limit (limit.go), and joined them with chunks 11 and 12 (a shared read is one statement and one latency sample; a retried refused write is a lost connection and then a second statement; a retry or a flight's owner held back by a lowered limit asks for no connection; a retry is not gated twice)."
-    ],
+    "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
      "plan"
@@ -232,14 +230,12 @@
     "kind": "container",
     "name": "Engine",
     "description": "Neighbour in a component view: stands for the container `c-engine`.",
-    "status": "planned",
+    "status": "existing",
     "tags": [
      "external",
      "neighbour"
     ],
-    "plannedNotes": [
-     "Built in chunk 6 (internal/proxy, internal/proxy/proxysim): every component drawn here except one part — the drain sequence (chunk 13). Chunk 7 put the pool core behind the pool, breaker and release seams (corepool.go) and chunk 8 the admission queues behind the queue seam (admission.go). Chunk 9 installed the fair dispatcher on those queues and reports every lease start and end to it (fairness.go). Chunk 12 put the retry policy behind the retry seam (retry.go); a granted retry re-enters at the queue stage. Chunk 11 put the flight table behind the coalescer seam (coalesce.go): the coalesce stage, the stored reply written to every waiter, and the join with chunks 9 and 12 (a flight is charged to the tenant its owner was queued under; a flight lost with nothing reached is retried once for the whole flight; a held flight promoted while the breaker is open is refused). Chunk 10 put the rate gate's core behind the rate gate seam and reports every forwarded statement, with its one outcome, to the adaptive limit (limit.go), and joined them with chunks 11 and 12 (a shared read is one statement and one latency sample; a retried refused write is a lost connection and then a second statement; a retry or a flight's owner held back by a lowered limit asks for no connection; a retry is not gated twice)."
-    ],
+    "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
      "plan"
@@ -361,7 +357,7 @@
     "id": "c-pool",
     "kind": "container",
     "name": "Pool",
-    "description": "internal/pool. Hard-capped database connections opened on demand, a creation limiter, leases with two release policies, a check before reuse, the one breaker, the dirty-connection table, cancels. A deterministic core with no Postgres types and no I/O: every call takes the time and returns actions (dial, check, cancel, roll back, reset, close, refuse the queued requests), and it owns every pool deadline. Its tests check it against a reference model and with the fuzz target FuzzPoolOps.",
+    "description": "internal/pool. Hard-capped database connections opened on demand, a creation limiter, leases with two release policies, a check before reuse, the one breaker, the dirty-connection table, cancels. A deterministic core with no Postgres types and no I/O: every call takes the time and returns actions (dial, check, cancel, roll back, reset, close, refuse the queued requests), and it owns every pool deadline. While the instance drains it closes idle connections and opens none once nothing waits. Its tests check it against a reference model and with the fuzz target FuzzPoolOps.",
     "status": "existing",
     "tags": [],
     "plannedNotes": [],
@@ -470,7 +466,7 @@
     "status": "planned",
     "tags": [],
     "plannedNotes": [
-     "Built in chunks 1 and 3 to 12: everything except the OTLP push adapter (chunk 15) and the health rule for draining (chunk 13). Since chunk 6 the shell creates a collector in the real process, with the engine, wire and classifier sources, and serves the outputs over HTTP. The binary attaches the JSON, Prometheus and CSV adapters; the log-line adapter is attached only by the scenario flush harness. Chunk 6a: the story report, and the load generator's metrics in the catalog. Chunk 7: the pool source with the health rule for the breaker. Chunk 8: the admission source with the health rule for shedding, and the head-to-head table. Chunk 9: the fairness metrics in the admission source, totals and per tenant, with no new health rule. Chunk 12: the retry source and the engine's retry metrics, with no new health rule. Chunk 11: the coalescer source, the engine's coalesce metrics, and the health rule coalescer, which is always ok. Chunk 10: the limit and gate metrics in the admission source, gate arrivals, allows and refusals per tenant, and the health rule limit."
+     "Built in chunks 1 and 3 to 13: everything except the OTLP push adapter (chunk 15). Since chunk 6 the shell creates a collector in the real process, with the engine, wire and classifier sources, and serves the outputs over HTTP. The binary attaches the JSON, Prometheus and CSV adapters; the log-line adapter is attached only by the scenario flush harness. Chunk 6a: the story report, and the load generator's metrics in the catalog. Chunk 7: the pool source with the health rule for the breaker. Chunk 8: the admission source with the health rule for shedding, and the head-to-head table. Chunk 9: the fairness metrics in the admission source, totals and per tenant, with no new health rule. Chunk 12: the retry source and the engine's retry metrics, with no new health rule. Chunk 11: the coalescer source, the engine's coalesce metrics, and the health rule coalescer, which is always ok. Chunk 10: the limit and gate metrics in the admission source, gate arrivals, allows and refusals per tenant, and the health rule limit. Chunk 13: the fleet settings source, the engine's drain metrics and the health rule draining, the fleet run of the scenario flush harness, the fleet assertions, and the fleet section of the story report."
     ],
     "docIds": [],
     "sourceIds": [
@@ -491,7 +487,7 @@
      "neighbour"
     ],
     "plannedNotes": [
-     "Built in chunks 1 and 3 to 12: everything except the OTLP push adapter (chunk 15) and the health rule for draining (chunk 13). Since chunk 6 the shell creates a collector in the real process, with the engine, wire and classifier sources, and serves the outputs over HTTP. The binary attaches the JSON, Prometheus and CSV adapters; the log-line adapter is attached only by the scenario flush harness. Chunk 6a: the story report, and the load generator's metrics in the catalog. Chunk 7: the pool source with the health rule for the breaker. Chunk 8: the admission source with the health rule for shedding, and the head-to-head table. Chunk 9: the fairness metrics in the admission source, totals and per tenant, with no new health rule. Chunk 12: the retry source and the engine's retry metrics, with no new health rule. Chunk 11: the coalescer source, the engine's coalesce metrics, and the health rule coalescer, which is always ok. Chunk 10: the limit and gate metrics in the admission source, gate arrivals, allows and refusals per tenant, and the health rule limit."
+     "Built in chunks 1 and 3 to 13: everything except the OTLP push adapter (chunk 15). Since chunk 6 the shell creates a collector in the real process, with the engine, wire and classifier sources, and serves the outputs over HTTP. The binary attaches the JSON, Prometheus and CSV adapters; the log-line adapter is attached only by the scenario flush harness. Chunk 6a: the story report, and the load generator's metrics in the catalog. Chunk 7: the pool source with the health rule for the breaker. Chunk 8: the admission source with the health rule for shedding, and the head-to-head table. Chunk 9: the fairness metrics in the admission source, totals and per tenant, with no new health rule. Chunk 12: the retry source and the engine's retry metrics, with no new health rule. Chunk 11: the coalescer source, the engine's coalesce metrics, and the health rule coalescer, which is always ok. Chunk 10: the limit and gate metrics in the admission source, gate arrivals, allows and refusals per tenant, and the health rule limit. Chunk 13: the fleet settings source, the engine's drain metrics and the health rule draining, the fleet run of the scenario flush harness, the fleet assertions, and the fleet section of the story report."
     ],
     "docIds": [],
     "sourceIds": [
@@ -505,12 +501,10 @@
     "id": "c-config",
     "kind": "container",
     "name": "Configuration",
-    "description": "internal/config. The config file (JSON), the client_tls and backend_tls blocks, the queue block (the rule and its times, the capacities, adaptive LIFO), the pool keys (connect cap, idle timeout, lifetime, jitter, the check, the cancel cap), the lease keys (reset: always or on-switch; reseed), the breaker keys, the backend keys (TCP keepalive, server keepalive, the path's idle limit), the fairness block (a default weight and a weight per tenant), the limit block (the adaptive limit's floor, latency threshold, maximum step and minimum interval), the rate_gate block (a rate per second for the fleet, a burst, a cap on tenant states), the retry block (the policy, the budget's cap and its floor), the coalesce block (mode, key scope, join mode, the caps on flights, waiters and reply bytes, the do-not-share time and size, hot keys), the static fleet block (instance count N; fleet budgets divided by N), load-time validation that fails closed and names the key, warnings for risky settings, and the config fingerprint.",
-    "status": "planned",
+    "description": "internal/config. The config file (JSON), the client_tls and backend_tls blocks, the queue block (the rule and its times, the capacities, adaptive LIFO), the pool keys (connect cap, idle timeout, lifetime, jitter, the check, the cancel cap), the lease keys (reset: always or on-switch; reseed), the breaker keys, the backend keys (TCP keepalive, server keepalive, the path's idle limit), the fairness block (a default weight and a weight per tenant), the limit block (the adaptive limit's floor, latency threshold, maximum step and minimum interval), the rate_gate block (a rate per second for the fleet, a burst, a cap on tenant states), the retry block (the policy, the budget's cap and its floor), the coalesce block (mode, key scope, join mode, the caps on flights, waiters and reply bytes, the do-not-share time and size, hot keys), the static fleet block (the instance count N, at most 4,096, the connection budget, the creation rate and the database's connection limit), the division by N at load, rounded down, of the connection budget, the creation rate, the retry floor and the gate rate, load-time validation that fails closed and names the key, warnings, and the config fingerprint. Refused at load: a share below 1; a connection budget that with the reserve of 3 does not fit the database's limit; a queue, idle-in-transaction, client-write, clean-up or reset wait that does not end inside the drain bound (timeouts.statement plus one second). Warned: every remainder of a division, budget left unused, and cancel connections that do not fit beside the reserve. The fleet block is read once, at load; the engine and the shell never see it.",
+    "status": "existing",
     "tags": [],
-    "plannedNotes": [
-     "Built in chunk 6 (internal/config): the JSON config file with its defaults, validation that fails closed and names the key (the timeout nesting too), the client_tls and backend_tls blocks, the config fingerprint, and the fleet block parsed and checked (pool.connections must fit fleet.backend_connections / fleet.instances, and the fleet total must fit the database's limit with a reserve). Chunk 7 (pool.go): the pool, lease, breaker, backend and timeout keys; an omitted pool.connections and the creation rate are the fleet's figures divided by the instance count, rounded down and never zero (a total below the instance count is refused, a remainder is a warning). Chunk 8 (queue.go): the queue keys rule (timeout or control-law only), target, interval, tenant_capacity, max_tenants, lifo and lifo_hold. Chunk 9 (fairness.go): default_weight and weights, 1 to 1,000, at most 4,096 entries, a tenant named twice refused. Chunk 12 (retry.go): policy (off or pre-forward-once; default off), bucket_cap (per instance, default 100) and floor (for the fleet, default 10, divided by fleet.instances; with the policy on, below one token per instance or above the cap is refused). Chunk 11 (coalesce.go): mode (auto, off or hinted), key_scope (all-tenants or tenant) and join (strict or relaxed), each defaulting to its first value, the five caps and hot_keys; all-tenants with lease.reset on-switch is refused while coalescing is on. Chunk 10 (limit.go): the limit keys floor (default 2, or pool.connections if less), threshold (default 100 ms, or half of timeouts.statement if less; below timeouts.statement), max_step (default 8) and min_interval (default 100 ms), with no key that turns the adaptive limit off; the rate_gate keys rate_per_s (for the fleet, divided by fleet.instances, rounded down; unset means no gate; less than 1 per instance is refused, a remainder is a warning), burst (default 1, not divided) and max_tenants (default 4,096). Not built: the full fleet block (chunk 13)."
-    ],
+    "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
      "plan"
@@ -524,14 +518,12 @@
     "kind": "container",
     "name": "Configuration",
     "description": "Neighbour in a component view: stands for the container `c-config`.",
-    "status": "planned",
+    "status": "existing",
     "tags": [
      "external",
      "neighbour"
     ],
-    "plannedNotes": [
-     "Built in chunk 6 (internal/config): the JSON config file with its defaults, validation that fails closed and names the key (the timeout nesting too), the client_tls and backend_tls blocks, the config fingerprint, and the fleet block parsed and checked (pool.connections must fit fleet.backend_connections / fleet.instances, and the fleet total must fit the database's limit with a reserve). Chunk 7 (pool.go): the pool, lease, breaker, backend and timeout keys; an omitted pool.connections and the creation rate are the fleet's figures divided by the instance count, rounded down and never zero (a total below the instance count is refused, a remainder is a warning). Chunk 8 (queue.go): the queue keys rule (timeout or control-law only), target, interval, tenant_capacity, max_tenants, lifo and lifo_hold. Chunk 9 (fairness.go): default_weight and weights, 1 to 1,000, at most 4,096 entries, a tenant named twice refused. Chunk 12 (retry.go): policy (off or pre-forward-once; default off), bucket_cap (per instance, default 100) and floor (for the fleet, default 10, divided by fleet.instances; with the policy on, below one token per instance or above the cap is refused). Chunk 11 (coalesce.go): mode (auto, off or hinted), key_scope (all-tenants or tenant) and join (strict or relaxed), each defaulting to its first value, the five caps and hot_keys; all-tenants with lease.reset on-switch is refused while coalescing is on. Chunk 10 (limit.go): the limit keys floor (default 2, or pool.connections if less), threshold (default 100 ms, or half of timeouts.statement if less; below timeouts.statement), max_step (default 8) and min_interval (default 100 ms), with no key that turns the adaptive limit off; the rate_gate keys rate_per_s (for the fleet, divided by fleet.instances, rounded down; unset means no gate; less than 1 per instance is refused, a remainder is a warning), burst (default 1, not divided) and max_tenants (default 4,096). Not built: the full fleet block (chunk 13)."
-    ],
+    "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
      "plan"
@@ -550,7 +542,7 @@
      "test"
     ],
     "plannedNotes": [
-     "Built in chunks 1, 2 and 4: every component drawn here — the kernel (internal/sim), simnet, simtest, the toy protocol (simtoy), cmd/mgsim, the fake Postgres, the simulated clients, the test client, the simulated TLS handshake (simtls), the scenario world with its five direct baselines (clients straight at the fake, no proxy) and the fidelity runner, and scripts/tier-r.sh. Since chunk 6 the engine runs on it, through the engine's own test package internal/proxy/proxysim. Not built: no synthetic workload drives the cores (the four cores built so far, the pool, admission, the retry policy and the coalescer, are driven by their own reference-model tests and through the engine)."
+     "Built in chunks 1, 2 and 4: every component drawn here — the kernel (internal/sim), simnet, simtest, the toy protocol (simtoy), cmd/mgsim, the fake Postgres, the simulated clients, the test client, the simulated TLS handshake (simtls), the scenario world with its five direct baselines (clients straight at the fake, no proxy) and the fidelity runner, and scripts/tier-r.sh. Since chunk 6 the engine runs on it, through the engine's own test package internal/proxy/proxysim. Not built: no synthetic workload drives the cores (the four cores built so far, the pool, admission, the retry policy and the coalescer, are driven by their own reference-model tests and through the engine). Chunk 13 changed no package here: the three-instance world is the engine's test package proxysim (the simulator fleet on the engine diagram)."
     ],
     "docIds": [],
     "sourceIds": [
@@ -571,7 +563,7 @@
      "neighbour"
     ],
     "plannedNotes": [
-     "Built in chunks 1, 2 and 4: every component drawn here — the kernel (internal/sim), simnet, simtest, the toy protocol (simtoy), cmd/mgsim, the fake Postgres, the simulated clients, the test client, the simulated TLS handshake (simtls), the scenario world with its five direct baselines (clients straight at the fake, no proxy) and the fidelity runner, and scripts/tier-r.sh. Since chunk 6 the engine runs on it, through the engine's own test package internal/proxy/proxysim. Not built: no synthetic workload drives the cores (the four cores built so far, the pool, admission, the retry policy and the coalescer, are driven by their own reference-model tests and through the engine)."
+     "Built in chunks 1, 2 and 4: every component drawn here — the kernel (internal/sim), simnet, simtest, the toy protocol (simtoy), cmd/mgsim, the fake Postgres, the simulated clients, the test client, the simulated TLS handshake (simtls), the scenario world with its five direct baselines (clients straight at the fake, no proxy) and the fidelity runner, and scripts/tier-r.sh. Since chunk 6 the engine runs on it, through the engine's own test package internal/proxy/proxysim. Not built: no synthetic workload drives the cores (the four cores built so far, the pool, admission, the retry policy and the coalescer, are driven by their own reference-model tests and through the engine). Chunk 13 changed no package here: the three-instance world is the engine's test package proxysim (the simulator fleet on the engine diagram)."
     ],
     "docIds": [],
     "sourceIds": [
@@ -591,7 +583,7 @@
      "test"
     ],
     "plannedNotes": [
-     "Built in chunk 6 (test/e2e): the scenario harness — a scenario is written once and runs in both tiers; 21 tier S scenarios, 14 tier R tests, the canaries and ablations, the operation fuzz target FuzzEngineOps, and make chaos. Chunk 6a: the load generator (cmd/loadgen, internal/loadgen); the seeded mgctl model test in both tiers; a tier R test of the run targets. Chunk 8: the admission world with the head-to-head scenarios (four arms, three loads), anti-bufferbloat with recovery for both rules, the first burst after idle, two canaries, a tier R overload test. Chunk 7: the pool scenarios (22, among them the hard cap under 1,000 clients, the reconnection storm, the database restart and cancel); a relay that injects the path faults; their canaries and ablations; five tier R pool tests. Chunk 9: the fairness scenarios — a noisy neighbour at 10× capacity beside a quiet tenant, 41 tenants with one flooder, a tenant holding transactions open, their canaries, a tier R noisy-neighbour test. Chunk 12: the retry scenarios — the retry storm and a kill sweep, each with the policy off, on and the test-only retry-everything ablation; the storm with unequal tenant weights; a tier R retry-storm test. Chunk 11: the coalescer scenarios (27, each with a replay and an ablation arm that must fail), among them the hot key with 1,000 identical reads in both join modes, writes never shared, cancel 99 of 100, read-your-own-write and the caps; six tier R coalescer tests. Chunk 10: the limit scenarios — a noisy neighbour at 5,000/s beside a quiet tenant through a 200 ms database stall under both queue rules, with its static-limit ablation; the limit's fall and recovery under a calm load; the stall under the binary's defaults; the rate gate on, off and in front of the coalescer; re-runs of three earlier scenarios with the full stack; two tier R tests, the stall and headline 3 (32 tier R tests in all). Not built: make bench (scripts/bench.sh answers \"not built yet\"; chunk 14)."
+     "Built in chunk 6 (test/e2e): the scenario harness — a scenario is written once and runs in both tiers; 21 tier S scenarios, 14 tier R tests, the canaries and ablations, the operation fuzz target FuzzEngineOps, and make chaos. Chunk 6a: the load generator (cmd/loadgen, internal/loadgen); the seeded mgctl model test in both tiers; a tier R test of the run targets. Chunk 8: the admission world with the head-to-head scenarios (four arms, three loads), anti-bufferbloat with recovery, the first burst after idle. Chunk 7: the 22 pool scenarios (among them the hard cap under 1,000 clients, the reconnection storm, the database restart, cancel) and a relay that injects the path faults. Chunk 9: the fairness scenarios — a noisy neighbour at 10× capacity, 41 tenants with one flooder, a tenant holding transactions open. Chunk 12: the retry storm and a kill sweep, each with the policy off, on and the retry-everything ablation. Chunk 11: the 27 coalescer scenarios, each with a replay and an ablation arm that must fail, among them the hot key with 1,000 identical reads in both join modes. Chunk 10: the limit scenarios — a noisy neighbour through a 200 ms database stall under both queue rules with its static-limit ablation, the stall under the binary's defaults, the rate gate on and off. Chunk 13: the three-instance scenarios on one simulator with one fake Postgres and clients that spread their connections — the reconnection storm, the cold start, the hot key, a tenant pinned to one instance, the rate gate, the retry storm, the database stall, one instance killed at 80% load, the rolling restart with drain, results equal to the direct run — the steady-state run with tenant churn, the generator of docs/fleet-guarantees.md, and three tier R fleet tests with three real processes. Each chunk added canaries, ablation arms and tier R tests: 36 tier R tests in all. Not built: make bench (scripts/bench.sh answers \"not built yet\"; chunk 14)."
     ],
     "docIds": [],
     "sourceIds": [
@@ -612,7 +604,7 @@
      "neighbour"
     ],
     "plannedNotes": [
-     "Built in chunk 6 (test/e2e): the scenario harness — a scenario is written once and runs in both tiers; 21 tier S scenarios, 14 tier R tests, the canaries and ablations, the operation fuzz target FuzzEngineOps, and make chaos. Chunk 6a: the load generator (cmd/loadgen, internal/loadgen); the seeded mgctl model test in both tiers; a tier R test of the run targets. Chunk 8: the admission world with the head-to-head scenarios (four arms, three loads), anti-bufferbloat with recovery for both rules, the first burst after idle, two canaries, a tier R overload test. Chunk 7: the pool scenarios (22, among them the hard cap under 1,000 clients, the reconnection storm, the database restart and cancel); a relay that injects the path faults; their canaries and ablations; five tier R pool tests. Chunk 9: the fairness scenarios — a noisy neighbour at 10× capacity beside a quiet tenant, 41 tenants with one flooder, a tenant holding transactions open, their canaries, a tier R noisy-neighbour test. Chunk 12: the retry scenarios — the retry storm and a kill sweep, each with the policy off, on and the test-only retry-everything ablation; the storm with unequal tenant weights; a tier R retry-storm test. Chunk 11: the coalescer scenarios (27, each with a replay and an ablation arm that must fail), among them the hot key with 1,000 identical reads in both join modes, writes never shared, cancel 99 of 100, read-your-own-write and the caps; six tier R coalescer tests. Chunk 10: the limit scenarios — a noisy neighbour at 5,000/s beside a quiet tenant through a 200 ms database stall under both queue rules, with its static-limit ablation; the limit's fall and recovery under a calm load; the stall under the binary's defaults; the rate gate on, off and in front of the coalescer; re-runs of three earlier scenarios with the full stack; two tier R tests, the stall and headline 3 (32 tier R tests in all). Not built: make bench (scripts/bench.sh answers \"not built yet\"; chunk 14)."
+     "Built in chunk 6 (test/e2e): the scenario harness — a scenario is written once and runs in both tiers; 21 tier S scenarios, 14 tier R tests, the canaries and ablations, the operation fuzz target FuzzEngineOps, and make chaos. Chunk 6a: the load generator (cmd/loadgen, internal/loadgen); the seeded mgctl model test in both tiers; a tier R test of the run targets. Chunk 8: the admission world with the head-to-head scenarios (four arms, three loads), anti-bufferbloat with recovery, the first burst after idle. Chunk 7: the 22 pool scenarios (among them the hard cap under 1,000 clients, the reconnection storm, the database restart, cancel) and a relay that injects the path faults. Chunk 9: the fairness scenarios — a noisy neighbour at 10× capacity, 41 tenants with one flooder, a tenant holding transactions open. Chunk 12: the retry storm and a kill sweep, each with the policy off, on and the retry-everything ablation. Chunk 11: the 27 coalescer scenarios, each with a replay and an ablation arm that must fail, among them the hot key with 1,000 identical reads in both join modes. Chunk 10: the limit scenarios — a noisy neighbour through a 200 ms database stall under both queue rules with its static-limit ablation, the stall under the binary's defaults, the rate gate on and off. Chunk 13: the three-instance scenarios on one simulator with one fake Postgres and clients that spread their connections — the reconnection storm, the cold start, the hot key, a tenant pinned to one instance, the rate gate, the retry storm, the database stall, one instance killed at 80% load, the rolling restart with drain, results equal to the direct run — the steady-state run with tenant churn, the generator of docs/fleet-guarantees.md, and three tier R fleet tests with three real processes. Each chunk added canaries, ablation arms and tier R tests: 36 tier R tests in all. Not built: make bench (scripts/bench.sh answers \"not built yet\"; chunk 14)."
     ],
     "docIds": [],
     "sourceIds": [
@@ -741,7 +733,7 @@
     "id": "e-pipeline",
     "kind": "component",
     "name": "Request pipeline",
-    "description": "The fixed order every request takes: classify, reject list, draining, breaker, rate gate, coalesce, queue, lease, forward, release. Each stage is counted as passed or refused, and each refusal is answered with its error-contract row: while the breaker is open, 53M03 at once and no dial; from the rate gate, when a rate is configured, 53M02 for a tenant over its rate. A queued request has a wait deadline, the outer bound whatever the queue rule; a request the queue sheds is answered at once with 53M01. At the coalesce stage (through the coalescer adapter) a shareable request leads a shared read, waits on one, passes on unshared, or is refused 53M04; only the request that owns a shared read goes on to the queue. A request waits in one of two places, its tenant's queue or a shared read: a checkout that cannot lend leaves it in the queue, and so does a request the fair dispatcher holds back; while one is held back the dispatch is tried once more at the end of every event. A request is queued, checked out and lent under the tenant it arrived with, which it keeps when a shared read passes to another client. Statements inside an open transaction skip from the reject list straight to forward on the connection the client already holds. A request the retry policy grants a retry re-enters at the queue stage: the stages before it are not run again, so it is not gated twice. Every forward, a retry's too, is reported to the adaptive limit.",
+    "description": "The fixed order every request takes: classify, reject list, draining, breaker, rate gate, coalesce, queue, lease, forward, release. Each stage is counted as passed or refused, and each refusal is answered with its error-contract row: while the instance drains, 53M05 for new work from a client that holds no connection, which is closed after the reply; while the breaker is open, 53M03 at once and no dial; from the rate gate, when a rate is configured, 53M02 for a tenant over its rate. A queued request has a wait deadline, the outer bound whatever the queue rule; a request the queue sheds is answered at once with 53M01. At the coalesce stage (through the coalescer adapter) a shareable request leads a shared read, waits on one, passes on unshared, or is refused 53M04; only the request that owns a shared read goes on to the queue. A request waits in one of two places, its tenant's queue or a shared read: a checkout that cannot lend leaves it in the queue, and so does a request the fair dispatcher holds back; while one is held back the dispatch is tried once more at the end of every event. A request is queued, checked out and lent under the tenant it arrived with, which it keeps when a shared read passes to another client. Statements inside an open transaction skip from the reject list straight to forward on the connection the client already holds. A request the retry policy grants a retry re-enters at the queue stage: the stages before it are not run again, so it is not gated twice. Every forward, a retry's too, is reported to the adaptive limit. Once a drain has ended or a stop has begun, nothing is lent and nothing is forwarded.",
     "status": "existing",
     "tags": [],
     "plannedNotes": [],
@@ -816,7 +808,7 @@
     "id": "e-clock",
     "kind": "component",
     "name": "Deadline table",
-    "description": "Every wait the engine has, as deadlines on the clock passed in with each event: one heap, and the next wake-up time returned as an action. The admission queues' next deadline is one timer in it, the pool core's next deadline another, and the coalescer's a third. Timers due at or before an event's time fire before the event is processed, so whatever arrives at the instant of its deadline is late.",
+    "description": "Every wait the engine has, as deadlines on the clock passed in with each event: one heap, and the next wake-up time returned as an action. The admission queues' next deadline is one timer in it, the pool core's next deadline another, and the coalescer's a third. Timers due at or before an event's time fire before the event is processed, so whatever arrives at the instant of its deadline is late. While the instance drains, the drain bound is one more timer; a deadline due at the same instant fires before it, so that request is timed out, not cut.",
     "status": "existing",
     "tags": [],
     "plannedNotes": [],
@@ -831,12 +823,10 @@
     "id": "e-drain",
     "kind": "component",
     "name": "Drain controller",
-    "description": "Sequences shutdown: stop admitting, finish transactions in progress within a bound, close idle connections, exit.",
-    "status": "planned",
+    "description": "internal/proxy/drain.go. Sequences the graceful drain. The draining event starts it, once: the draining stage refuses new work with 53M05, every request already inside the proxy is flagged as accepted, the pool core is told to drain, and one timer is armed at the drain bound, timeouts.statement plus one second. Accepted work finishes by its ordinary exits; the queue rule and every deadline stay in force, so it can still be shed or timed out. The drain ends when nothing is queued, in flight, waiting on a shared read, inside a transaction, pending a retry or lent, and with the pool core no database or cancel connection is open; the idle clients and those in startup are then closed. At the bound every client with work outstanding is closed and counted cut. From that end on nothing is lent, written to the database or dialed, and Drained() says so; the driver reads it after every step. Every flagged request ends in exactly one class: served, refused fast, timed out, cut or other. Transactions held open with no statement running are counted apart, and so is every client closed with work outstanding by any stop. The engine's invariants check the flags against the open gauge and refuse a connection lent to a request received after the drain began; its quiesce check refuses a request still flagged or a bound still armed.",
+    "status": "existing",
     "tags": [],
-    "plannedNotes": [
-     "Built in chunk 6 (internal/proxy: the EvDraining input, gates in lease.go, Shutdown in engine.go): while the draining input is on, new work from a client outside a transaction is refused with 53M05 and that client is closed after the reply (unit-tested; nothing in the binary sets it yet); and a plain stop that closes every client and connection. Not built: the sequence — finish transactions in progress within a bound, close idle connections, exit (chunk 13)."
-    ],
+    "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
      "plan"
@@ -848,7 +838,7 @@
     "id": "e-publish",
     "kind": "component",
     "name": "Snapshot publisher",
-    "description": "Snapshot(): the engine's counters as one plain struct — clients, requests by stage and outcome, replies by row, leases, resets, relay, connections, cancels, retries, requests waiting on shared reads and what the coalesce stage did, three histograms — with its conservation check (accepted = completed + failed + shed + queued + in flight + waiting on a shared read), beside the wire, classifier, reply, pool, admission, retry and coalescer snapshots the engine holds. On a publish event the engine returns a publish action; its driver then has the collector read the snapshots, between events.",
+    "description": "Snapshot(): the engine's counters as one plain struct — clients, requests by stage and outcome, replies by row, leases, resets, relay, connections, cancels, retries, requests waiting on shared reads and what the coalesce stage did, three histograms — with its conservation check (accepted = completed + failed + shed + queued + in flight + waiting on a shared read), beside the wire, classifier, reply, pool, admission, retry and coalescer snapshots the engine holds. Since chunk 13 also the drain: whether it is on and complete, the requests since it began by class with those still open, the transactions it ended, the idle clients it closed, the clients cut at any stop, the clients by phase and the work in progress, with a second conservation check (requests since the drain began = the five classes + open; refused fast = the 53M05 replies). On a publish event the engine returns a publish action; its driver then has the collector read the snapshots, between events.",
     "status": "existing",
     "tags": [],
     "plannedNotes": [],
@@ -863,7 +853,24 @@
     "id": "e-proxysim",
     "kind": "component",
     "name": "Simulator driver",
-    "description": "internal/proxy/proxysim. The engine on the simulator: accepts and dials on simulated streams, keeps the same read rule as the shell, plays the simulated TLS handshake on both legs, reports writes and refused writes, sends a cancel request on a simulated connection of its own, and registers the engine's invariants, quiesce check and state with the simulator. Its World builds the simulator, the network, the fake Postgres and the engine for a scenario.",
+    "description": "internal/proxy/proxysim. The engine on the simulator: accepts and dials on simulated streams, keeps the same read rule as the shell, plays the simulated TLS handshake on both legs, reports writes and refused writes, sends a cancel request on a simulated connection of its own, and registers the engine's invariants, quiesce check and state with the simulator. Its World builds the simulator, the network, the fake Postgres and the engine for a scenario. A driver can be given a name, so several run on one simulator. It can be killed (listener closed, every socket reset, later events dropped), drained (listener closed, the draining event posted, a callback when the engine reports the drain ended) and stopped.",
+    "status": "existing",
+    "tags": [
+     "test"
+    ],
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "parentId": "c-engine",
+    "technology": "Go"
+   },
+   {
+    "id": "e-fleetsim",
+    "kind": "component",
+    "name": "Simulator fleet",
+    "description": "internal/proxy/proxysim (fleet.go). N simulator drivers, each with its own engine, config and address, on one simulator, one network and one fake Postgres: the three-instance world. Nothing connects the engines to each other. Registers the invariant proxysim.fleet, checked after every event: the engines' open and connecting database connections sum to at most the fleet budget, and the fake holds no more than the budget beside the engines' cancel connections. Kills an instance and restarts it as a new driver, refusing while the database still holds the dead one's connections. Records the fleet's peak. A relay can stand between the engines and the fake.",
     "status": "existing",
     "tags": [
      "test"
@@ -895,7 +902,7 @@
     "id": "e-corepool",
     "kind": "component",
     "name": "Pool core adapter",
-    "description": "internal/proxy/corepool.go. Puts the pool core behind the pool, breaker and release-policy seams and performs the actions the core returns: dial, the empty-query check, a cancel request, ROLLBACK, the reset with its re-seed, close, and refusing the queued requests with 53M03. It reports back every result, loss and lease end, drains a cancelled statement's reply, tells the core how many waiting requests the fair dispatcher would release now (a request held back opens no connection), and arms one timer at the core's next deadline. A client's cancel request goes to the connection that client holds; for a request still queued, or waiting on a shared read, the client gets 57014 at once. A breaker refusal of a queued request that owns a shared read answers every waiter on it 53M03. A client idle inside a transaction past its deadline gets FATAL 25P03 and its connection is rolled back, reset and reused. The engine's invariants require every connection's phase to agree with the core after every event.",
+    "description": "internal/proxy/corepool.go. Puts the pool core behind the pool, breaker and release-policy seams and performs the actions the core returns: dial, the empty-query check, a cancel request, ROLLBACK, the reset with its re-seed, close, and refusing the queued requests with 53M03. It reports back every result, loss and lease end, drains a cancelled statement's reply, tells the core how many waiting requests the fair dispatcher would release now (a request held back opens no connection), and arms one timer at the core's next deadline. A client's cancel request goes to the connection that client holds; for a request still queued, or waiting on a shared read, the client gets 57014 at once. A breaker refusal of a queued request that owns a shared read answers every waiter on it 53M03. A client idle inside a transaction past its deadline gets FATAL 25P03 and its connection is rolled back, reset and reused. The engine's invariants require every connection's phase to agree with the core after every event. While the instance drains it also tells the core the queue length, so idle connections close once nothing waits; once a drain has ended or a stop has begun it performs only the core's closes.",
     "status": "existing",
     "tags": [],
     "plannedNotes": [],
@@ -925,7 +932,7 @@
     "id": "e-coal",
     "kind": "component",
     "name": "Coalescer adapter",
-    "description": "internal/proxy/coalesce.go. Puts the flight table behind the coalescer seam and its flight-table extension. At the coalesce stage it asks the core and acts on the verdict: lead (the request owns a new flight and goes on to its tenant's queue), follow or hold (the client waits on the flight, with no queue place and no connection; a held flight goes to the queue when the running read of its key ends), pass (on unshared) or refuse (53M04 at the waiter cap, before acceptance). It stores the owner's reply and reports the bytes to the core. When the reply ends, the owner gets the stored bytes and the database's end marker, and every follower the same bytes and an end marker of its own. Past the reply cap, or when the reply leaves a transaction open, the followers get 53M04 and the owner alone gets the reply. A flight that fails, is shed or is refused by the breaker answers every waiter once with the same row. A waiter's own cancel is answered 57014 and touches nobody else. When the owner leaves and others wait, its queue place or its lease passes to a waiter; when the last waiter leaves a running read, the cancel goes to the database as without coalescing. It arms one timer at the core's next deadline: at a flight deadline a queued owner is shed through the admission queue (53M01 to every waiter) and a running one takes the statement-deadline path (its row to every waiter). A held flight promoted while the breaker is not closed is refused 53M03 with all its waiters, never queued; none is promoted during a stop. The engine's invariants require every client on a flight to agree with the core and the timer to be armed at the core's next deadline; its quiesce check requires an empty table and no timer.",
+    "description": "internal/proxy/coalesce.go. Puts the flight table behind the coalescer seam and its flight-table extension. At the coalesce stage it asks the core and acts on the verdict: lead (the request owns a new flight and goes on to its tenant's queue), follow or hold (the client waits on the flight, with no queue place and no connection; a held flight goes to the queue when the running read of its key ends), pass (on unshared) or refuse (53M04 at the waiter cap, before acceptance). It stores the owner's reply and reports the bytes to the core. When the reply ends, the owner gets the stored bytes and the database's end marker, and every follower the same bytes and an end marker of its own. Past the reply cap, or when the reply leaves a transaction open, the followers get 53M04 and the owner alone gets the reply. A flight that fails, is shed or is refused by the breaker answers every waiter once with the same row. A waiter's own cancel is answered 57014 and touches nobody else. When the owner leaves and others wait, its queue place or its lease passes to a waiter; when the last waiter leaves a running read, the cancel goes to the database as without coalescing. It arms one timer at the core's next deadline: at a flight deadline a queued owner is shed through the admission queue (53M01 to every waiter) and a running one takes the statement-deadline path (its row to every waiter). A held flight promoted while the breaker is not closed is refused 53M03 with all its waiters, never queued; none is promoted during a stop or once a drain has ended. The engine's invariants require every client on a flight to agree with the core and the timer to be armed at the core's next deadline; its quiesce check requires an empty table and no timer.",
     "status": "existing",
     "tags": [],
     "plannedNotes": [],
@@ -1503,7 +1510,22 @@
     "id": "p-snap",
     "kind": "component",
     "name": "Pool snapshot",
-    "description": "Snapshot(): the caps; open, connecting, idle, lent, checking, cleaning, resetting and suspect, with peaks; dials, failures and waits for the creation rate; closes by reason; checkouts, exhaustion events, lends as is, tenant switches; lease ends and dirty-table outcomes by kind; resets by cause and outcome, re-seeds; checks by result; cancels; breaker state, transitions, trials and failures; lease-time and idle-age histograms. Its check holds the cap and the conservation laws (every dial, checkout, check and cancel ends in exactly one outcome).",
+    "description": "Snapshot(): the caps; open, connecting, idle, lent, checking, cleaning, resetting and suspect, with peaks; dials, failures and waits for the creation rate; closes by reason; checkouts, exhaustion events, lends as is, tenant switches; lease ends and dirty-table outcomes by kind; resets by cause and outcome, re-seeds; checks by result; cancels; breaker state, transitions, trials and failures; whether it is draining; lease-time and idle-age histograms. Its check holds the cap and the conservation laws (every dial, checkout, check and cancel ends in exactly one outcome).",
+    "status": "existing",
+    "tags": [],
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "parentId": "c-pool",
+    "technology": "Go"
+   },
+   {
+    "id": "p-drain",
+    "kind": "component",
+    "name": "Drain switch",
+    "description": "internal/pool/drain.go. Drain and Undrain turn it on and off. While it is on and nothing waits (no demand, and the engine's queue is empty) every idle connection is closed with the reason drain, a released connection is reset and then closed instead of going idle, and no dial and no half-open trial starts. While work still waits the pool lends and dials as before. An invariant refuses an idle connection kept while draining with nothing waiting. The reference model covers the drain; the fuzz target does not decode it.",
     "status": "existing",
     "tags": [],
     "plannedNotes": [],
@@ -2122,12 +2144,10 @@
     "id": "o-health",
     "kind": "component",
     "name": "Health",
-    "description": "Three states, the worst over a table of named rules, with a reason per rule and a JSON body. The collector rule: degraded before the first publish, and while the latest publish had metric errors or an adapter's export failed. Other rules: degraded while shedding, while the breaker is open, at the limit's floor, or draining; failed only when this instance cannot work (its client listener is down). A database outage is degraded. The coalescer rule is always ok: a refusal at one of its caps is per request.",
-    "status": "planned",
+    "description": "Three states, the worst over a table of named rules, with a reason per rule and a JSON body. The collector rule: degraded before the first publish, and while the latest publish had metric errors or an adapter's export failed. Other rules: degraded while shedding, while the breaker is open, at the limit's floor, or draining; failed only when this instance cannot work (its client listener is down). A database outage is degraded. A listener closed for a drain is degraded, not failed, so /healthz answers 200 while the instance drains. The coalescer rule is always ok: a refusal at one of its caps is per request.",
+    "status": "existing",
     "tags": [],
-    "plannedNotes": [
-     "Built in chunks 3, 6, 7, 8, 10 and 11. Chunk 3 (internal/obs: health.go): the three states, the rule table (overall state is the worst rule), the collector rule and the JSON body. Chunk 6: the rule database (internal/obs/enginesrc: degraded while no database connection is usable and the last connect failed) and the rule listener (internal/shell: failed while the client listener is down). Chunk 7: the rule breaker (internal/obs/poolsrc: degraded while the breaker is open or half-open). Chunk 8: the rule admission (internal/obs/admsrc: degraded while a tenant queue shed within the last interval). Chunk 11: the rule coalescer (internal/obs/coalsrc: always ok; its reason states how many requests wait on flights). Chunk 10: the rule limit (internal/obs/admsrc: degraded while the adaptive limit is at its floor below its ceiling). Not built: the rule for draining (chunk 13)."
-    ],
+    "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
      "plan"
@@ -2261,7 +2281,22 @@
     "id": "o-enginesrc",
     "kind": "component",
     "name": "Engine source mapping",
-    "description": "internal/obs/enginesrc. The metric declarations of component engine and the mapping to points from two snapshots: the engine's, and the shell's (mailbox depth and peak, goroutines, readers and writers, deadlines; names shell_...). Labels are outcome, reason and mode; no tenant label so far. Registers the engine's wire, classifier, pool, admission, retry and coalescer sources beside its own. Its retry metrics: failures offered and granted, requests run again, those still pending with their peak, retries by error-contract row, and retried requests by how they ended. Its coalesce metrics: requests waiting on a shared read with their peak, what the coalesce stage did (led, followed, passed), answers from a flight (reply, error, refused), handoffs, held flights promoted and those refused at an open breaker, flights expired, refusals at the waiter cap, and waiters' cancels. Holds the health rule database: degraded while no database connection is usable and the last connect failed or the breaker is not closed; hands on the breaker rule, the admission and limit rules and the coalescer rule with it.",
+    "description": "internal/obs/enginesrc. The metric declarations of component engine and the mapping to points from two snapshots: the engine's, and the shell's (mailbox depth and peak, goroutines, readers and writers, deadlines; names shell_...). Labels are outcome, reason and mode; no tenant label so far. Registers the engine's wire, classifier, pool, admission, retry and coalescer sources beside its own. Its retry metrics: failures offered and granted, requests run again, those still pending with their peak, retries by error-contract row, and retried requests by how they ended. Its coalesce metrics: requests waiting on a shared read with their peak, what the coalesce stage did (led, followed, passed), answers from a flight (reply, error, refused), handoffs, held flights promoted and those refused at an open breaker, flights expired, refusals at the waiter cap, and waiters' cancels. Its drain metrics: draining, drain complete, drains begun, requests since the drain began in total and by class, those still open with their peak, transactions the drain ended, idle clients closed, clients cut at any stop, clients by phase, and work in progress. Holds two health rules. Database: degraded while no database connection is usable and the last connect failed or the breaker is not closed. Draining: degraded while the engine drains. Hands on the breaker rule, the admission and limit rules and the coalescer rule with them.",
+    "status": "existing",
+    "tags": [],
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "parentId": "c-obs",
+    "technology": "Go"
+   },
+   {
+    "id": "o-fleetsrc",
+    "kind": "component",
+    "name": "Fleet settings source",
+    "description": "internal/obs/fleetsrc. The metric declarations of component fleet and the mapping from one plain struct, which the config fills once at load. The fleet's settings — instance count, connection budget, creation rate, the database's limit, the reserve, the cancel cap, retry floor, gate rate — merge by max, so a merged fleet shows each once. This instance's shares of the four divided budgets merge by sum, so the sum can be held against the budget. Gauges with no label. No decision reads them.",
     "status": "existing",
     "tags": [],
     "plannedNotes": [],
@@ -2368,7 +2403,7 @@
     "id": "o-simrun",
     "kind": "component",
     "name": "Scenario flush harness",
-    "description": "internal/obs/simrun. Runs a simulator world scenario, a wire scenario, a classifier scenario, or any run handed its simulator and sources (the end-to-end suite's tier S scenarios), with a collector that publishes on the virtual clock and with the CSV, JSON, Prometheus and log adapters attached, then checks every output against the final snapshot. Its tests run the five direct baselines, every wire scenario and both classifier scenarios twice per seed and compare the files byte for byte.",
+    "description": "internal/obs/simrun. Runs a simulator world scenario, a wire scenario, a classifier scenario, or any run handed its simulator and sources (the end-to-end suite's tier S scenarios), with a collector that publishes on the virtual clock and with the CSV, JSON, Prometheus and log adapters attached, then checks every output against the final snapshot. Its tests run the five direct baselines, every wire scenario and both classifier scenarios twice per seed and compare the files byte for byte. For a fleet scenario it runs one collector per instance on the one simulator and flushes all their snapshots into one run directory, whose run.csv records the instance count.",
     "status": "existing",
     "tags": [
      "test"
@@ -2385,7 +2420,7 @@
     "id": "o-assert",
     "kind": "component",
     "name": "SQL assertions and their runner",
-    "description": "scripts/csv-assert.sh and test/analysis. The runner finds run directories, checks them with guard.sql, loads views.sql and runs each assertion file; a returned row is a violation. Fails closed and never skips. The assertion files check the direct baselines' counts and, for each wire scenario, that startup failures by reason, TLS requests by answer and handshake failures equal what was injected and sent, and for the classifier scenarios that rejects equal the statements sent and the fake Postgres started only what was forwarded. For the end-to-end scenarios of both tiers: conservation per instance, resets against leases ended and, where there is a fault, error-contract replies by row = faults injected; in tier S also proxy completed = workload completed and replies by row = what clients saw. For the admission scenarios: conservation (engine sheds = queue sheds), served-wait bounds, depth, and 53M01 replies = sheds. For the fairness scenarios: in every flush lease starts - ends = in flight = the sum over tenants, at most the limit; the quiet tenant against its run alone; and time at share for a tenant holding transactions. For the retry scenarios: per flush window ten times the retries is at most the first attempts plus the credit carried in; a retried request ends in exactly one way; writes applied never exceed the distinct writes sent, except in the retry-everything arm. For the coalescer scenarios: every offered request, waiter and flight ends in exactly one way; for the hot key, 1 or 2 database reads against 1,000 in the ablation arm of the same seed. For the limit scenarios: the limit never rises inside the stall; direction changes stay under the stated bound; the quiet tenant against its run alone and the static-limit arm; gate refusals per tenant = 53M02 replies. For the pool scenarios: in every flush open + connecting is at most the cap, every dial and checkout has one outcome, nothing is lent at the end, and each scenario's own claim.",
+    "description": "scripts/csv-assert.sh and test/analysis. The runner finds run directories, checks them with guard.sql, loads views.sql and runs each assertion file; a returned row is a violation. Fails closed and never skips. The files check the direct baselines' counts. Wire scenarios: startup failures, TLS requests and handshake failures = what was injected and sent. Classifier scenarios: rejects = the statements sent, and the fake Postgres started only what was forwarded. End-to-end scenarios: conservation per instance, resets against leases ended and error-contract replies by row = faults injected; in tier S also proxy completed = workload completed and replies by row = what clients saw. Admission: engine sheds = queue sheds, served-wait bounds, depth, 53M01 replies = sheds. Fairness: lease starts - ends = in flight = the sum over tenants, at most the limit; the quiet tenant against its run alone; time at share for a tenant holding transactions. Retry: per flush window ten times the retries is at most the first attempts plus the credit carried in; a retried request ends in exactly one way; writes applied never exceed the distinct writes sent, except in the retry-everything arm. Coalescer: every offered request, waiter and flight ends in exactly one way; for the hot key, 1 or 2 database reads against 1,000 in the ablation arm. Limit: the limit never rises inside the stall; direction changes stay under its bound; the quiet tenant against its run alone and the static-limit arm; gate refusals per tenant = 53M02 replies. Pool: open + connecting is at most the cap, every dial and checkout has one outcome, nothing is lent at the end, and each scenario's own claim. Fleet, over the three instances' rows: connections within the fleet budget, dials within the fleet's rate bound, hot-key reads at most N (relaxed) or 2N (strict), requests cut in a rolling restart with drain = 0, size gauges level at three points, and the SQL merge = the fleet merge function's output.",
     "status": "existing",
     "tags": [
      "test"
@@ -2402,7 +2437,7 @@
     "id": "o-report",
     "kind": "component",
     "name": "Story report",
-    "description": "scripts/report.sh and test/analysis/report; make report RUNS=<dirs> or SEEDS=N. Reads the flushed files of any set of runs and prints seven sections for people: what the runs prove, how the data was collected, the inputs, coverage (requests by outcome, replies by error-contract row, statements by class, the load generator's totals), every failed assertion in full, every oracle mismatch in full, and a verdict table that ends in one VERDICT line. Runs each scenario's assertion files and five built-in checks of the load generator's numbers. Fails closed; exits 1 on any failed check; the same runs give byte-identical output. The assertions stay the gate.",
+    "description": "scripts/report.sh and test/analysis/report; make report RUNS=<dirs> or SEEDS=N. Reads the flushed files of any set of runs and prints seven sections for people: what the runs prove, how the data was collected, the inputs, coverage (requests by outcome, replies by error-contract row, statements by class, the load generator's totals), every failed assertion in full, every oracle mismatch in full, and a verdict table that ends in one VERDICT line. Runs each scenario's assertion files and five built-in checks of the load generator's numbers. For runs that hold more than one instance, coverage gains a fleet table (headline metrics per instance and merged) and the verdict two fleet checks: the instance count, and the SQL merge against the run's merge file. Fails closed; exits 1 on any failed check; the same runs give byte-identical output. The assertions stay the gate.",
     "status": "existing",
     "tags": [
      "test"
@@ -2420,7 +2455,7 @@
     "kind": "deploymentNode",
     "name": "Application hosts",
     "description": "Clients of every tenant. They spread their connections over the instances themselves, or through any TCP balancer; we build none.",
-    "status": "planned",
+    "status": "existing",
     "tags": [],
     "plannedNotes": [],
     "docIds": [],
@@ -2434,8 +2469,8 @@
     "id": "d-tier",
     "kind": "deploymentNode",
     "name": "Proxy tier, N = 3",
-    "description": "Three independent mini-gateway processes with the same static config: fleet.instances = 3, so each takes a third of every fleet budget. No instance knows about the others.",
-    "status": "planned",
+    "description": "Three independent mini-gateway processes with the same static config: fleet.instances = 3, so each takes a third of every fleet budget at load. No instance knows about the others: there is no membership, no discovery and no shared store.",
+    "status": "existing",
     "tags": [],
     "plannedNotes": [],
     "docIds": [],
@@ -2449,8 +2484,8 @@
     "id": "d-db",
     "kind": "deploymentNode",
     "name": "Database host",
-    "description": "One Postgres. Its connection limit must cover the fleet budget plus a reserve; config validation checks it.",
-    "status": "planned",
+    "description": "One Postgres. Its connection limit must cover the fleet budget plus a reserve of 3; config validation refuses a file where it does not, and warns when the instances' cancel connections do not fit as well.",
+    "status": "existing",
     "tags": [],
     "plannedNotes": [],
     "docIds": [],
@@ -2467,7 +2502,9 @@
     "description": "Where metrics are scraped or pushed to, and merged across instances.",
     "status": "planned",
     "tags": [],
-    "plannedNotes": [],
+    "plannedNotes": [
+     "The merge happens after a run, over files: the fleet scenarios of chunk 13 merge the instances' flushed CSV rows. Not built: a scraper or Collector reading three running instances (the chain check, chunk 15)."
+    ],
     "docIds": [],
     "sourceIds": [
      "plan"
@@ -2479,8 +2516,8 @@
     "id": "i-spread",
     "kind": "infrastructureNode",
     "name": "Client connections",
-    "description": "500 clients here; each connects to one instance.",
-    "status": "planned",
+    "description": "Each client connects to one instance; after a refusal or a lost connection it connects to another.",
+    "status": "existing",
     "tags": [],
     "plannedNotes": [],
     "docIds": [],
@@ -2494,8 +2531,8 @@
     "id": "i-gw1",
     "kind": "instance",
     "name": "mini-gateway instance 1",
-    "description": "Own engine, pool (fleet budget / 3), queues, flights, limit, retry budget and snapshots. Drains on SIGTERM.",
-    "status": "planned",
+    "description": "Own engine, pool (fleet budget / 3), queues, flights, limit, retry budget and snapshots, under its own instance id. Drains on the first SIGTERM or SIGINT and stops at once on a second.",
+    "status": "existing",
     "tags": [],
     "plannedNotes": [],
     "docIds": [],
@@ -2510,8 +2547,8 @@
     "id": "i-gw2",
     "kind": "instance",
     "name": "mini-gateway instance 2",
-    "description": "Own engine, pool (fleet budget / 3), queues, flights, limit, retry budget and snapshots. Drains on SIGTERM.",
-    "status": "planned",
+    "description": "Own engine, pool (fleet budget / 3), queues, flights, limit, retry budget and snapshots, under its own instance id. Drains on the first SIGTERM or SIGINT and stops at once on a second.",
+    "status": "existing",
     "tags": [],
     "plannedNotes": [],
     "docIds": [],
@@ -2526,8 +2563,8 @@
     "id": "i-gw3",
     "kind": "instance",
     "name": "mini-gateway instance 3",
-    "description": "Own engine, pool (fleet budget / 3), queues, flights, limit, retry budget and snapshots. Drains on SIGTERM.",
-    "status": "planned",
+    "description": "Own engine, pool (fleet budget / 3), queues, flights, limit, retry budget and snapshots, under its own instance id. Drains on the first SIGTERM or SIGINT and stops at once on a second.",
+    "status": "existing",
     "tags": [],
     "plannedNotes": [],
     "docIds": [],
@@ -2542,8 +2579,8 @@
     "id": "i-pg",
     "kind": "infrastructureNode",
     "name": "Postgres 17",
-    "description": "Sees at most the fleet connection budget (for example 3 x 32 = 96), all as one role.",
-    "status": "planned",
+    "description": "Sees at most the fleet connection budget (for example 3 x 32 = 96), all as one role; cancel connections come on top.",
+    "status": "existing",
     "tags": [],
     "plannedNotes": [],
     "docIds": [],
@@ -2560,7 +2597,9 @@
     "description": "Reads each instance's exporters; sums counters, merges histograms, recomputes ratios.",
     "status": "planned",
     "tags": [],
-    "plannedNotes": [],
+    "plannedNotes": [
+     "Built in chunk 13 (test/e2e/c13_merge.go, test/analysis/fleet-*/merge.sql): every fleet scenario flushes each instance's snapshots into one run directory; SQL sums over the instance column are compared with the output of the obs merge function. Not built: a Prometheus or Collector that reads three running instances and sums over the instance label (the chain check, chunk 15)."
+    ],
     "docIds": [],
     "sourceIds": [
      "plan"
@@ -2587,14 +2626,14 @@
     "id": "r-op-gw",
     "sourceId": "operator",
     "targetId": "gw",
-    "label": "Configures the instance and the fleet block; reads health and stats; stops an instance (a plain stop so far; a graceful drain from chunk 13)",
+    "label": "Configures the instance and the fleet block; reads health and stats; drains an instance with one signal and stops it with a second",
     "status": "existing",
     "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
      "plan"
     ],
-    "technology": "Config file, HTTP admin port, SIGTERM"
+    "technology": "Config file, HTTP admin port, SIGTERM or SIGINT"
    },
    {
     "id": "r-gw-pg",
@@ -2678,7 +2717,7 @@
     "id": "c2",
     "sourceId": "operator",
     "targetId": "c-shell",
-    "label": "Reads health, stats and metrics; sends SIGTERM to stop (a plain stop so far; a graceful drain from chunk 13)",
+    "label": "Reads health, stats and metrics; sends SIGTERM or SIGINT: the first drains, a second stops at once",
     "status": "existing",
     "plannedNotes": [],
     "docIds": [],
@@ -3016,7 +3055,7 @@
     "id": "s11",
     "sourceId": "c-e2e",
     "targetId": "c-shell",
-    "label": "Tier R: runs the real binary and drives it with test clients. The load generator logs in as its tenants and sends open-loop load",
+    "label": "Tier R: runs the real binary and drives it with test clients; the fleet tests run three processes of it. The load generator logs in as its tenants and sends open-loop load",
     "status": "existing",
     "plannedNotes": [],
     "docIds": [],
@@ -3094,7 +3133,7 @@
     "id": "s17",
     "sourceId": "c-e2e",
     "targetId": "c-engine",
-    "label": "Tier S: puts the engine between simulated clients and the fake Postgres with proxysim; the operation fuzz target and the canaries set the engine's test-only switches",
+    "label": "Tier S: puts the engine between simulated clients and the fake Postgres with proxysim; the three-instance scenarios run three engines on one simulator; the operation fuzz target and the canaries set the engine's test-only switches",
     "status": "existing",
     "plannedNotes": [],
     "docIds": [],
@@ -4095,7 +4134,7 @@
     "id": "e19",
     "sourceId": "e-drain",
     "targetId": "e-pipeline",
-    "label": "Sets the draining input",
+    "label": "Sets the draining input of the draining stage; once the drain has ended, stops every lend and forward",
     "status": "existing",
     "plannedNotes": [],
     "docIds": [],
@@ -4103,6 +4142,97 @@
      "plan"
     ],
     "technology": "Go"
+   },
+   {
+    "id": "e67",
+    "sourceId": "e-transport",
+    "targetId": "e-drain",
+    "label": "The draining event: from the shell at the first signal, from the simulator driver in a scenario",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Go"
+   },
+   {
+    "id": "e68",
+    "sourceId": "e-drain",
+    "targetId": "e-sessions",
+    "label": "Flags the requests already accepted; closes the idle clients when the drain ends, and the clients with work at the bound",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Go"
+   },
+   {
+    "id": "e69",
+    "sourceId": "e-drain",
+    "targetId": "e-corepool",
+    "label": "Tells the pool core to drain; closes the connections left when the drain ends",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Go"
+   },
+   {
+    "id": "e70",
+    "sourceId": "e-clock",
+    "targetId": "e-drain",
+    "label": "The drain bound was reached",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Go"
+   },
+   {
+    "id": "e71",
+    "sourceId": "e-drain",
+    "targetId": "e-publish",
+    "label": "The drain's state, its class counters and the cut counts",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Go"
+   },
+   {
+    "id": "e72",
+    "sourceId": "e-fleetsim",
+    "targetId": "e-proxysim",
+    "label": "Builds one named driver per engine; kills one and starts its replacement",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Go, test code"
+   },
+   {
+    "id": "e73",
+    "sourceId": "e-fleetsim",
+    "targetId": "n-sim",
+    "label": "One simulator, one network and one fake Postgres for all the engines; registers the fleet invariant",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Go, test code"
    },
    {
     "id": "e20",
@@ -5249,6 +5379,45 @@
     "technology": "Go types"
    },
    {
+    "id": "p21",
+    "sourceId": "n-engine",
+    "targetId": "p-drain",
+    "label": "Drain, when the instance begins to drain; the length of the engine's queue",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Go"
+   },
+   {
+    "id": "p22",
+    "sourceId": "p-drain",
+    "targetId": "p-acct",
+    "label": "Closes the idle connections",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Go"
+   },
+   {
+    "id": "p23",
+    "sourceId": "p-drain",
+    "targetId": "p-create",
+    "label": "No dial while draining with nothing waiting",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Go"
+   },
+   {
     "id": "p18",
     "sourceId": "p-snap",
     "targetId": "n-obs",
@@ -6071,7 +6240,7 @@
     "id": "m18",
     "sourceId": "n-engine",
     "targetId": "s-inv",
-    "label": "The engine's simulator driver registers the engine's invariants (snapshot conservation, one client per lent connection, the pool's and the admission queues' checks) and its quiesce check",
+    "label": "The engine's simulator driver registers the engine's invariants (snapshot conservation, one client per lent connection, the pool's and the admission queues' checks) and its quiesce check, under the driver's name; the simulator fleet registers the fleet budget invariant",
     "status": "existing",
     "plannedNotes": [],
     "docIds": [],
@@ -6227,7 +6396,7 @@
     "id": "m47",
     "sourceId": "n-engine",
     "targetId": "s-fakepg",
-    "label": "The simulator driver's World starts the fake as the engine's database",
+    "label": "The simulator driver's World starts the fake as the engine's database; the simulator fleet starts one fake for all its engines",
     "status": "existing",
     "plannedNotes": [],
     "docIds": [],
@@ -6292,7 +6461,7 @@
     "id": "o1",
     "sourceId": "n-shell",
     "targetId": "o-collector",
-    "label": "Creates it in the real process, attaches the JSON, Prometheus and (when obs.csv.dir is set) CSV adapters, and publishes when the engine returns a publish action: once per interval and at the stop",
+    "label": "Creates it in the real process, attaches the JSON, Prometheus and (when obs.csv.dir is set) CSV adapters, and publishes when the engine returns a publish action, once per interval and at the stop, and at once when a drain begins",
     "status": "existing",
     "plannedNotes": [],
     "docIds": [],
@@ -6370,7 +6539,7 @@
     "id": "o7",
     "sourceId": "n-shell",
     "targetId": "o-health",
-    "label": "Admin listener serves /healthz; adds the rule listener (failed while the client listener is down)",
+    "label": "Admin listener serves /healthz; adds the rule listener (failed while the client listener is down; degraded while it is closed for a drain)",
     "status": "existing",
     "plannedNotes": [],
     "docIds": [],
@@ -7072,7 +7241,7 @@
     "id": "o66",
     "sourceId": "o-enginesrc",
     "targetId": "o-health",
-    "label": "Supplies the rule database",
+    "label": "Supplies the rules database and draining",
     "status": "existing",
     "plannedNotes": [],
     "docIds": [],
@@ -7394,6 +7563,71 @@
     "technology": "Go"
    },
    {
+    "id": "o94",
+    "sourceId": "o-fleetsrc",
+    "targetId": "o-collector",
+    "label": "Gives it one source for component fleet, with its metric declarations",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Go"
+   },
+   {
+    "id": "o95",
+    "sourceId": "o-catalog",
+    "targetId": "o-fleetsrc",
+    "label": "Lists every metric it declares",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Go"
+   },
+   {
+    "id": "o96",
+    "sourceId": "n-config",
+    "targetId": "o-fleetsrc",
+    "label": "Fills its struct from the loaded file: the fleet block and this instance's shares",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Go"
+   },
+   {
+    "id": "o97",
+    "sourceId": "n-shell",
+    "targetId": "o-fleetsrc",
+    "label": "The binary registers the source with the settings of the file it loaded",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Go"
+   },
+   {
+    "id": "o98",
+    "sourceId": "n-e2e",
+    "targetId": "o-fleetsrc",
+    "label": "The fleet scenarios register it for each instance",
+    "status": "planned",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Go test"
+   },
+   {
     "id": "o80",
     "sourceId": "o-h2h",
     "targetId": "duckdb",
@@ -7463,7 +7697,7 @@
     "sourceId": "i-spread",
     "targetId": "i-gw1",
     "label": "About a third of the client connections",
-    "status": "planned",
+    "status": "existing",
     "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
@@ -7476,7 +7710,7 @@
     "sourceId": "i-spread",
     "targetId": "i-gw2",
     "label": "About a third of the client connections",
-    "status": "planned",
+    "status": "existing",
     "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
@@ -7489,7 +7723,7 @@
     "sourceId": "i-spread",
     "targetId": "i-gw3",
     "label": "About a third of the client connections",
-    "status": "planned",
+    "status": "existing",
     "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
@@ -7502,7 +7736,7 @@
     "sourceId": "i-gw1",
     "targetId": "i-pg",
     "label": "At most budget / 3 pooled connections; dials at most rate / 3",
-    "status": "planned",
+    "status": "existing",
     "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
@@ -7515,7 +7749,7 @@
     "sourceId": "i-gw2",
     "targetId": "i-pg",
     "label": "At most budget / 3 pooled connections; dials at most rate / 3",
-    "status": "planned",
+    "status": "existing",
     "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
@@ -7528,7 +7762,7 @@
     "sourceId": "i-gw3",
     "targetId": "i-pg",
     "label": "At most budget / 3 pooled connections; dials at most rate / 3",
-    "status": "planned",
+    "status": "existing",
     "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
@@ -7540,40 +7774,40 @@
     "id": "x7",
     "sourceId": "i-tel",
     "targetId": "i-gw1",
-    "label": "Scrapes this instance's snapshot",
+    "label": "Reads this instance's snapshot",
     "status": "planned",
     "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
      "plan"
     ],
-    "technology": "HTTP admin port"
+    "technology": "HTTP admin port, or its flushed CSV files"
    },
    {
     "id": "x8",
     "sourceId": "i-tel",
     "targetId": "i-gw2",
-    "label": "Scrapes this instance's snapshot",
+    "label": "Reads this instance's snapshot",
     "status": "planned",
     "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
      "plan"
     ],
-    "technology": "HTTP admin port"
+    "technology": "HTTP admin port, or its flushed CSV files"
    },
    {
     "id": "x9",
     "sourceId": "i-tel",
     "targetId": "i-gw3",
-    "label": "Scrapes this instance's snapshot",
+    "label": "Reads this instance's snapshot",
     "status": "planned",
     "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
      "plan"
     ],
-    "technology": "HTTP admin port"
+    "technology": "HTTP admin port, or its flushed CSV files"
    }
   ]
  },
@@ -8177,7 +8411,7 @@
    "id": "deployment",
    "kind": "deployment",
    "title": "Deployment: three instances, one database",
-   "status": "planned",
+   "status": "mixed",
    "nodes": [
     {
      "elementId": "d-clients"
@@ -8350,6 +8584,9 @@
     },
     {
      "elementId": "e-proxysim"
+    },
+    {
+     "elementId": "e-fleetsim"
     },
     {
      "elementId": "e-admq"
@@ -8583,6 +8820,27 @@
     },
     {
      "relationshipId": "e19"
+    },
+    {
+     "relationshipId": "e67"
+    },
+    {
+     "relationshipId": "e68"
+    },
+    {
+     "relationshipId": "e69"
+    },
+    {
+     "relationshipId": "e70"
+    },
+    {
+     "relationshipId": "e71"
+    },
+    {
+     "relationshipId": "e72"
+    },
+    {
+     "relationshipId": "e73"
     },
     {
      "relationshipId": "e20"
@@ -9162,6 +9420,9 @@
      "elementId": "p-snap"
     },
     {
+     "elementId": "p-drain"
+    },
+    {
      "elementId": "n-engine"
     },
     {
@@ -9197,6 +9458,9 @@
      "relationshipId": "p20"
     },
     {
+     "relationshipId": "p21"
+    },
+    {
      "relationshipId": "p6"
     },
     {
@@ -9225,6 +9489,12 @@
     },
     {
      "relationshipId": "p11"
+    },
+    {
+     "relationshipId": "p22"
+    },
+    {
+     "relationshipId": "p23"
     },
     {
      "relationshipId": "p12"
@@ -9983,6 +10253,9 @@
      "elementId": "o-enginesrc"
     },
     {
+     "elementId": "o-fleetsrc"
+    },
+    {
      "elementId": "o-poolsrc"
     },
     {
@@ -10014,6 +10287,9 @@
     },
     {
      "elementId": "n-shell"
+    },
+    {
+     "elementId": "n-config"
     },
     {
      "elementId": "n-e2e"
@@ -10315,6 +10591,21 @@
      "relationshipId": "o93"
     },
     {
+     "relationshipId": "o94"
+    },
+    {
+     "relationshipId": "o95"
+    },
+    {
+     "relationshipId": "o96"
+    },
+    {
+     "relationshipId": "o97"
+    },
+    {
+     "relationshipId": "o98"
+    },
+    {
      "relationshipId": "o80"
     },
     {
@@ -10401,7 +10692,7 @@
    "id": "plan",
    "title": "mini-gateway PLAN.md (approved 2026-11-24)",
    "url": "https://github.com/nickstrad/mini-gateway/blob/main/PLAN.md",
-   "notes": "Target architecture. Built so far: chunks 0–12. Dashed parts are planned. Status existing means the element is in the code; status planned means it is not, or not all of it (see its plannedNotes)."
+   "notes": "Target architecture. Built so far: chunks 0–13. Dashed parts are planned. Status existing means the element is in the code; status planned means it is not, or not all of it (see its plannedNotes)."
   }
  ]
 }

@@ -91,6 +91,7 @@ func shortSkipped() []string {
 			out = append(out, sc.Spec.Name)
 		}
 	}
+	out = append(out, e2e.FleetScenarioNames()...)
 	if !testing.Short() {
 		return out
 	}

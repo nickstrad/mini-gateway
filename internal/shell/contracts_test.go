@@ -35,7 +35,6 @@ func TimeoutBudgetMarkdown() []byte {
 	for _, n := range t.Nesting() {
 		fmt.Fprintf(&b, "| %s | `%s` | %s | %s | `%s` | %s | %v |\n", n.Inner, n.InnerKey, n.InnerValue, n.Outer, n.OuterKey, n.OuterValue, n.InnerValue < n.OuterValue)
 	}
-	b.WriteString("\nNot yet built: drain (chunk 13).\n")
 	return b.Bytes()
 }
 
