@@ -42,6 +42,8 @@ func probe(t *testing.T, f *proxysim.Fleet, i, tenant int) *workload.Probe {
 
 const slow = "SELECT v FROM kv WHERE k = 'slow'"
 
+// TestFleetRunsEnginesSideBySideAndFinishesOnce proves BuildFleet runs multiple proxy
+// instances concurrently against one fakepg server, tracks fleet peak, and quiesces cleanly.
 func TestFleetRunsEnginesSideBySideAndFinishesOnce(t *testing.T) {
 	f := fleet(t, []int{2, 2, 2}, 6, 0)
 	var ps []*workload.Probe
@@ -75,6 +77,8 @@ func TestFleetRunsEnginesSideBySideAndFinishesOnce(t *testing.T) {
 	}
 }
 
+// TestFleetInvariantRefusesMoreThanTheBudgetAndItsPlantMissesIt proves the fleet
+// invariant rejects pooled connections exceeding Budget and FleetPlantSumsOne masks it.
 func TestFleetInvariantRefusesMoreThanTheBudgetAndItsPlantMissesIt(t *testing.T) {
 	for _, plant := range []proxysim.FleetPlant{0, proxysim.FleetPlantSumsOne} {
 		f := fleet(t, []int{2, 2}, 2, plant)
@@ -101,6 +105,9 @@ func TestFleetInvariantRefusesMoreThanTheBudgetAndItsPlantMissesIt(t *testing.T)
 	}
 }
 
+// TestFleetKillResetsEveryConnectionAndRestartServesAgain proves Kill drops all sockets
+// of one instance without moving its engine, refuses Restart until fakepg releases them,
+// and serves again after Restart.
 func TestFleetKillResetsEveryConnectionAndRestartServesAgain(t *testing.T) {
 	f := fleet(t, []int{1, 1}, 2, 0)
 	a := probe(t, f, 0, 0)
@@ -143,6 +150,8 @@ func TestFleetKillResetsEveryConnectionAndRestartServesAgain(t *testing.T) {
 	}
 }
 
+// TestFleetInvariantRefusesADatabaseHoldingMoreThanTheBudget proves the fleet invariant
+// also bounds fakepg.ConnsOpen directly unless DirectClients is enabled.
 func TestFleetInvariantRefusesADatabaseHoldingMoreThanTheBudget(t *testing.T) {
 	for _, direct := range []bool{false, true} {
 		f := fleet(t, []int{1, 1}, 2, 0)

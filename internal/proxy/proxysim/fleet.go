@@ -12,12 +12,15 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/sim/simnet"
 )
 
+// FleetPlant enables fault-injection plants in Fleet invariants for canary tests.
 type FleetPlant uint8
 
 const (
+	// FleetPlantSumsOne makes Fleet.InUse count only the first instance (fleet-budget canary).
 	FleetPlantSumsOne FleetPlant = 1 << iota
 )
 
+// FleetConfig configures a deterministic multi-instance proxy fleet sharing one fakepg server.
 type FleetConfig struct {
 	Seed      int64
 	Scenario  string
@@ -31,12 +34,18 @@ type FleetConfig struct {
 	Plant     FleetPlant
 	Tap       func(sim.Record)
 
+	// DirectClients disables checking fakepg.ConnsOpen against Budget when test clients
+	// connect straight to fakepg (such as direct-comparison arms).
 	DirectClients bool
 
+	// DBAddr overrides the fakepg address engines dial, typically paired with BeforeProxy
+	// to insert a fault-injecting relay between the fleet and the database.
 	DBAddr      string
 	BeforeProxy func(*simnet.Net, *fakepg.Server) error
 }
 
+// Fleet runs N independent proxy harnesses against one simulated database and enforces
+// fleet-wide connection budget invariants after every simulator step.
 type Fleet struct {
 	S       *sim.Sim
 	Net     *simnet.Net
@@ -51,10 +60,14 @@ type Fleet struct {
 	cancels int64
 }
 
+// FleetName returns the simulated network address and harness name for 0-based instance i.
 func FleetName(i int) string { return "proxy-" + strconv.Itoa(i+1) }
 
+// FleetInstance returns the observability instance ID for 0-based instance i.
 func FleetInstance(i int) string { return "sim-" + strconv.Itoa(i+1) }
 
+// BuildFleet constructs a deterministic simulator world with one fakepg server and
+// len(cfg.Engines) independent proxy harnesses, registering the fleet budget invariant.
 func BuildFleet(cfg FleetConfig) (*Fleet, error) {
 	if len(cfg.Engines) == 0 {
 		return nil, errors.New("proxysim: a fleet needs at least one engine")
@@ -131,8 +144,10 @@ func (f *Fleet) dbAddr() string {
 	return f.Fake.Addr()
 }
 
+// Addr returns the simulated listener address for instance i.
 func (f *Fleet) Addr(i int) string { return FleetName(i) }
 
+// Addrs returns the simulated listener addresses for all instances in order.
 func (f *Fleet) Addrs() []string {
 	out := make([]string, len(f.Proxies))
 	for i := range out {
@@ -141,10 +156,15 @@ func (f *Fleet) Addrs() []string {
 	return out
 }
 
+// Live reports whether instance i has not been killed or stopped.
 func (f *Fleet) Live(i int) bool { return !f.Proxies[i].dead }
 
+// Kill abruptly terminates instance i, closing its listener and resetting all sockets.
 func (f *Fleet) Kill(i int) { f.Proxies[i].Kill() }
 
+// Restart launches a fresh harness for a previously killed or stopped instance i at the
+// same address. It refuses to start while fakepg still holds sockets from the dead instance
+// so the replacement cannot briefly exceed the fleet connection budget.
 func (f *Fleet) Restart(i int) error {
 	old := f.Proxies[i]
 	if !old.dead {
@@ -169,6 +189,8 @@ func (f *Fleet) Restart(i int) error {
 	return nil
 }
 
+// InUse returns the sum of pooled (open + connecting) and cancel connections across all
+// live instances.
 func (f *Fleet) InUse() (pooled, cancels int64) {
 	for i, h := range f.Proxies {
 		if f.Cfg.Plant&FleetPlantSumsOne != 0 && i > 0 {
@@ -193,6 +215,8 @@ func (f *Fleet) invariant() error {
 	return f.databaseBound()
 }
 
+// databaseBound independently verifies fakepg's open connection count (excluding
+// out-of-band cancel connections from live and retired instances) stays within Budget.
 func (f *Fleet) databaseBound() error {
 	if f.Cfg.Budget <= 0 || f.Cfg.DirectClients || f.Cfg.Plant&FleetPlantSumsOne != 0 {
 		return nil
@@ -211,10 +235,15 @@ func (f *Fleet) databaseBound() error {
 	return nil
 }
 
+// Peak returns the highest pooled connection count observed across the fleet and the
+// simulated instant it occurred.
 func (f *Fleet) Peak() (int64, sim.Time) { return f.peak, f.peakAt }
 
+// PeakWithCancels returns the highest combined pooled plus cancel connection count observed.
 func (f *Fleet) PeakWithCancels() int64 { return f.cancels }
 
+// Finish runs the simulator until quiet, checks quiescence on live instances, shuts them
+// down, and runs final simulator verification.
 func (f *Fleet) Finish() error {
 	if err := f.S.RunUntilQuiet(); err != nil {
 		return err
@@ -242,8 +271,11 @@ func (f *Fleet) Finish() error {
 	return f.S.Verify()
 }
 
+// Stop gracefully shuts down and quiesces instance i, marking it dead so Restart can replace it.
 func (f *Fleet) Stop(i int) error { return f.Proxies[i].Stop() }
 
+// Generations returns all harnesses that have run at slot i in chronological order,
+// ending with the current instance.
 func (f *Fleet) Generations(i int) []*Harness {
 	var out []*Harness
 	for _, h := range f.gone {

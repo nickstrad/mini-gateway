@@ -37,7 +37,8 @@ type Config struct {
 	Handshake  time.Duration
 	TLSVersion pgwire.TLSVersion
 	Trace      bool
-	Name       string
+	// Name distinguishes multiple harnesses in the same simulator (RNG stream, invariants, state).
+	Name string
 }
 
 // Harness adapts proxy.Engine to simnet listeners, dials, and sim.Sim timers.

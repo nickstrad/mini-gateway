@@ -62,6 +62,8 @@ func queryEach(t *testing.T, f *proxysim.Fleet) {
 	}
 }
 
+// TestFleetEnginesDialTheHookAddressWhenOneIsGiven proves initial and restarted fleet
+// engines dial FleetConfig.DBAddr after BeforeProxy registers its listener.
 func TestFleetEnginesDialTheHookAddressWhenOneIsGiven(t *testing.T) {
 	h := &hop{}
 	f := hopFleet(t, h, hopAddr)
@@ -91,6 +93,7 @@ func TestFleetEnginesDialTheHookAddressWhenOneIsGiven(t *testing.T) {
 	}
 }
 
+// TestFleetWithoutTheHookDialsTheDatabase proves an empty DBAddr dials fakepg directly.
 func TestFleetWithoutTheHookDialsTheDatabase(t *testing.T) {
 	f := hopFleet(t, nil, "")
 	queryEach(t, f)
@@ -99,6 +102,7 @@ func TestFleetWithoutTheHookDialsTheDatabase(t *testing.T) {
 	}
 }
 
+// TestFleetHookErrorFailsTheBuild proves BuildFleet propagates any error returned by BeforeProxy.
 func TestFleetHookErrorFailsTheBuild(t *testing.T) {
 	_, err := proxysim.BuildFleet(proxysim.FleetConfig{Seed: 1, Engines: []proxy.Config{{Connections: 1}},
 		BeforeProxy: func(*simnet.Net, *fakepg.Server) error { return errHook }})

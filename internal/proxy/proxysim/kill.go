@@ -22,10 +22,14 @@ func (c Config) streamLabel() string {
 	return defaultStream + "/" + c.Name
 }
 
+// Name returns the harness's configured name (default "proxy").
 func (h *Harness) Name() string { return h.cfg.name() }
 
+// Dead reports whether the harness has been killed or stopped.
 func (h *Harness) Dead() bool { return h.dead }
 
+// Kill simulates an abrupt process death (SIGKILL): closes the listener, cancels
+// timers, drops queued events, and resets every open client and database socket.
 func (h *Harness) Kill() {
 	if h.dead {
 		return
@@ -52,6 +56,8 @@ func (h *Harness) Kill() {
 	}
 }
 
+// Drain closes the listener, begins draining the engine, and invokes done once
+// Engine.Drained becomes true.
 func (h *Harness) Drain(done func()) {
 	h.onDrain = done
 	h.l.Close()
@@ -67,6 +73,7 @@ func (h *Harness) drained() {
 	done()
 }
 
+// Stop shuts down the engine cleanly, checks quiescence, and marks the harness dead.
 func (h *Harness) Stop() error {
 	h.onDrain = nil
 	h.Shutdown()
