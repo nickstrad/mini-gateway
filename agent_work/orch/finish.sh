@@ -37,5 +37,6 @@ for _ in $(seq 60); do
 done
 echo "finish: CI on GitHub: ${ci:-no run found}"
 [ "$ci" = "completed success" ] || { echo "finish: CI is not green for $sha — the chunk is merged; fix CI before the next chunk" >&2; exit 1; }
+git -C "$wt" checkout -q -- agent_work/adversarial 2>/dev/null || true
 git worktree remove "$wt" && git branch -q -d "$branch"
 echo "finish: $chunk landed at $(git rev-parse --short HEAD)"
