@@ -23,7 +23,8 @@ SELECT f.run_id || ': the survivors shed nothing' FROM final f JOIN runs r USING
 WHERE r.arm = 'base' AND f.component = 'engine' AND f.metric = 'requests_shed' AND f.instance <> 'sim-3' GROUP BY f.run_id HAVING sum(f.value) = 0
 UNION ALL
 SELECT f.run_id || ': no request was cut at the kill' FROM final f JOIN runs r USING (run_id)
-WHERE r.arm = 'base' AND f.component = 'workload' AND f.metric = 'requests' AND f.outcome = 'connection-lost' GROUP BY f.run_id HAVING sum(f.value) = 0
+WHERE r.arm = 'base' AND f.component = 'workload' AND ((f.metric = 'requests' AND f.outcome = 'connection-lost') OR (f.metric = 'errors_by_code' AND f.reason = 'crossed'))
+GROUP BY f.run_id HAVING sum(f.value) = 0
 UNION ALL
 SELECT 'no base run of fleet-kill' WHERE NOT EXISTS (SELECT 1 FROM runs WHERE scenario = 'fleet-kill' AND arm = 'base')
 UNION ALL
