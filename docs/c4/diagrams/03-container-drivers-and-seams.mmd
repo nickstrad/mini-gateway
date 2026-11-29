@@ -10,14 +10,14 @@ flowchart TB
     C_MGCTL["Operator client (mgctl)<br/>cmd/mgctl"]:::built
     C_DEV["Dev stack and run targets"]:::built
     C_SHELL["Shell and binary<br/>cmd/mini-gateway"]:::built
-    C_ENGINE["Engine<br/>internal/proxy"]:::planned
+    C_ENGINE["Engine<br/>internal/proxy"]:::built
     C_PGWIRE["Wire layer<br/>internal/pgwire"]:::planned
     C_WORK["Work vocabulary<br/>internal/work"]:::built
     C_ADM["Admission<br/>internal/admission"]:::built
     C_POOL["Pool<br/>internal/pool"]:::built
     C_COAL["Coalescer<br/>internal/coalesce"]:::built
     C_RETRY["Retry policy<br/>internal/retry"]:::built
-    C_CONFIG["Configuration<br/>internal/config"]:::planned
+    C_CONFIG["Configuration<br/>internal/config"]:::built
   end
   C_SHELL -->|1| C_ENGINE
   C_ENGINE -->|2| C_SIM

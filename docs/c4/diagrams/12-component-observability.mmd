@@ -1,6 +1,7 @@
 flowchart TB
-  N_ENGINE["Engine"]:::planned
+  N_ENGINE["Engine"]:::built
   N_SHELL["Shell and binary"]:::built
+  N_CONFIG["Configuration"]:::built
   N_E2E["End-to-end suite and load generator"]:::planned
   N_MGCTL["Operator client (mgctl)"]:::built
   N_SIM["Simulator harness"]:::planned
@@ -24,7 +25,7 @@ flowchart TB
     O_COLLECTOR["Collector"]:::built
     O_ADAPTER["Adapter interface"]:::built
     O_MERGE["Fleet merge"]:::built
-    O_HEALTH["Health"]:::planned
+    O_HEALTH["Health"]:::built
     O_PROM["Prometheus text exporter"]:::built
     O_JSON["JSON stats exporter"]:::built
     O_CSV["CSV flush adapter"]:::built
@@ -34,6 +35,7 @@ flowchart TB
     O_WIRESRC["Wire source mapping"]:::built
     O_CLSSRC["Classifier source mapping"]:::built
     O_ENGINESRC["Engine source mapping"]:::built
+    O_FLEETSRC["Fleet settings source"]:::built
     O_POOLSRC["Pool source mapping"]:::built
     O_RETRYSRC["Retry source mapping"]:::built
     O_COALSRC["Coalescer source mapping"]:::built
@@ -131,9 +133,14 @@ flowchart TB
   O_ENGINESRC -->|85| O_COALSRC
   O_CATALOG -->|86| O_COALSRC
   O_COALSRC -->|87| O_HEALTH
-  O_H2H -->|88| DUCKDB
-  O_H2H -->|89| CSVFILES
-  O_H2H -->|90| N_E2E
+  O_FLEETSRC -->|88| O_COLLECTOR
+  O_CATALOG -->|89| O_FLEETSRC
+  N_CONFIG -->|90| O_FLEETSRC
+  N_SHELL -->|91| O_FLEETSRC
+  N_E2E -.->|92| O_FLEETSRC
+  O_H2H -->|93| DUCKDB
+  O_H2H -->|94| CSVFILES
+  O_H2H -->|95| N_E2E
   subgraph KEY["Key"]
     KEY_BUILT["Built"]:::built
     KEY_PLANNED["Planned"]:::planned
