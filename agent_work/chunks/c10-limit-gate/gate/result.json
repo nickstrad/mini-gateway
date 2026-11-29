@@ -1,0 +1,189 @@
+{
+  "chunk": "c10-limit-gate",
+  "sha": "13a721ae4fef6747560bcf022b4f836807000226",
+  "dirty_tree": false,
+  "stage": "final",
+  "partial": false,
+  "only": "",
+  "overall": "pass",
+  "counts_for_landing": true,
+  "go_version": "go version go1.26.8 linux/amd64",
+  "duckdb_version": "v1.5.5 (Variegata) d8cdaa33fd",
+  "started": "2026-11-29T09:26:01Z",
+  "finished": "2026-11-29T12:34:38Z",
+  "seconds": 11317,
+  "comment_baseline": "none",
+  "preprose_commit": "e84ce70b9914f6b1a6bd7a2bb4e9ddf93161ad67",
+  "short": false,
+  "sweep_seeds": 200,
+  "fuzz_seconds": 20,
+  "fuzz_rate_floor": 100,
+  "fuzz_max_retries": 2,
+  "fuzz_targets": 24,
+  "fuzz_seed_sweeps": 2,
+  "fuzz_retries": 0,
+  "skip_not_built": [],
+  "checks": [
+    {
+      "gate": "G0",
+      "check": "tools",
+      "status": "pass",
+      "seconds": 1,
+      "note": ""
+    },
+    {
+      "gate": "G0",
+      "check": "gofmt",
+      "status": "pass",
+      "seconds": 1,
+      "note": ""
+    },
+    {
+      "gate": "G0",
+      "check": "build",
+      "status": "pass",
+      "seconds": 1,
+      "note": ""
+    },
+    {
+      "gate": "G0",
+      "check": "vet",
+      "status": "pass",
+      "seconds": 2,
+      "note": ""
+    },
+    {
+      "gate": "G0",
+      "check": "tools-vet",
+      "status": "pass",
+      "seconds": 0,
+      "note": ""
+    },
+    {
+      "gate": "G0",
+      "check": "tools-test",
+      "status": "pass",
+      "seconds": 3,
+      "note": ""
+    },
+    {
+      "gate": "G0",
+      "check": "tidy",
+      "status": "pass",
+      "seconds": 1,
+      "note": ""
+    },
+    {
+      "gate": "G1",
+      "check": "detlint",
+      "status": "pass",
+      "seconds": 2,
+      "note": "32 package patterns"
+    },
+    {
+      "gate": "G1",
+      "check": "importlint",
+      "status": "pass",
+      "seconds": 1,
+      "note": ""
+    },
+    {
+      "gate": "G1",
+      "check": "boundlint",
+      "status": "pass",
+      "seconds": 3,
+      "note": ""
+    },
+    {
+      "gate": "G1",
+      "check": "paniccheck",
+      "status": "pass",
+      "seconds": 0,
+      "note": ""
+    },
+    {
+      "gate": "G2",
+      "check": "astdiff",
+      "status": "pass",
+      "seconds": 1,
+      "note": "code compared with pre-prose commit e84ce70b9914f6b1a6bd7a2bb4e9ddf93161ad67"
+    },
+    {
+      "gate": "G3",
+      "check": "unit",
+      "status": "pass",
+      "seconds": 1735,
+      "note": ""
+    },
+    {
+      "gate": "G3",
+      "check": "counted",
+      "status": "pass",
+      "seconds": 4,
+      "note": "-tags clscount -run Linearly: 5 tests passed"
+    },
+    {
+      "gate": "G3",
+      "check": "race",
+      "status": "pass",
+      "seconds": 159,
+      "note": "8 package patterns under the race detector"
+    },
+    {
+      "gate": "G4",
+      "check": "markers",
+      "status": "pass",
+      "seconds": 0,
+      "note": "4 not-built markers, compared with baseline e4b7307af02ba0e6fc0b03b1153988fe0ed55abc and the history of HEAD"
+    },
+    {
+      "gate": "G4",
+      "check": "sweep",
+      "status": "pass",
+      "seconds": 3217,
+      "note": "200 seeds per scenario from 1, tests matching ^TestScenario"
+    },
+    {
+      "gate": "G5",
+      "check": "fuzz",
+      "status": "pass",
+      "seconds": 566,
+      "note": "24 fuzz targets, 20s each: 22 fuzz, 2 seed-sweep (floor 100/s), 0 without a rate, 0 unclassified, 0 retried"
+    },
+    {
+      "gate": "G6",
+      "check": "tier-r",
+      "status": "pass",
+      "seconds": 564,
+      "note": "Postgres 17.11 (Debian 17.11-1.pgdg13+2) in mg-tier-r-443538-main (127.0.0.1:40785), mg-tier-r-443538-burst (127.0.0.1:57707) and mg-tier-r-443538-scram (127.0.0.1:37831)"
+    },
+    {
+      "gate": "G7",
+      "check": "csv",
+      "status": "pass",
+      "seconds": 5008,
+      "note": "v1.5.5 (Variegata) d8cdaa33fd; 5822 run directories; 128 scenarios with SQL files"
+    },
+    {
+      "gate": "G8",
+      "check": "gen-docs",
+      "status": "pass",
+      "seconds": 6,
+      "note": "docs/csv-schema.md is current"
+    },
+    {
+      "gate": "G9",
+      "check": "site",
+      "status": "pass",
+      "seconds": 4,
+      "note": ""
+    },
+    {
+      "gate": "G10",
+      "check": "extra",
+      "status": "pass",
+      "seconds": 38,
+      "note": "FuzzEngineOps found the planted queue-slot bug after 3s; FuzzPoolOps found the planted reset-clears-suspect bug after 2s; FuzzAdmissionOps found the planted remove-order bug after 0s; FuzzCoalesceOps found the planted leaver-result bug after 0s; FuzzRetryOps found the planted withdraw-first bug after 1s; FuzzFairnessOps found the planted unpop-turn bug after 1s; FuzzLimitOps found the planted limit-account-after bug after 1s; FuzzRateGateOps found the planted gate-heap-fix bug after 1s (budget 20s each)"
+    }
+  ]
+}

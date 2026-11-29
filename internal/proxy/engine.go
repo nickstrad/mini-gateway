@@ -264,6 +264,7 @@ func (e *Engine) begin(now Instant, out []Action) {
 		e.now = now
 	}
 	e.out = out
+	// Advance time-at-floor on every event so quiet periods and shutdown are accounted.
 	e.limitAccount()
 }
 

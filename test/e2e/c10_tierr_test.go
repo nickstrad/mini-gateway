@@ -133,6 +133,8 @@ func tierRLimitRun(t *testing.T, env *RealEnv, g *Gateway, scenario string, floo
 	out.floodOK, out.floodShed = floodOK.Load(), floodShed.Load()
 	if scenario != "" {
 		out.final = stopAndRead(t, env, g, scenario)
+	} else {
+		_ = g.Stop()
 	}
 	return out
 }
@@ -143,6 +145,9 @@ func tierRLimitOpts(scenario, rule string, conns int) GatewayOpts {
 		Limit: map[string]any{"threshold": "50ms", "min_interval": "20ms"}}
 }
 
+// TestTierRLimitNoisyNeighbourBackendStall proves against real PostgreSQL under
+// a 200ms ACCESS EXCLUSIVE table lock that the adaptive limit falls, recovers to
+// ceiling after unlock, and keeps quiet tenant B within its success and p99 bounds.
 func TestTierRLimitNoisyNeighbourBackendStall(t *testing.T) {
 	env := tierR(t)
 	tierRLimitPrepare(t, env)
@@ -175,6 +180,11 @@ func ev2(s obs.InstanceSnapshot, metric string, l obs.Labels) int64 {
 	return s.Value(obs.ComponentAdmission, metric, l)
 }
 
+// TestTierRHeadline3QuietP99FIFOAgainstTheFullStack proves against real PostgreSQL
+// that the full stack beats a single FIFO queue on quiet-tenant p99 by at least
+// tierRHeadlineMargin under both timeout and control-law rules. Each rule gets
+// up to three attempts and passes as soon as one meets the ratio, while the
+// quiet completion count check must hold on every attempt.
 func TestTierRHeadline3QuietP99FIFOAgainstTheFullStack(t *testing.T) {
 	env := tierR(t)
 	tierRLimitPrepare(t, env)

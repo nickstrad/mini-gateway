@@ -226,6 +226,9 @@ func limitDelta(a, b admission.LimitSnapshot) admission.LimitSnapshot {
 	return d
 }
 
+// TestJoinLimitOneFlightIsOneStatementAndItsFollowersAreNotInFlight proves a
+// shared read counts as one statement and one in-flight lease for the adaptive
+// limit regardless of follower count.
 func TestJoinLimitOneFlightIsOneStatementAndItsFollowersAreNotInFlight(t *testing.T) {
 	for _, join := range joinModes {
 		r := limitJoinRig(t, 8, join, nil)
@@ -331,6 +334,10 @@ func flightExits() []flightExit {
 	}
 }
 
+// TestJoinLimitEveryFlightExitEndsItsOneStatementInExactlyOneOutcome proves
+// every coalesced flight exit (reply, slow error, flight/statement deadline,
+// last-waiter leave, handoff, slow-across-handoff, refusal, connection loss,
+// and refused promotion) reports exactly one matching outcome to Limit.
 func TestJoinLimitEveryFlightExitEndsItsOneStatementInExactlyOneOutcome(t *testing.T) {
 	for _, x := range flightExits() {
 		for _, join := range x.modes {
@@ -360,6 +367,9 @@ func TestJoinLimitEveryFlightExitEndsItsOneStatementInExactlyOneOutcome(t *testi
 	}
 }
 
+// TestJoinLimitAZeroByteRefusalIsAConnectionDecreaseAndItsRetryASecondStatement
+// proves a zero-byte write refusal lowers the limit with CauseConnection and
+// its granted retry is accounted as a second forwarded statement.
 func TestJoinLimitAZeroByteRefusalIsAConnectionDecreaseAndItsRetryASecondStatement(t *testing.T) {
 	r := limitJoinRig(t, 4, coalesce.JoinStrict, nil)
 	id := r.idleConn(10)
@@ -383,6 +393,9 @@ func TestJoinLimitAZeroByteRefusalIsAConnectionDecreaseAndItsRetryASecondStateme
 	r.answered(11)
 }
 
+// TestJoinLimitARetryStormMovesTheLimitAtMostOncePerIntervalAndNeverBelowItsFloor
+// proves repeated zero-byte refusals and retries respect MinInterval and Floor
+// while counting every refusal as a connection outcome.
 func TestJoinLimitARetryStormMovesTheLimitAtMostOncePerIntervalAndNeverBelowItsFloor(t *testing.T) {
 	for _, interval := range []time.Duration{100 * time.Millisecond, time.Millisecond} {
 		r := limitJoinRig(t, 8, coalesce.JoinStrict, func(c *proxy.Config) {
@@ -480,6 +493,9 @@ func (w *loweredWait) raise(t *testing.T) []proxy.Action {
 	return a
 }
 
+// TestJoinLimitARetryHeldBackByALoweredLimitIsNoDemandAndIsLentAtTheRaise
+// proves a queued retry held by a lowered limit produces zero dial demand and
+// is forwarded at the event that raises the limit.
 func TestJoinLimitARetryHeldBackByALoweredLimitIsNoDemandAndIsLentAtTheRaise(t *testing.T) {
 	w := loweredLimitWithOneLeaseInFlight(t, nil)
 	if l := w.limitBooks(); l.Limit != 2 {
@@ -507,6 +523,8 @@ func TestJoinLimitARetryHeldBackByALoweredLimitIsNoDemandAndIsLentAtTheRaise(t *
 	w.answered(11)
 }
 
+// TestJoinLimitARetryHeldBackByALoweredLimitEndsAtItsRequestDeadline proves a
+// held-back retry is shed with 53M01 at arrival + timeouts.statement.
 func TestJoinLimitARetryHeldBackByALoweredLimitEndsAtItsRequestDeadline(t *testing.T) {
 	w := loweredLimitWithOneLeaseInFlight(t, nil)
 	arrived := w.now
@@ -527,6 +545,9 @@ func TestJoinLimitARetryHeldBackByALoweredLimitEndsAtItsRequestDeadline(t *testi
 	w.limitBooks()
 }
 
+// TestJoinLimitAFlightOwnerHeldBackByALoweredLimitEndsAtItsFlightDeadlineOrIsLentAtTheRaise
+// proves a coalesced flight held by a lowered limit generates no dials and
+// either sheds all waiters at its flight deadline or forwards once at a raise.
 func TestJoinLimitAFlightOwnerHeldBackByALoweredLimitEndsAtItsFlightDeadlineOrIsLentAtTheRaise(t *testing.T) {
 	for _, raise := range []bool{true, false} {
 		w := loweredLimit(t, 2, 2, func(c *proxy.Config) { c.Coalesce.Deadline = coalesce.Instant(joinStatement / 2) })
@@ -579,6 +600,9 @@ func (w *loweredWait) heldBackFlight(t *testing.T) {
 	}
 }
 
+// TestJoinLimitAHeldFlightPromotedWithTheLimitAtItsFloorWaitsForALeaseAndIsSentOnce
+// proves a strict-mode held flight promoted while the limit is at its floor
+// waits as one queued entry without dialing and sends once when a lease frees.
 func TestJoinLimitAHeldFlightPromotedWithTheLimitAtItsFloorWaitsForALeaseAndIsSentOnce(t *testing.T) {
 	w := loweredLimit(t, 2, 3, func(c *proxy.Config) { c.Limit.Floor = 2 })
 	if l := w.limitBooks(); l.Limit != 3 || w.inFlight() != 2 {
@@ -621,6 +645,9 @@ func gateRefusalsByTenant(r *limitJoin, tenants map[proxy.ConnID]int) map[string
 	return out
 }
 
+// TestJoinGateStandsBeforeTheCoalesceStageSoARefusedRequestNeverJoinsAFlight
+// proves rate-gate refusals (53M02) happen before coalescing so refused requests
+// never join or alter a flight and per-tenant refusals match 53M02 replies.
 func TestJoinGateStandsBeforeTheCoalesceStageSoARefusedRequestNeverJoinsAFlight(t *testing.T) {
 	for _, join := range joinModes {
 		r := limitJoinRig(t, 4, join, func(c *proxy.Config) { c.Rate = admission.GateConfig{Rate: 10, Burst: 1} })
@@ -664,6 +691,8 @@ func TestJoinGateStandsBeforeTheCoalesceStageSoARefusedRequestNeverJoinsAFlight(
 	}
 }
 
+// TestJoinGateARetryIsTheSameRequestAndIsNotGatedASecondTime proves a granted
+// retry (unshared or shared flight) re-enters at enqueue and does not hit StageRate again.
 func TestJoinGateARetryIsTheSameRequestAndIsNotGatedASecondTime(t *testing.T) {
 	for _, flight := range []bool{false, true} {
 		r := limitJoinRig(t, 4, coalesce.JoinStrict, func(c *proxy.Config) { c.Rate = admission.GateConfig{Rate: 1, Burst: 1} })
@@ -703,6 +732,8 @@ func TestJoinGateARetryIsTheSameRequestAndIsNotGatedASecondTime(t *testing.T) {
 	}
 }
 
+// TestJoinQuiesceChecksTheGateBooksAndShutdownEmptiesTheGate proves Engine.Quiesce
+// checks gate-stage agreement and Shutdown clears all held gate tenant states.
 func TestJoinQuiesceChecksTheGateBooksAndShutdownEmptiesTheGate(t *testing.T) {
 	r := limitJoinRig(t, 2, coalesce.JoinStrict, func(c *proxy.Config) { c.Rate = admission.GateConfig{Rate: 10, Burst: 2} })
 	r.send(11, 1, sharedRead)
@@ -731,6 +762,8 @@ func TestJoinQuiesceChecksTheGateBooksAndShutdownEmptiesTheGate(t *testing.T) {
 	}
 }
 
+// TestJoinInvariantsCatchAPoolCoreThatDisagreesWithTheEngine proves Engine.Invariants
+// catches a connection checked out from CorePool behind the engine's back.
 func TestJoinInvariantsCatchAPoolCoreThatDisagreesWithTheEngine(t *testing.T) {
 	var cp *proxy.CorePool
 	r := limitJoinRig(t, 2, coalesce.JoinStrict, func(c *proxy.Config) {

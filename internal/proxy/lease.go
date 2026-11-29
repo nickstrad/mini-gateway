@@ -35,6 +35,8 @@ func (e *Engine) startRequest(c *client, body []byte) {
 		e.forward(c)
 		return
 	}
+	// Run gates before coalescing (and outside in-tx bypass and retry rerun) so a
+	// 53M02 refusal never joins a flight and retries are never gated twice.
 	if !e.gates(c) {
 		return
 	}
@@ -196,10 +198,14 @@ func (e *Engine) forward(c *client) {
 	req.sent = e.now
 	req.start = d.queued
 	req.relayed = 0
+	// Reset per-attempt limit state here so a granted retry starts fresh;
+	// a flight handoff never re-enters forward and preserves sent/paused/errored.
 	req.paused = 0
 	req.errored = false
 	d.got = 0
 	d.cycle.QuerySent()
+	// Report every forward (including retries) so limit statements equal forwards;
+	// coalesced followers are never forwarded and never counted.
 	e.limitSent()
 	e.attempted(req)
 	e.writeDB(d, req.msg)
@@ -404,6 +410,8 @@ func (e *Engine) leaseFailed(d *dbConn, reason CloseReason) {
 		e.snap.NonRequestReplies++
 		e.reply(c, pgwire.ErrRowLostInTransaction)
 	case cpActive:
+		// Report connection loss before statementLost may grant a retry: a zero-byte
+		// write refusal still signals a broken database path to the adaptive limit.
 		e.limitLost(reason)
 		e.statementLost(c, d)
 	}

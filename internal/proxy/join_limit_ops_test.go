@@ -228,6 +228,10 @@ func runLimitOpsSequence(t *testing.T, seed uint64, m *limitOpsMoved) {
 	o.moved(m)
 }
 
+// TestJoinLimitRandomFlightsRetriesGateArrivalsAndBreakerTransitionsKeepTheInvariantsAndTheLimitsBooks
+// proves randomized sequences combining coalesced flights, retries, rate-gate
+// arrivals, and breaker transitions preserve Engine.Invariants, Quiesce, and
+// limit book conservation while exercising every tracked interaction.
 func TestJoinLimitRandomFlightsRetriesGateArrivalsAndBreakerTransitionsKeepTheInvariantsAndTheLimitsBooks(t *testing.T) {
 	n := limitOpsSequences
 	if testing.Short() {

@@ -19,6 +19,9 @@ func randomLimitOps(r *rand.Rand, n int) []limitOp {
 	return ops
 }
 
+// TestLimitAgreesWithTheReferenceModelAndHoldsEveryClaim proves Limit matches
+// the reference model and holds bounds, governor, and conservation claims across
+// 300 random 200-op runs per fuzz configuration.
 func TestLimitAgreesWithTheReferenceModelAndHoldsEveryClaim(t *testing.T) {
 	for ci, cfg := range limitFuzzConfigs(0) {
 		for seed := range 300 {
@@ -68,6 +71,9 @@ func adaptive(t *testing.T, floor, ceiling, maxStep int, threshold, interval Tim
 	return sentLimit{c: l}
 }
 
+// TestLimitLatencyStepFrom50To200MillisecondsHoldsTheLimitUntilRecovery proves
+// a step from 50ms to 200ms samples drives the limit down to its floor without
+// violating MinInterval, and subsequent 50ms samples restore it +1 per completion.
 func TestLimitLatencyStepFrom50To200MillisecondsHoldsTheLimitUntilRecovery(t *testing.T) {
 	l := adaptive(t, 2, 32, 8, 100*Millisecond, 100*Millisecond)
 	var now Time
@@ -118,6 +124,9 @@ func TestLimitLatencyStepFrom50To200MillisecondsHoldsTheLimitUntilRecovery(t *te
 	}
 }
 
+// TestLimitPathologicalSignalsStayInsideTheGovernor proves extreme signal
+// streams (all slow, alternating, 2000 simultaneous timeouts, connection losses,
+// and low-in-flight samples) stay within floor, ceiling, max step, and cooldown.
 func TestLimitPathologicalSignalsStayInsideTheGovernor(t *testing.T) {
 	type gen func(i int, now Time, l sentLimit) int
 	cases := map[string]gen{
@@ -183,6 +192,8 @@ func TestLimitPathologicalSignalsStayInsideTheGovernor(t *testing.T) {
 	}
 }
 
+// TestLimitEqualityCases proves exact boundary behavior at the latency threshold,
+// the 2*inFlight >= limit half rule, MinInterval expiry, floor/ceiling, and floor == ceiling.
 func TestLimitEqualityCases(t *testing.T) {
 	t.Run("sample-exactly-at-the-threshold-is-under", func(t *testing.T) {
 		l := adaptive(t, 2, 10, 8, 100*Millisecond, 100*Millisecond)
@@ -253,6 +264,8 @@ func TestLimitEqualityCases(t *testing.T) {
 	})
 }
 
+// TestLimitDecreaseIsNineTenthsAtLeastOneAndAtMostTheMaxStep proves DecreaseStep
+// computes the 1/10 integer reduction clamped to [1, maxStep].
 func TestLimitDecreaseIsNineTenthsAtLeastOneAndAtMostTheMaxStep(t *testing.T) {
 	for _, c := range []struct{ limit, maxStep, want int }{{100, 50, 10}, {100, 4, 4}, {9, 8, 1}, {10, 8, 1}, {11, 8, 2}, {2, 8, 1}, {65536, 100000, 6554}} {
 		if got := DecreaseStep(c.limit, c.maxStep); got != c.want {
@@ -261,6 +274,8 @@ func TestLimitDecreaseIsNineTenthsAtLeastOneAndAtMostTheMaxStep(t *testing.T) {
 	}
 }
 
+// TestLimitSaturatesNearTheLargestInstant proves interval checks, time-at-floor
+// accounting, backward timestamps, and Later do not overflow near math.MaxInt64.
 func TestLimitSaturatesNearTheLargestInstant(t *testing.T) {
 	for _, base := range []Time{math.MaxInt64 - 1, math.MaxInt64} {
 		l := adaptive(t, 2, 20, 8, 100*Millisecond, Second)
@@ -303,6 +318,9 @@ func err(e error) string {
 	return e.Error()
 }
 
+// TestLimitConservesEveryStatementAndEveryStep proves statement and step
+// conservation across all outcome kinds, Quiesce refusal on outstanding work,
+// and Check detection of corrupted step or outcome counts.
 func TestLimitConservesEveryStatementAndEveryStep(t *testing.T) {
 	l := adaptive(t, 2, 16, 3, 100*Millisecond, Millisecond).core()
 	var now Time
@@ -351,6 +369,8 @@ func TestLimitConservesEveryStatementAndEveryStep(t *testing.T) {
 	}
 }
 
+// TestLimitConfigFailsClosedNamingTheKey proves invalid LimitConfig fields fail
+// with ErrConfig naming the offending key and valid defaults fill zero fields.
 func TestLimitConfigFailsClosedNamingTheKey(t *testing.T) {
 	cases := []struct {
 		cfg LimitConfig
@@ -395,6 +415,9 @@ func fairQueues(t *testing.T, limit int) *Queues {
 	return q
 }
 
+// TestQueuesApplyTheAdaptiveLimitInsideTheSameOperation proves Queues.Limit*
+// signals update Fair's limit atomically, reject ceilings above MaxLeases, and
+// fail Check if Fair's limit is changed behind Limit's back.
 func TestQueuesApplyTheAdaptiveLimitInsideTheSameOperation(t *testing.T) {
 	q := fairQueues(t, 8)
 	l := adaptive(t, 2, 8, 8, 10*Millisecond, 10*Millisecond).core()
@@ -458,6 +481,8 @@ func TestQueuesApplyTheAdaptiveLimitInsideTheSameOperation(t *testing.T) {
 	}
 }
 
+// TestLimitPlantsAreCaughtByTheModelAndTheClaims proves every LimitPlant fault
+// injection is detected by the reference model and property checks.
 func TestLimitPlantsAreCaughtByTheModelAndTheClaims(t *testing.T) {
 	plants := map[string]LimitPlant{"floor": LimitPlantNoFloor, "ceiling": LimitPlantNoCeiling, "interval": LimitPlantNoInterval,
 		"max-step": LimitPlantNoMaxStep, "in-flight": LimitPlantNoInFlightRule, "account-after": LimitPlantAccountAfter}
@@ -482,6 +507,8 @@ func caughtLimitPlant(p LimitPlant) error {
 	return nil
 }
 
+// TestLimitIsTheSameWhetherOrNotTheQueueSheds proves admission queue shedding
+// does not alter the adaptive limit's trajectory for the same statement signals.
 func TestLimitIsTheSameWhetherOrNotTheQueueSheds(t *testing.T) {
 	build := func() *Queues {
 		q := fairQueues(t, 6)
@@ -517,6 +544,8 @@ func TestLimitIsTheSameWhetherOrNotTheQueueSheds(t *testing.T) {
 	}
 }
 
+// TestLimitTimeAtFloorAdvancesWithTheQueuesWithoutStatements proves time at
+// floor advances on queue Sweep, Push, and Close even when no statement arrives.
 func TestLimitTimeAtFloorAdvancesWithTheQueuesWithoutStatements(t *testing.T) {
 	for _, path := range []string{"sweep", "push", "close"} {
 		t.Run(path, func(t *testing.T) {

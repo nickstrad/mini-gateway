@@ -5,6 +5,10 @@ where the chunk brief and this file disagree, the chunk brief wins.
 
 ## Where you work
 
+- Never stop processes by name (`pkill`, `killall`, `pkill -f e2e.test`): other agents and the
+  landing gate run tests on this machine under the same process names, and a builder that
+  did this killed two stages of a landing gate (2026-11-29). Stop only processes whose PID
+  you started, and give every test command a `-timeout`.
 - ONLY in the git worktree and branch your brief names. Never touch the main checkout
   `/root/Software/mini-gateway`, another worktree, or anything under `/root` outside your
   worktree except a scratch folder `/tmp/zgw-<chunk>/` (delete it when done).

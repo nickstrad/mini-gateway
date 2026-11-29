@@ -45,6 +45,9 @@ func (r *limitJoin) slowCleanRetry(t *testing.T, before admission.LimitSnapshot,
 	}
 }
 
+// TestJoinLimitAnErrorSeenByAStoringFlightBeforeARefusalDoesNotMarkItsRetry
+// proves forward clears req.errored so a storing flight that saw ErrorResponse
+// before a zero-byte refusal reports its slow clean retry as CauseLatency.
 func TestJoinLimitAnErrorSeenByAStoringFlightBeforeARefusalDoesNotMarkItsRetry(t *testing.T) {
 	for _, join := range joinModes {
 		t.Run(join.String(), func(t *testing.T) {
@@ -93,6 +96,9 @@ func (r *limitJoin) refusedRetry(t *testing.T, id proxy.ConnID) proxy.ConnID {
 	return on
 }
 
+// TestJoinLimitAnErrorRelayedBeforeARefusalDoesNotMarkTheRetryOfAnUnsharedRequest
+// proves forward clears req.errored for an unshared request retried under a
+// permissive retry seam after relaying ErrorResponse.
 func TestJoinLimitAnErrorRelayedBeforeARefusalDoesNotMarkTheRetryOfAnUnsharedRequest(t *testing.T) {
 	r := limitJoinRig(t, 4, coalesce.JoinStrict, retryEverything)
 	before := r.limitBooks()
@@ -104,6 +110,9 @@ func TestJoinLimitAnErrorRelayedBeforeARefusalDoesNotMarkTheRetryOfAnUnsharedReq
 	r.slowCleanRetry(t, before, r.refusedRetry(t, id), complete("INSERT 0 1", 'I'))
 }
 
+// TestJoinLimitAPauseInTheFirstAttemptIsNotSubtractedFromItsRetry proves forward
+// clears req.paused so slow-client pause time on attempt 1 is not deducted from
+// attempt 2's round-trip sample.
 func TestJoinLimitAPauseInTheFirstAttemptIsNotSubtractedFromItsRetry(t *testing.T) {
 	r := limitJoinRig(t, 4, coalesce.JoinStrict, retryEverything)
 	before := r.limitBooks()

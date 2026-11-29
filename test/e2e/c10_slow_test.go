@@ -37,6 +37,8 @@ type slowRunResult struct {
 	other    []string
 }
 
+// slowSpec builds a 20-connection slow-read scenario with a 60s queue interval
+// and wait so queue shedding does not mask the limit's floor vs. ceiling makespan.
 func slowSpec(name string, threshold time.Duration) Spec {
 	sp := Spec{Name: name, Tenants: 4, Conns: slowConns, QueueCap: 1024, Rows: clientRows(1), Duration: slowRun, Pool: corePool(nil),
 		Timeouts: proxy.Timeouts{Statement: slowStatementCap, QueueWait: slowQueueWait, LimitThreshold: threshold},
@@ -53,6 +55,9 @@ func slowSpec(name string, threshold time.Duration) Spec {
 	return sp
 }
 
+// slowDefaultsSpec runs BinaryDefaults (capping only pool.idle_timeout for
+// post-run drain) with distinct 500ms reads so the coalescer cannot merge them,
+// followed by fast SELECTs at slowFastFrom to exercise limit recovery.
 func slowDefaultsSpec(t *testing.T) Spec {
 	t.Helper()
 	d, err := BinaryDefaults()
@@ -81,6 +86,8 @@ func slowDefaultsSpec(t *testing.T) Spec {
 	return sp
 }
 
+// runSlow executes sp in two legs, snapshotting the limit at mid before running
+// to sp.Duration so callers can check both mid-run floor state and post-drain recovery.
 func runSlow(sp Spec, seed int64, mid time.Duration) (slowRunResult, error) {
 	r, err := BuildSim(sp, seed, SimOptions{})
 	if err != nil {
@@ -130,6 +137,8 @@ func runSlow(sp Spec, seed int64, mid time.Duration) (slowRunResult, error) {
 	return out, nil
 }
 
+// runSlowTwice runs sp twice on seed to verify the replay law (bit-identical
+// simulator digests) and Engine.Quiesce.
 func runSlowTwice(t *testing.T, sp Spec, seed int64, mid time.Duration) slowRunResult {
 	t.Helper()
 	replay := fmt.Sprintf("REPLAY: go test ./test/e2e -run '^TestScenarioLimitSlow' -seed=%d -count=1 (scenario %s)", seed, sp.Name)
@@ -150,6 +159,11 @@ func runSlowTwice(t *testing.T, sp Spec, seed int64, mid time.Duration) slowRunR
 	return a
 }
 
+// TestScenarioLimitSlowStatementsHoldTheLimitAtItsFloorUnlessTheThresholdIsAboveThem
+// proves that a workload whose statements all exceed limit.threshold pins the
+// limit at its floor for the rest of the run, while raising limit.threshold
+// above the statement time keeps the limit at its ceiling and cuts makespan by
+// at least 4x.
 func TestScenarioLimitSlowStatementsHoldTheLimitAtItsFloorUnlessTheThresholdIsAboveThem(t *testing.T) {
 	t.Parallel()
 	statements := slowClients * slowSteps
@@ -186,6 +200,10 @@ func TestScenarioLimitSlowStatementsHoldTheLimitAtItsFloorUnlessTheThresholdIsAb
 	}
 }
 
+// TestScenarioLimitSlowStatementsUnderTheShippedDefaultsShedAndTheLimitRecovers
+// proves that under the shipped binary defaults, distinct slow statements drive
+// the limit to its floor and trigger queue-rule 53M01 sheds without hanging any
+// request, and that subsequent fast statements return the limit to its ceiling.
 func TestScenarioLimitSlowStatementsUnderTheShippedDefaultsShedAndTheLimitRecovers(t *testing.T) {
 	if testing.Short() {
 		t.Skip("limit scenarios run in the full suite and the sweep")

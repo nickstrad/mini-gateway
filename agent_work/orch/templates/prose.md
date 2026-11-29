@@ -30,6 +30,9 @@ rounds, and no section about them (Nick's ruling of 2026-11-26,
 4. The gate result `agent_work/chunks/@CHUNK@/gate/result.json`.
 5. The code itself — all of it for this chunk. Run the tests and the commands you quote;
    every command and every number in your prose must be one you ran or read in the evidence.
+Never stop processes by name (`pkill`, `killall`): other agents and the landing gate run
+tests on this machine under the same names; stop only PIDs you started, and give every test
+command a `-timeout`.
 @EXTRA@
 
 ## Write

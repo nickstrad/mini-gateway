@@ -8,8 +8,11 @@ import (
 const (
 	lo = obs.LabelOutcome
 
+	// MetricLimitAtFloor is the gauge set to 1 while the adaptive limit sits at
+	// its floor below its ceiling.
 	MetricLimitAtFloor = "limit_at_floor"
-	CheckLimit         = "limit"
+	// CheckLimit is the health rule name registered for the adaptive limit.
+	CheckLimit = "limit"
 )
 
 var limitOutcomes = [...]string{"under", "over", "timeout", "connection"}

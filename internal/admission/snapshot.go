@@ -63,9 +63,11 @@ type Snapshot struct {
 	QueueWait      obs.HistogramSnapshot
 	PerTenant      []TenantSnapshot
 	// Fair holds the fair dispatcher snapshot when a Fair dispatcher is attached.
-	Fair  FairSnapshot
+	Fair FairSnapshot
+	// Limit holds the adaptive concurrency limit snapshot when a Limit is attached.
 	Limit LimitSnapshot
-	Gate  GateSnapshot
+	// Gate holds the rate-gate snapshot populated by callers that own a Gate.
+	Gate GateSnapshot
 }
 
 // ShedTotal returns the sum of sheds across all reasons.

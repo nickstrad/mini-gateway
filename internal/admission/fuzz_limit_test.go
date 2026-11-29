@@ -35,6 +35,8 @@ func limitFuzzSeeds() [][]byte {
 	}
 }
 
+// FuzzLimitOps fuzzes Limit against its reference model and governor claims
+// across four configurations.
 func FuzzLimitOps(f *testing.F) {
 	for _, s := range limitFuzzSeeds() {
 		f.Add(s)
@@ -60,6 +62,8 @@ func gateFuzzSeeds() [][]byte {
 	}
 }
 
+// FuzzRateGateOps fuzzes Gate against its reference model, window bound, and
+// bounded per-arrival eviction claim across four configurations.
 func FuzzRateGateOps(f *testing.F) {
 	for _, s := range gateFuzzSeeds() {
 		f.Add(s)
@@ -75,6 +79,9 @@ func FuzzRateGateOps(f *testing.F) {
 	})
 }
 
+// TestLimitAndGateFuzzDecodingIsTotalBoundedAndLocal proves both fuzz decoders
+// cap operation count, keep all fields in range, ignore trailing bytes, and
+// map a single-byte mutation to a single operation.
 func TestLimitAndGateFuzzDecodingIsTotalBoundedAndLocal(t *testing.T) {
 	long := make([]byte, 10_000)
 	for i := range long {
@@ -124,6 +131,8 @@ func TestLimitAndGateFuzzDecodingIsTotalBoundedAndLocal(t *testing.T) {
 	}
 }
 
+// TestLimitAndGateFuzzExecutionCostIsBounded proves long fuzz inputs perform
+// bounded operations and statements on both Limit and Gate.
 func TestLimitAndGateFuzzExecutionCostIsBounded(t *testing.T) {
 	long := make([]byte, 10_000)
 	r := rand.New(rand.NewPCG(1, 2))
@@ -150,6 +159,8 @@ func TestLimitAndGateFuzzExecutionCostIsBounded(t *testing.T) {
 	}
 }
 
+// TestPlantedOrderingBugsAreCaughtByTheModelsAndNoSeedFindsThemAlone proves
+// the seed corpus alone does not trip the fuzz plants while random search does.
 func TestPlantedOrderingBugsAreCaughtByTheModelsAndNoSeedFindsThemAlone(t *testing.T) {
 	for _, s := range limitFuzzSeeds() {
 		for _, cfg := range limitFuzzConfigs(LimitPlantAccountAfter) {
@@ -170,6 +181,8 @@ func TestPlantedOrderingBugsAreCaughtByTheModelsAndNoSeedFindsThemAlone(t *testi
 	}
 }
 
+// TestShrunkLimitAccountAfterReplays proves the minimal 3-op trace passes
+// unplanted and catches LimitPlantAccountAfter.
 func TestShrunkLimitAccountAfterReplays(t *testing.T) {
 	ops := []limitOp{{kind: lopOver}, {kind: lopSent, dt: 10 * Millisecond}, {kind: lopOver, dt: 10 * Millisecond}}
 	cfg := limitFuzzConfigs(0)[1]
@@ -182,6 +195,8 @@ func TestShrunkLimitAccountAfterReplays(t *testing.T) {
 	}
 }
 
+// TestShrunkGateHeapFixReplays proves the minimal 4-op trace passes unplanted
+// and catches GatePlantNoHeapFix.
 func TestShrunkGateHeapFixReplays(t *testing.T) {
 	ops := []gateOp{{tenant: 0}, {tenant: 1, dt: 5 * Millisecond}, {tenant: 0, dt: 0}, {tenant: 2, dt: 12 * Millisecond}}
 	cfg := GateConfig{Rate: 100, Burst: 2, MaxStates: 2}

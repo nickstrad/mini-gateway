@@ -35,6 +35,9 @@ func limitBusy(t *testing.T) *admission.Queues {
 	return q
 }
 
+// TestLimitAndGateCountersMoveAndConserveThroughTheMapping proves admsrc
+// exports every adaptive-limit and rate-gate metric with conserved totals,
+// per-tenant detail rows, and Degraded status when at the floor.
 func TestLimitAndGateCountersMoveAndConserveThroughTheMapping(t *testing.T) {
 	q := limitBusy(t)
 	g, err := admission.NewGate(admission.GateConfig{Rate: 10, Burst: 1})
@@ -97,6 +100,8 @@ func TestLimitAndGateCountersMoveAndConserveThroughTheMapping(t *testing.T) {
 	}
 }
 
+// TestLimitHealthIsOKAboveTheFloorAndWhenFloorEqualsCeiling proves the limit
+// health rule reports Degraded only when Floor < Ceiling and the limit reaches Floor.
 func TestLimitHealthIsOKAboveTheFloorAndWhenFloorEqualsCeiling(t *testing.T) {
 	for _, cfg := range []admission.LimitConfig{{Adaptive: true, Floor: 1, Ceiling: 2}, {Adaptive: true, Floor: 2, Ceiling: 2}} {
 		q := fairBusy(t)

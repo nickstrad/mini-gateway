@@ -6,6 +6,8 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/admission"
 )
 
+// Limit configures the adaptive AIMD concurrency limit in JSON config.
+// The binary always runs with the adaptive limit enabled.
 type Limit struct {
 	Floor       int      `json:"floor"`
 	Threshold   Duration `json:"threshold"`
@@ -13,6 +15,8 @@ type Limit struct {
 	MinInterval Duration `json:"min_interval"`
 }
 
+// RateGate configures the optional per-tenant GCRA rate gate in JSON config.
+// RatePerS is the fleet-wide per-tenant rate; zero leaves the gate off.
 type RateGate struct {
 	RatePerS  int64 `json:"rate_per_s"`
 	Burst     int64 `json:"burst"`
@@ -45,6 +49,8 @@ func (f *File) limit() admission.LimitConfig {
 	return admission.LimitConfig{Adaptive: true, Floor: f.Limit.Floor, MaxStep: f.Limit.MaxStep, MinInterval: admission.Time(f.Limit.MinInterval)}
 }
 
+// rateGate divides the configured fleet rate across fleet.instances with
+// integer floor division; Burst is a per-instance request count and is not divided.
 func (f *File) rateGate() admission.GateConfig {
 	rate := f.RateGate.RatePerS
 	if rate > 0 {
