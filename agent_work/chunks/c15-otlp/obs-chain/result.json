@@ -2,7 +2,7 @@
   "schema": "mini-gateway/obs-chain-result",
   "version": 1,
   "status": "pass",
-  "commit": "64b8822421b949fffdd5684618a71c7287f7d0e4",
+  "commit": "4ab12037b68292568e57fc804bef745e438b16fb",
   "tree_clean": true,
   "images": {
     "refs": [
@@ -14,11 +14,11 @@
       "prom/prometheus@sha256:1f0f50f06acaceb0f5670d2c8a658a599affe7b0d8e78b898c1035653849a702"
     ]
   },
-  "started": "2026-11-30T10:00:35Z",
-  "ended": "2026-11-30T10:01:22Z",
+  "started": "2026-11-30T15:13:59Z",
+  "ended": "2026-11-30T15:14:46Z",
   "duration_s": 47,
-  "load_start": "1.14 1.69 2.28",
-  "load_end": "2.05 1.85 2.29",
+  "load_start": "1.80 2.56 3.28",
+  "load_end": "2.16 2.48 3.20",
   "scenario": {
     "fleet_instances": 3,
     "fleet_load": "8s",
@@ -50,17 +50,17 @@
     "zero histogram series in Prometheus for histograms with no samples (the CSV flush has no rows for them)"
   ],
   "timings": {
-    "fleet_stop": "209ms",
-    "single_outage": "2026-11-30T10:00:47.925725625Z to 2026-11-30T10:00:54.876343033Z",
-    "single_pause": "2026-11-30T10:01:00.876675232Z to 2026-11-30T10:01:05.081806417Z",
-    "single_stop": "111ms"
+    "fleet_stop": "92ms",
+    "single_outage": "2026-11-30T15:14:11.951315854Z to 2026-11-30T15:14:19.016696229Z",
+    "single_pause": "2026-11-30T15:14:25.016900669Z to 2026-11-30T15:14:29.184348174Z",
+    "single_stop": "102ms"
   },
   "checks": [
     {
       "name": "gw-c15-solo/final-push",
       "claim": "E4",
       "compared": 1,
-      "observed": "131 in Prometheus after 10ms",
+      "observed": "131 in Prometheus after 15ms",
       "expected": "131 (final CSV flush)",
       "verdict": "pass"
     },
@@ -99,9 +99,9 @@
     {
       "name": "gw-c15-solo/gauges",
       "claim": "F1",
-      "compared": 585,
-      "observed": "585 series equal",
-      "expected": "585 series",
+      "compared": 593,
+      "observed": "593 series equal",
+      "expected": "593 series",
       "verdict": "pass"
     },
     {
@@ -115,9 +115,9 @@
     {
       "name": "gw-c15-solo/join",
       "claim": "C3",
-      "compared": 2441,
-      "observed": "2441 Prometheus series, 40 _sum series and 0 zero series of histograms with no samples (listed differences)",
-      "expected": "2441 series from the CSV flush",
+      "compared": 2449,
+      "observed": "2449 Prometheus series, 40 _sum series and 0 zero series of histograms with no samples (listed differences)",
+      "expected": "2449 series from the CSV flush",
       "verdict": "pass"
     },
     {
@@ -140,7 +140,7 @@
       "name": "gw-c15-solo/pause-counters",
       "claim": "F4",
       "compared": 2,
-      "observed": "push failures 14 before the pause, 20 after it",
+      "observed": "push failures 15 before the pause, 20 after it",
       "expected": "moved during the pause (pushes end at the deadline)",
       "verdict": "pass"
     },
@@ -172,8 +172,8 @@
       "name": "gw-c15-1/final-push",
       "claim": "E4",
       "compared": 1,
-      "observed": "42 in Prometheus after 2ms",
-      "expected": "42 (final CSV flush)",
+      "observed": "41 in Prometheus after 3ms",
+      "expected": "41 (final CSV flush)",
       "verdict": "pass"
     },
     {
@@ -211,9 +211,9 @@
     {
       "name": "gw-c15-1/gauges",
       "claim": "F1",
-      "compared": 357,
-      "observed": "357 series equal",
-      "expected": "357 series",
+      "compared": 365,
+      "observed": "365 series equal",
+      "expected": "365 series",
       "verdict": "pass"
     },
     {
@@ -227,17 +227,17 @@
     {
       "name": "gw-c15-1/join",
       "claim": "C3",
-      "compared": 1567,
-      "observed": "1567 Prometheus series, 21 _sum series and 0 zero series of histograms with no samples (listed differences)",
-      "expected": "1567 series from the CSV flush",
+      "compared": 1575,
+      "observed": "1575 Prometheus series, 21 _sum series and 0 zero series of histograms with no samples (listed differences)",
+      "expected": "1575 series from the CSV flush",
       "verdict": "pass"
     },
     {
       "name": "gw-c15-2/final-push",
       "claim": "E4",
       "compared": 1,
-      "observed": "42 in Prometheus after 5ms",
-      "expected": "42 (final CSV flush)",
+      "observed": "41 in Prometheus after 3ms",
+      "expected": "41 (final CSV flush)",
       "verdict": "pass"
     },
     {
@@ -275,9 +275,9 @@
     {
       "name": "gw-c15-2/gauges",
       "claim": "F1",
-      "compared": 345,
-      "observed": "345 series equal",
-      "expected": "345 series",
+      "compared": 353,
+      "observed": "353 series equal",
+      "expected": "353 series",
       "verdict": "pass"
     },
     {
@@ -291,16 +291,16 @@
     {
       "name": "gw-c15-2/join",
       "claim": "C3",
-      "compared": 1521,
-      "observed": "1521 Prometheus series, 20 _sum series and 0 zero series of histograms with no samples (listed differences)",
-      "expected": "1521 series from the CSV flush",
+      "compared": 1529,
+      "observed": "1529 Prometheus series, 20 _sum series and 0 zero series of histograms with no samples (listed differences)",
+      "expected": "1529 series from the CSV flush",
       "verdict": "pass"
     },
     {
       "name": "gw-c15-3/final-push",
       "claim": "E4",
       "compared": 1,
-      "observed": "41 in Prometheus after 3ms",
+      "observed": "41 in Prometheus after 2ms",
       "expected": "41 (final CSV flush)",
       "verdict": "pass"
     },
@@ -339,9 +339,9 @@
     {
       "name": "gw-c15-3/gauges",
       "claim": "F1",
-      "compared": 345,
-      "observed": "345 series equal",
-      "expected": "345 series",
+      "compared": 353,
+      "observed": "353 series equal",
+      "expected": "353 series",
       "verdict": "pass"
     },
     {
@@ -355,9 +355,9 @@
     {
       "name": "gw-c15-3/join",
       "claim": "C3",
-      "compared": 1521,
-      "observed": "1521 Prometheus series, 20 _sum series and 0 zero series of histograms with no samples (listed differences)",
-      "expected": "1521 series from the CSV flush",
+      "compared": 1529,
+      "observed": "1529 Prometheus series, 20 _sum series and 0 zero series of histograms with no samples (listed differences)",
+      "expected": "1529 series from the CSV flush",
       "verdict": "pass"
     },
     {
@@ -395,9 +395,9 @@
     {
       "name": "fleet/gauges",
       "claim": "F3",
-      "compared": 669,
-      "observed": "669 series equal",
-      "expected": "669 series",
+      "compared": 677,
+      "observed": "677 series equal",
+      "expected": "677 series",
       "verdict": "pass"
     },
     {
@@ -411,9 +411,9 @@
     {
       "name": "fleet/join",
       "claim": "C3",
-      "compared": 2763,
-      "observed": "2763 Prometheus series, 47 _sum series and 0 zero series of histograms with no samples (listed differences)",
-      "expected": "2763 series from the CSV flush",
+      "compared": 2771,
+      "observed": "2771 Prometheus series, 47 _sum series and 0 zero series of histograms with no samples (listed differences)",
+      "expected": "2771 series from the CSV flush",
       "verdict": "pass"
     }
   ]
