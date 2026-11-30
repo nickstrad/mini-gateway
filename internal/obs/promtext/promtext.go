@@ -6,6 +6,7 @@ package promtext
 import (
 	"bytes"
 	"io"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -291,14 +292,14 @@ func Rebucket(bounds []int64, buckets []obs.Bucket) ([]int64, int64) {
 	cum := make([]int64, len(bounds))
 	total := int64(0)
 	for _, b := range buckets {
-		total += b.Count
+		total = SatAdd(total, b.Count)
 		i, _ := slices.BinarySearch(bounds, b.Hi)
 		if i < len(bounds) {
-			cum[i] += b.Count
+			cum[i] = SatAdd(cum[i], b.Count)
 		}
 	}
 	for i := 1; i < len(cum); i++ {
-		cum[i] += cum[i-1]
+		cum[i] = SatAdd(cum[i], cum[i-1])
 	}
 	return cum, total
 }
@@ -315,13 +316,13 @@ func (f *Folder) Series(s obs.InstanceSnapshot) []Series {
 		switch {
 		case x.Kind == obs.KindHistogram:
 			for k := range y.Cum {
-				y.Cum[k] += x.Cum[k]
+				y.Cum[k] = SatAdd(y.Cum[k], x.Cum[k])
 			}
-			y.Count += x.Count
+			y.Count = SatAdd(y.Count, x.Count)
 		case y.Merge == obs.MergeMax:
 			y.Value = max(y.Value, x.Value)
 		default:
-			y.Value += x.Value
+			y.Value = SatAdd(y.Value, x.Value)
 		}
 	}
 	for _, p := range s.Points {
@@ -405,4 +406,14 @@ var (
 
 func escapeHelp(s string) string {
 	return helpEscaper.Replace(s)
+}
+
+func SatAdd(a, b int64) int64 {
+	switch {
+	case b > 0 && a > math.MaxInt64-b:
+		return math.MaxInt64
+	case b < 0 && a < math.MinInt64-b:
+		return math.MinInt64
+	}
+	return a + b
 }
