@@ -286,9 +286,26 @@ All from fresh clones of `work/c14-bench` under `/tmp/zgw-c14/`.
 
 ## Gate time and sizes
 
-GATE_TIMES
+`scripts/gate.sh c14-bench` at `d2ec3bd` (clean tree, stage build), 2026-11-30 03:26-05:33Z, 7,600 s: **overall pass,
+counts_for_landing true**. Per stage, against chunk 13's landing gate (`agent_work/chunks/c13-fleet-drain/gate/result.json`):
 
-Committed by this chunk: `agent_work/chunks/c14-bench/` SIZE_CHUNK (the campaign archive 13 MB), `test/analysis/bench/testdata/`
+| Stage | c14 | c13 | Added | Limit for this chunk |
+| --- | --- | --- | --- | --- |
+| G0-G2 | 18 s | 16 s | +2 s | — |
+| G3 unit | 749 s | 685 s | +64 s | G3 at most +3 min |
+| G3 counted | 6 s | 1 s | +5 s | (counted in G3) |
+| G3 race | 97 s | 96 s | +1 s | (counted in G3) |
+| G4 sweep | 1,411 s | 1,417 s | -6 s | nothing added |
+| G5 fuzz | 553 s | 541 s | +12 s (one deadline retry) | nothing added |
+| G6 tier R | 496 s | 415 s | +81 s | at most +4 min |
+| G7 csv | 4,225 s | 4,305 s | -80 s | at most +2 min |
+| G8 gen-docs | 33 s | 34 s | -1 s | — |
+
+`scripts/ci-fast.sh` (`make test`) took 359 s at `888a554` on a loaded host (load 4.5-6): above the five-minute target of the
+fast set; the scripts package's stubbed script tests and `test/e2e` under `-short` are its longest packages. Recorded, not
+changed.
+
+Committed by this chunk: `agent_work/chunks/c14-bench/` 14 MB (the campaign archive 13 MB), `test/analysis/bench/testdata/`
 640 KB (`campaign.tar.gz` 512 KB, `soak.tar.gz` 116 KB, the golden).
 
 ## Fleet row and steady-state row
