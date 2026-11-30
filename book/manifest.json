@@ -4,9 +4,9 @@
     {
       "number": 0,
       "chunk": 16,
-      "title": "Preface, topic map, assembly",
+      "title": "Preface and topic map",
       "file": "book/chapters/00-preface.md",
-      "status": "planned"
+      "status": "live"
     },
     {
       "number": 1,
