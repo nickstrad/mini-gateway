@@ -42,13 +42,13 @@ from pathlib import Path
 #           the list, move LANDED on past it and empty the list: chunk 10 landed with 11 and 12
 #           already in, so LANDED is 12 and the list is empty.
 #           The device first served chunk 8, which landed before chunk 7.
-LANDED = 14
+LANDED = 15
 LANDED_LETTER = ""
 ALSO_LANDED = []
 
 BUILT = {
     # chunk 1 — simulator kernel (diagram 11)
-    "developer": 1,   # can run mgsim, the sweep and the fuzz scripts (chunk 6a added make run-up / load / run-down and make report; chunk 14 make bench, scripts/soak.sh and scripts/race-long.sh)
+    "developer": 1,   # can run mgsim, the sweep and the fuzz scripts (chunk 6a added make run-up / load / run-down and make report; chunk 14 make bench, scripts/soak.sh and scripts/race-long.sh; chunk 15 make obs-up / obs-down, make run-up OTLP=1 and scripts/obs-chain.sh)
     "s-loop": 1,      # internal/sim: sim.go, queue.go, errors.go
     "s-clock": 1,     # internal/sim: time.go, Timer in sim.go
     "s-streams": 1,   # internal/sim: stream.go
@@ -77,16 +77,16 @@ BUILT = {
     "o-registry": 3,  # internal/obs: metric.go (chunk 14: ComponentProcess)
     "o-instance": 3,  # internal/obs: instance.go
     "o-detail": 3,    # internal/obs: detail.go, Config.Detail and the emitter in collector.go
-    "o-collector": 3, # internal/obs: collector.go, self.go
+    "o-collector": 3, # internal/obs: collector.go, self.go (chunk 15: PushReporter, PushStats and the otlp_* metrics of component obs in self.go)
     "o-adapter": 3,   # internal/obs: Adapter in collector.go; the conformance test in obstest/conformance.go
     "o-merge": 3,     # internal/obs: merge.go (chunk 13: a second, independent implementation checks it in merge_reference_test.go)
-    "o-prom": 3,      # internal/obs/promtext (promtext.go; the checker and decoder in check.go)
+    "o-prom": 3,      # internal/obs/promtext (promtext.go; the checker and decoder in check.go; chunk 15: Folder, Series and SatAdd, which the OTLP adapter uses too)
     "o-json": 3,      # internal/obs/jsonstats
     "o-csv": 3,       # internal/obs/csvflush (schema.go, writer.go, reader.go)
     "o-log": 3,       # internal/obs/logline
     "o-simsrc": 3,    # internal/obs/simsrc (chunk 4 added the fake's authentication counters and the clients' startup counters)
-    "o-catalog": 3,   # internal/obs/catalog; scripts/gen-docs.sh, scripts/gen-docs.d/c03-csv-schema.sh; docs/csv-schema.md (chunk 5 added the classifier source, chunk 6 the engine and shell metrics, chunk 6a the load generator's metrics, chunk 7 the pool metrics, chunk 8 the admission metrics, chunk 9 the fairness metrics of component admission, chunk 12 component retry and the engine's retry metrics, chunk 11 component coalescer and the engine's coalesce metrics, chunk 10 the limit and gate metrics of component admission, chunk 13 component fleet, the engine's drain metrics and the pool's draining gauge, chunk 14 component process and the load generator's cycle and per-tenant metrics)
-    "o-simrun": 6,    # internal/obs/simrun (chunk 3); chunk 4 added wire.go (the wire scenarios), chunk 5 classifier.go (the classifier scenarios), chunk 6 custom.go (a run handed its sources); chunk 7: its tests run the scenarios and their SQL on 4 workers and skip the four heavy pool scenarios under -short; chunk 8: its baseline test also runs the admission scenarios (e2e.AdmissionBaseline in engine_test.go); chunk 9: and the fairness scenarios (e2e.FairBaseline), skipped under -short; chunk 12: and the retry scenarios (e2e.RetryBaselineJobs), skipped under -short; chunk 11: and coalesce-caps-strict, with coalesce-hot-key-strict and its ablation arm outside -short; chunk 10: and the limit scenarios (e2e.LimitBaseline), skipped under -short; chunk 13: fleet.go (Fleet: N collectors, one run directory), Options.Instance, Instances and StopFlushing
+    "o-catalog": 3,   # internal/obs/catalog; scripts/gen-docs.sh, scripts/gen-docs.d/c03-csv-schema.sh; docs/csv-schema.md (chunk 5 added the classifier source, chunk 6 the engine and shell metrics, chunk 6a the load generator's metrics, chunk 7 the pool metrics, chunk 8 the admission metrics, chunk 9 the fairness metrics of component admission, chunk 12 component retry and the engine's retry metrics, chunk 11 component coalescer and the engine's coalesce metrics, chunk 10 the limit and gate metrics of component admission, chunk 13 component fleet, the engine's drain metrics and the pool's draining gauge, chunk 14 component process and the load generator's cycle and per-tenant metrics, chunk 15 the collector's otlp_* metrics; stability_test.go holds every declaration of testdata/base-registry.txt)
+    "o-simrun": 6,    # internal/obs/simrun (chunk 3); chunk 4 added wire.go (the wire scenarios), chunk 5 classifier.go (the classifier scenarios), chunk 6 custom.go (a run handed its sources); chunk 7: its tests run the scenarios and their SQL on 4 workers and skip the four heavy pool scenarios under -short; chunk 8: its baseline test also runs the admission scenarios (e2e.AdmissionBaseline in engine_test.go); chunk 9: and the fairness scenarios (e2e.FairBaseline), skipped under -short; chunk 12: and the retry scenarios (e2e.RetryBaselineJobs), skipped under -short; chunk 11: and coalesce-caps-strict, with coalesce-hot-key-strict and its ablation arm outside -short; chunk 10: and the limit scenarios (e2e.LimitBaseline), skipped under -short; chunk 13: fleet.go (Fleet: N collectors, one run directory), Options.Instance, Instances and StopFlushing; chunk 15: Options.Extra, further adapters for a run
     "o-assert": 6,    # scripts/csv-assert.sh, test/analysis (views.sql, guard.sql, 317 assertion files: 5 of chunk 3, 57 of chunk 4, 3 of chunk 5, 130 of chunk 6, 27 of chunk 7, 15 of chunk 8, 8 of chunk 9, 8 of chunk 12, 27 of chunk 11, 8 of chunk 10, 26 of chunk 13 under fleet-*, 3 of chunk 14 under tierr-obs-acceptance, tierr-obs-degraded and tierr-overload); make csv-assert; scripts/chaos.sh (chunk 6a: one line per scenario, a failure's rows and REPLAY line under it; chunk 14: tier S runs every simulator scenario test)
     "o-wiresrc": 4,   # internal/obs/wiresrc
     "o-clssrc": 5,    # internal/obs/clssrc
@@ -114,9 +114,9 @@ BUILT = {
     "w-clsworld": 5,  # internal/pgwire/pgwiretest/clsworld; run by internal/pgwire/classify_e2e_test.go and internal/obs/simrun/classifier_test.go
     # chunk 6 — walking skeleton (diagrams 1, 2, 3, 5 and 12)
     "app": 6,         # a client connects, logs in and runs statements through cmd/mini-gateway (test/e2e tier R: psql, pgbench-style runs)
-    "operator": 6,    # the config file (internal/config), /healthz, /stats and /metrics (internal/shell/admin.go), SIGTERM (cmd/mini-gateway/main.go); chunk 6a added cmd/mgctl; chunk 13: the first SIGTERM or SIGINT drains, a second stops (signalContext in main.go, internal/shell/drain.go)
+    "operator": 6,    # the config file (internal/config), /healthz, /stats and /metrics (internal/shell/admin.go), SIGTERM (cmd/mini-gateway/main.go); chunk 6a added cmd/mgctl; chunk 13: the first SIGTERM or SIGINT drains, a second stops (signalContext in main.go, internal/shell/drain.go); chunk 15: the keys obs.otlp.endpoint and obs.otlp.interval
     "pg": 6,          # the proxy now stands in front of it: tier R of test/e2e runs the binary against Postgres 17
-    "c-shell": 6,     # cmd/mini-gateway (main.go); internal/shell (shell.go, engine.go, conn.go, io.go, admin.go, stats.go); chunk 7: cancel.go, keepAliveDialer in shell.go, the write deadline in conn.abort; chunk 13: drain.go (Drain, RunDrain, beginDrain, flushClients, listenerCheck), signalContext and the fleet source in main.go; chunk 14: wireObs in admin.go registers the process source, main.go adds its health rule
+    "c-shell": 6,     # cmd/mini-gateway (main.go); internal/shell (shell.go, engine.go, conn.go, io.go, admin.go, stats.go); chunk 7: cancel.go, keepAliveDialer in shell.go, the write deadline in conn.abort; chunk 13: drain.go (Drain, RunDrain, beginDrain, flushClients, listenerCheck), signalContext and the fleet source in main.go; chunk 14: wireObs in admin.go registers the process source, main.go adds its health rule; chunk 15: wireObs attaches the OTLP exporter when obs.otlp.endpoint is set, Run starts its goroutine through spawn, engineExit calls PushNext before the final publish, closeObs closes it with the stop context; the OTLP rows of contracts.go
     "e-transport": 6, # internal/proxy: api.go (events, actions, the read constants; chunk 7 added ActDBCancel and EvDBCancelDone)
     "e-sessions": 6,  # internal/proxy: client.go (chunk 7: the key map e.keys, the timer tClientIdleTx; chunk 11: the phase cpCoalesced, the flight fields of client and request, request.tenant and request.arrived; chunk 10: request.paused and request.errored, limitClientGone in activeGone; chunk 13: request.drain and request.late, countCut in closeClient)
     "e-backends": 6,  # internal/proxy: dbconn.go (chunk 7: the phases dpChecking and dpCleaning, the core path; chunk 10: pausedAt; chunk 13: the close reason drain, no dial once closing down)
@@ -130,7 +130,7 @@ BUILT = {
     "o-enginesrc": 6, # internal/obs/enginesrc (chunk 7: mapPoolPath, the pool source and the breaker rule; chunk 8: the admission source and rule; chunk 12: the retry source and the engine's retry metrics; chunk 11: the coalescer source and rule, mapCoalesce; chunk 13: drain.go, the drain metrics and DrainRule)
     # chunk 6a — operator tools (diagrams 3 and 12)
     "c-mgctl": "6a",  # cmd/mgctl (main.go); internal/mgctl (commands.go, contract.go, session.go, password.go, tls.go)
-    "c-dev": "6a",    # deploy/dev (docker-compose.yml, init.sql, env.sh, up.sh, load.sh, down.sh); the run-up, load and run-down blocks of the Makefile
+    "c-dev": "6a",    # deploy/dev (docker-compose.yml, init.sql, env.sh, up.sh, load.sh, down.sh); the run-up, load and run-down blocks of the Makefile; chunk 15: deploy/obs-dev (docker-compose.yml, otelcol.yaml, prometheus.yml, images.lock, env.sh, up.sh, down.sh), the OTLP=1 mode of deploy/dev/up.sh and down.sh, the obs-up and obs-down targets
     "o-report": "6a", # scripts/report.sh; test/analysis/report (sections/*.sql, report_test.go, testdata); make report (chunk 13: section 4.10 and sections/fleet.sql)
     # chunk 7 — the pool (diagrams 2, 3, 5, 8 and 12)
     "c-pool": 7,      # internal/pool (pool.go, breaker.go, rate.go, config.go, snapshot.go; the reference model and FuzzPoolOps in its tests; chunk 13: drain.go)
@@ -190,7 +190,7 @@ BUILT = {
     "c-engine": 13,   # internal/proxy, internal/proxy/proxysim: every component of diagram 5 (chunks 6 to 13)
     "e-drain": 13,    # internal/proxy: drain.go (startDrain, drainProgress, drainBoundFired, endDrain, closingDown, the class counters, drainCheck, drainQuiet); the EvDraining and tDrain cases in engine.go; Timeouts.DrainBound
     "e-fleetsim": 13, # internal/proxy/proxysim: fleet.go (BuildFleet, the invariant proxysim.fleet, Kill, Restart, Finish); Engine.DBInUse, CancelsOpen and PoolDials in internal/proxy/fleet.go
-    "c-config": 13,   # internal/config (chunks 6 to 12); chunk 13: fleet.go (deriveFleetBudget, validateDrainNesting, the two fleet warnings, FleetSnapshot), the cap on fleet.instances in validate.go
+    "c-config": 13,   # internal/config (chunks 6 to 12); chunk 13: fleet.go (deriveFleetBudget, validateDrainNesting, the two fleet warnings, FleetSnapshot), the cap on fleet.instances in validate.go; chunk 15: OTLP in config.go, its checks and default in validate.go
     "p-drain": 13,    # internal/pool: drain.go (Drain, Undrain, Queued, drainIdle, drainCheck); CloseDrain and the drainQuiet test in maybeDial in pool.go
     "o-health": 13,   # internal/obs: health.go (chunk 3); the rules of chunks 6, 7, 8, 10 and 11; chunk 13: DrainRule in internal/obs/enginesrc/drain.go, listenerCheck in internal/shell/drain.go; chunk 14: the rule process in internal/shell/procsrc (HealthRules, checkFDs)
     "o-fleetsrc": 13, # internal/obs/fleetsrc; obs.ComponentFleet in internal/obs/metric.go; registered in cmd/mini-gateway/main.go and test/e2e/c13_fleet.go
@@ -203,32 +203,23 @@ BUILT = {
     "d-db": 13,       # internal/config/validate.go: fleet.backend_connections + 3 must fit fleet.backend_max_connections; the cancel warning in fleet.go
     "i-pg": 13,       # TestTierRFleetStormStaysWithinTheFleetBudget counts the backends of a real Postgres 17; in tier S the invariant proxysim.fleet
     # chunk 14 — benchmarks and their evidence (diagrams 3, 11 and 12)
-    "c-e2e": 14,      # test/e2e (chunks 6 to 14: 38 tier R tests); cmd/loadgen, internal/loadgen and internal/loadgen/live (chunk 6a; chunk 14: shape.go, tenants.go, calibrate.go, live/storm.go, live/calibrate.go); test/bench/benchrun, test/bench/gwarm, scripts/bench.sh, soak.sh, race-long.sh
+    "c-e2e": 14,      # test/e2e (chunks 6 to 15: 40 tier R tests; chunk 15: c15_tiers_test.go, c15_tierr_test.go, and TestObsChain with c15_chain.go and c15_compare.go); cmd/loadgen, internal/loadgen and internal/loadgen/live (chunk 6a; chunk 14: shape.go, tenants.go, calibrate.go, live/storm.go, live/calibrate.go); test/bench/benchrun, test/bench/gwarm, scripts/bench.sh, soak.sh, race-long.sh
     "h-procsrc": 14,  # internal/shell/procsrc (procsrc.go, fds.go); registered in internal/shell/admin.go (wireObs); the rule added in cmd/mini-gateway/main.go and test/bench/gwarm
     "o-bench": 14,    # the report half of scripts/bench.sh; scripts/bench-archive.sh, scripts/bench-provenance.sh; test/analysis/bench (sql/views.sql and 16 SQL files, margins.csv, bench_test.go)
+    # chunk 15 — OTLP push exporter and the production chain (diagrams 1, 2, 3, 4 and 12). The last build chunk.
+    "o-otlp": 15,     # internal/obs/otlp (otlp.go: Core; encode.go); the conformance, golden and whole-catalog tests beside it
+    "h-otlphttp": 15, # internal/shell/otlphttp (otlphttp.go: Exporter; decode.go: Decode, used by tests); created in internal/shell/admin.go (wireObs)
+    "o-chain": 15,    # scripts/obs-chain.sh; test/e2e/c15_chain.go, c15_compare.go and TestObsChain in c15_chain_test.go; test/analysis/obs-chain/sql (3 files); recorded inputs in test/e2e/testdata/obs-chain
+    "otelcol": 15,    # deploy/obs-dev/otelcol.yaml and docker-compose.yml (otel/opentelemetry-collector-contrib 0.145.0, pinned by digest in images.lock)
+    "prom": 15,       # deploy/obs-dev/prometheus.yml (v3.9.1, scrapes otelcol:8889); deploy/dev's Prometheus scrapes /metrics directly (chunk 6a)
+    "telemetry": 15,  # the Collector and Prometheus of deploy/obs-dev; the flushed CSV files and DuckDB (chunk 3); deploy/dev's Prometheus (chunk 6a)
+    "c-obs": 15,      # internal/obs and its sub-packages: every component of diagram 12 (chunks 1 and 3 to 15)
+    "gw": 15,         # every build chunk has landed (chunks 1 to 15); what is still dashed inside it is said on the wire layer's and the simulator's rows
+    "d-ops": 15,      # scripts/obs-chain.sh: one Collector and one Prometheus take the pushes of three running instances
+    "i-tel": 15,      # test/e2e/c15_chain_test.go (the fleet phase) and c15_compare.go: sums and maxima over the instance label in Prometheus equal obs.Merge of the three final flushes; chunk 13: the same merge in SQL over the CSV files
 }
 
 PARTIAL = {
-    "gw": "Built in chunk 6: a working proxy, the walking skeleton — cmd/mini-gateway terminates client TLS, "
-          "logs clients in with SCRAM-SHA-256, lends a database connection per transaction, resets it after "
-          "every lease, queues waiting requests, and serves health, stats and metrics from snapshots. Chunk 6a: "
-          "the operator tools — mgctl, the load generator, the dev stack and the story report. Chunk 8: one "
-          "bounded queue per tenant with the two CoDel modes and adaptive LIFO; a shed request is answered at "
-          "once with 53M01. Chunk 7: the pool — connections opened on demand under a hard cap and a creation "
-          "limit, checked before reuse, cleaned up or closed when a lease ends badly, two release policies, "
-          "client cancels forwarded, one breaker that answers 53M03 while the database is down. Chunk 9: "
-          "fairness — each active tenant has a share of the database connections by its weight, and a tenant "
-          "below its share is served first. Chunk 12: the retry policy, off by default — at most one retry, "
-          "only when nothing reached the database, outside a transaction, within a token budget. Chunk 11: read "
-          "coalescing, on by default — identical reads that fit the safe shape share one database read. Chunk "
-          "10: the adaptive limit on concurrent database work, and a per-tenant rate gate, off unless "
-          "configured, that refuses with 53M02. Chunk 13: the fleet configuration and the graceful drain — the "
-          "fleet's budgets are divided by fleet.instances at load; a file whose budget does not fit the "
-          "database's limit, or whose waits do not end inside the drain bound, is refused; the first SIGTERM or "
-          "SIGINT drains an instance (new work refused with 53M05, accepted work finished within the statement "
-          "deadline plus one second, then exit); three instances are measured in docs/fleet-guarantees.md. Chunk 14: "
-          "the process metrics (goroutines, heap, open file descriptors) with a health rule, and make "
-          "bench. Not built: the OTLP push.",
     "c-sim": "Built in chunks 1, 2 and 4: every component drawn here — the kernel (internal/sim), simnet, simtest, the toy "
              "protocol (simtoy), cmd/mgsim, the fake Postgres, the simulated clients, the test client, the simulated TLS "
              "handshake (simtls), the scenario world with its five direct baselines (clients straight at the fake, no "
@@ -247,33 +238,11 @@ PARTIAL = {
                 "(three startup rows added). Not built: the "
                 "codec boundary (no file in the package imports pgproto3; the reply builders code their messages by "
                 "hand). Nothing produces outcomes yet.",
-    "c-obs": "Built in chunks 1 and 3 to 13: everything except the OTLP push adapter (chunk 15). Since chunk 6 the "
-             "shell creates a collector in the real process, with the engine, wire and classifier sources, and "
-             "serves the outputs over HTTP. The binary attaches the JSON, Prometheus and CSV adapters; the log-line "
-             "adapter is attached only by the scenario flush harness. Chunk 6a: the story report, and the load "
-             "generator's metrics in the catalog. Chunk 7: the pool source with the health rule for the breaker. "
-             "Chunk 8: the admission source with the health rule for shedding, and the head-to-head table. "
-             "Chunk 9: the fairness metrics in the admission source, totals and per tenant, with no new health rule. "
-             "Chunk 12: the retry source and the engine's retry metrics, with no new health rule. "
-             "Chunk 11: the coalescer source, the engine's coalesce metrics, and the health rule coalescer, "
-             "which is always ok. Chunk 10: the limit and gate metrics in the admission source, gate "
-             "arrivals, allows and refusals per tenant, and the health rule limit. Chunk 13: the fleet "
-             "settings source, the engine's drain metrics and the health rule draining, the fleet run of the "
-             "scenario flush harness, the fleet assertions, and the fleet section of the story report. Chunk 14: "
-             "the benchmark report, the health rule process, and the process and load generator metrics in "
-             "the catalog.",
-    "prom": "Built in chunk 6a (deploy/dev): the dev stack starts a Prometheus v3.9.1 that scrapes the gateway's "
-            "/metrics directly, every second. Not built: the production path through the Collector (chunk 15).",
-    "d-ops": "The merge happens after a run, over files: the fleet scenarios of chunk 13 merge the "
-             "instances' flushed CSV rows. Not built: a scraper or Collector reading three running instances (the chain "
-             "check, chunk 15).",
-    "i-tel": "Built in chunk 13 (test/e2e/c13_merge.go, test/analysis/fleet-*/merge.sql): every fleet scenario "
-             "flushes each instance's snapshots into one run directory; SQL sums over the instance column are "
-             "compared with the output of the obs merge function. Not built: a Prometheus or Collector that "
-             "reads three running instances and sums over the instance label (the chain check, chunk 15).",
 }
 
 REL_BUILT = {
+    # The system is built, but its wire layer does not import pgproto3 (the codec boundary, see the wire layer's row).
+    "r-gw-lib": None,
     # Arrows that are wholly true of the code although one end is only partly built (PARTIAL).
     "m16": 4,   # fakepg/auth.go and backend.go import internal/pgwire (ScramServer, Verifier, AppendNegotiateProtocolVersion)
     "m43": 4,   # workload/startup.go imports internal/pgwire (ScramClient)
@@ -490,7 +459,8 @@ person("operator", "Operator",
        "or with mgctl), and stops an instance with SIGTERM or SIGINT: the first signal drains it, a second stops it at once.")
 person("developer", "Developer or reader",
        "Runs simulator scenarios from a seed, replays a failure from its printed REPLAY line, runs make test / chaos / bench, "
-       "starts the dev stack and puts load on it (make run-up / load / run-down), reads a run as a report (make report).")
+       "starts the dev stack and puts load on it (make run-up / load / run-down), starts a Collector and a Prometheus "
+       "(make obs-up / obs-down), reads a run as a report (make report).")
 system("gw", "mini-gateway",
        "A proxy that speaks the Postgres wire protocol (simple-query subset) in front of one Postgres: a hard-capped "
        "connection pool lent per transaction, per-tenant admission with two CoDel modes, read coalescing, an "
@@ -502,7 +472,7 @@ system("pg", "Postgres",
        tech="PostgreSQL 17", tags=("external",))
 system("telemetry", "Metrics and log readers",
        "Everything that reads what the adapters produce: a Prometheus fed through an OpenTelemetry Collector or by "
-       "direct scrape, flushed CSV files read by tests and DuckDB, log readers. They merge across instances; no "
+       "direct scrape, and flushed CSV files read by tests and DuckDB. They merge across instances; no "
        "component knows about them. The observability component view shows them one by one.", tags=("external",))
 system("csvfiles", "Flushed CSV files",
        "One directory per run on local disk: run.csv, metrics.csv, histograms.csv, schema version 1 (PLAN.md section "
@@ -515,12 +485,16 @@ system("duckdb", "DuckDB (analysis tool)",
        "Reads the flushed files with read_csv and runs SQL over them. Never imported, linked or started by the proxy.",
        tech="DuckDB CLI, SQL", tags=("external",))
 system("otelcol", "OpenTelemetry Collector",
-       "Receives the proxy's OTLP/HTTP push, batches it and exposes the metrics on a Prometheus endpoint. Dev setup: "
-       "docker-compose in deploy/obs-dev (chunk 15).", tech="otlp receiver, prometheus exporter", tags=("external",))
+       "Receives the proxy's OTLP/HTTP push on port 4318, batches it and exposes the metrics on a Prometheus "
+       "endpoint, port 8889. It adds no suffix to a name and turns the resource attributes into labels, so the "
+       "instance id arrives as the instance label. It adds a sum series of value 0 to every histogram. Dev setup: "
+       "docker-compose in deploy/obs-dev, image pinned by digest (make obs-up).",
+       tech="otlp receiver, batch processor, prometheus exporter", tags=("external",))
 system("prom", "Prometheus",
-       "End of the production path. Scrapes the Collector; sees low-cardinality labels and the bounded tenant label "
-       "only. Fleet totals are sums over the instance label. It can scrape an instance's /metrics directly instead, "
-       "as the dev stack's Prometheus does.", tech="Prometheus", tags=("external",))
+       "End of the production path. Scrapes the Collector every second in the dev setup and keeps its instance "
+       "label; sees low-cardinality labels and the bounded tenant label only. Fleet totals are sums over the "
+       "instance label, or maxima for a high-water mark. It can scrape an instance's /metrics directly instead, "
+       "as the dev stack's Prometheus does; one Prometheus should use one route.", tech="Prometheus", tags=("external",))
 system("pgproto3", "pgproto3 (from pgx/v5)",
        "Go package github.com/jackc/pgx/v5/pgproto3: Postgres wire message structs with Encode and Decode. "
        "The one external dependency, used for message encoding only.", tech="Go library", tags=("external",))
@@ -534,10 +508,12 @@ container("c-shell", "Shell and binary",
           "engine says so and buffers nothing across the upgrade), TCP keepalive on the database sockets by config, "
           "each cancel request sent on a database connection of its own, a short write deadline before every "
           "close so no close can wait, the admin listener on its own port, the collector "
-          "with its JSON, Prometheus and CSV adapters, the process source (internal/shell/procsrc), and signal handling. The first SIGTERM or SIGINT drains: the "
+          "with its JSON, Prometheus and CSV adapters, the OTLP exporter when obs.otlp.endpoint is set "
+          "(internal/shell/otlphttp: one goroutine that pushes), the process source (internal/shell/procsrc), and signal handling. The first SIGTERM or SIGINT drains: the "
           "shell tells the engine, publishes at once and closes the client listener only, so health stays 200 "
           "and reads degraded. It exits when the engine reports the drain ended, after the last replies are "
-          "written, or at the drain bound on its own clock. A second signal stops at once. "
+          "written, or at the drain bound on its own clock. A second signal stops at once. At the stop the "
+          "final snapshot is flushed to CSV first, then pushed once, for at most 2 seconds. "
           "Makes no decisions: it posts events to the engine and performs the actions the engine returns.",
           tech="Go, goroutines, TCP, crypto/tls")
 container("c-engine", "Engine",
@@ -586,13 +562,16 @@ container("c-retry", "Retry policy",
           tech="Go, pure core")
 container("c-obs", "Observability",
           "internal/obs and its sub-packages; test/analysis; scripts/csv-assert.sh; scripts/report.sh; "
-          "scripts/admission-head-to-head.sh. Snapshot conventions (the one raw "
+          "scripts/admission-head-to-head.sh; scripts/obs-chain.sh. Snapshot conventions (the one raw "
           "export), integer histogram, metric registry, collector, the adapter interface and its adapters (Prometheus "
           "text, JSON, CSV flush, log line, OTLP push), fleet merge, health, the SQL assertions over flushed files, and "
-          "the story report and the admission head-to-head table over the same files.",
+          "the story report and the admission head-to-head table over the same files, and the chain check "
+          "that holds Prometheus against those files.",
           tech="Go, standard library")
 container("c-config", "Configuration",
-          "internal/config. The config file (JSON), the client_tls and backend_tls blocks, the queue block (the "
+          "internal/config. The config file (JSON), the client_tls and backend_tls blocks, the obs block (publish "
+          "interval, detail, the CSV directory, and the OTLP endpoint with its push interval: plain http only, "
+          "10 seconds unless set, never below the publish interval), the queue block (the "
           "rule and its times, the capacities, adaptive LIFO), the pool keys (connect cap, idle timeout, "
           "lifetime, jitter, the check, the cancel cap), the lease keys (reset: always or on-switch; reseed), the "
           "breaker keys, the backend keys (TCP keepalive, server keepalive, the path's idle limit), the fairness "
@@ -652,7 +631,10 @@ container("c-dev", "Dev stack and run targets",
           "on 127.0.0.1 only, tmpfs data, names prefixed mg-), starts the gateway on the host with a generated "
           "config, waits until Prometheus reports the gateway's /metrics target up, and prints the URLs of three "
           "ready-made graphs. make load puts open-loop load on it; make run-down stops the gateway and removes every "
-          "container, network and volume, keeping the CSV runs for the report.",
+          "container, network and volume, keeping the CSV runs for the report. deploy/obs-dev holds the production "
+          "route: make obs-up starts an OpenTelemetry Collector and a Prometheus that scrapes it (images pinned by "
+          "digest), and make obs-down removes them. make run-up OTLP=1 starts that pair instead of the dev "
+          "stack's Prometheus, turns the gateway's push on and waits until Prometheus holds a pushed series.",
           tech="Bash, docker-compose, make")
 
 # --------------------------------------------------------------------------- context relationships
@@ -660,7 +642,7 @@ rel("r-app-gw", "app", "gw", "Connects, logs in, sends statements and transactio
 rel("r-op-gw", "operator", "gw", "Configures the instance and the fleet block; reads health and stats; drains an instance with one signal and stops it with a second", "Config file, HTTP admin port, SIGTERM or SIGINT")
 rel("r-gw-pg", "gw", "pg", "Lends pooled connections per transaction; at most the configured budget", "Postgres wire protocol v3; TCP, TLS by config")
 rel("r-tel-gw", "telemetry", "gw", "Scrapes metrics and stats from every instance and merges them", "HTTP: Prometheus text, JSON")
-rel("r-gw-tel", "gw", "telemetry", "Pushes metrics to a Collector that feeds Prometheus; flushes CSV files; writes log lines", "OTLP/HTTP JSON, files")
+rel("r-gw-tel", "gw", "telemetry", "Pushes metrics to a Collector that feeds Prometheus; flushes CSV files", "OTLP/HTTP JSON, files")
 rel("r-dev-gw", "developer", "gw", "Runs simulator scenarios and the test, chaos and benchmark commands", "go test, make, cmd/mgsim")
 rel("r-gw-lib", "gw", "pgproto3", "Encodes and decodes wire messages", "Go import, wire layer only")
 
@@ -675,9 +657,9 @@ rel("c7", "c-engine", "c-pool", "Lend and release connections; performs the pool
 rel("c9", "c-engine", "c-retry", "Reports each first attempt it forwards; asks whether a failed statement may be retried", "Go, in-process")
 rel("c10", "c-shell", "pg", "Opens the pooled connections, with TCP keepalive, and moves their bytes; sends each cancel request on a connection of its own", "Postgres wire protocol; TCP, TLS by config")
 rel("c11", "c-engine", "c-obs", "Keeps its counters as one plain snapshot (histograms, gauges, a conservation check); answers each publish event with a publish action", "Go, plain structs")
-rel("c12", "c-shell", "c-obs", "Creates the collector and publishes once per interval; the admin listener serves exporters and health from the last published snapshot", "Go, in-process")
+rel("c12", "c-shell", "c-obs", "Creates the collector and publishes once per interval; the admin listener serves exporters and health from the last published snapshot; its push goroutine drives the OTLP adapter", "Go, in-process")
 rel("c13", "telemetry", "c-shell", "Scrapes Prometheus text and JSON stats", "HTTP admin port")
-rel("c14", "c-obs", "telemetry", "Pushes OTLP metrics to a Collector that feeds Prometheus (last build chunk); flushes CSV files; writes log lines", "OTLP/HTTP JSON, files")
+rel("c14", "c-obs", "telemetry", "Its adapters' output: OTLP metrics, which the shell's push goroutine sends to a Collector that feeds Prometheus, and flushed CSV files. No log line leaves the binary: the log-line adapter is attached only in tests", "OTLP/HTTP JSON, files")
 rel("c15", "c-shell", "c-config", "Loads and validates the config and the fleet block at start", "Go, in-process")
 rel("c16", "c-adm", "c-obs", "Keeps its counters as one plain snapshot (gauges with peaks, queue-wait histograms, a conservation check); the admission source mapping reads it", "Go, plain structs")
 rel("c18", "c-retry", "c-obs", "Keeps its counters as one plain snapshot (a gauge with its peak, two conservation checks); the retry source mapping reads it", "Go, plain structs")
@@ -710,12 +692,14 @@ rel("g4", "c-mgctl", "c-config", "config check and config show load a file with 
 rel("g5", "c-mgctl", "c-sim", "Its session frames and decodes messages with the test client (internal/testclient)", "Go import")
 rel("g6", "c-e2e", "c-mgctl", "The load generator logs in with mgctl's session and TLS settings and tells a proxy-made reply by its lookup; the benchmark driver's own database connection uses the same session", "Go import")
 rel("g7", "c-mgctl", "c-work", "Prints whether an error-contract row says the statement reached the database (the three-valued type)", "Go types")
-rel("d1", "developer", "c-dev", "make run-up, make load, make run-down", "make")
+rel("d1", "developer", "c-dev", "make run-up (OTLP=1 for the push route), make load, make run-down; make obs-up, make obs-down", "make")
 rel("d2", "c-dev", "c-shell", "Builds the binary and starts it on the host with a generated config", "Process")
 rel("d3", "c-dev", "pg", "Starts a Postgres 17 container with the gateway's role and the table the load uses", "docker-compose")
 rel("d4", "c-dev", "c-e2e", "make load runs the load generator against the gateway", "Process")
 rel("d5", "c-dev", "c-mgctl", "Derives the tenants' verifiers, checks the generated config and waits for health with it", "Process")
-rel("d6", "c-dev", "prom", "Starts a Prometheus that scrapes the gateway's /metrics every second; waits until the target is up", "docker-compose, HTTP")
+rel("d6", "c-dev", "prom", "Starts a Prometheus that scrapes the gateway's /metrics every second, or with OTLP=1 and in make obs-up one that scrapes the Collector; waits until the target is up", "docker-compose, HTTP")
+rel("d7", "c-dev", "otelcol", "make obs-up and make run-up OTLP=1 start a Collector; with OTLP=1 the generated config points the gateway's push at it", "docker-compose")
+rel("d8", "c-shell", "otelcol", "Pushes a snapshot every obs.otlp.interval when obs.otlp.endpoint is set", "OTLP/HTTP JSON")
 
 # --------------------------------------------------------------------------- engine components
 P = "c-engine"
@@ -1594,7 +1578,7 @@ comp(P, "o-collector", "Collector",
      "At each publish it assembles one instance snapshot (with instance id, build and config fingerprint), refusing "
      "an undeclared, mistyped, duplicate or missing metric, and hands it to every attached adapter. Keeps the last "
      "published snapshot and gives out copies. Counts its own work (publishes, emit errors, export errors per "
-     "adapter, CSV flushes and drops) as component obs. The only path from a component snapshot to an adapter.")
+     "adapter, CSV flushes and drops, OTLP pushes, failures and drops by reason) as component obs. The only path from a component snapshot to an adapter.")
 comp(P, "o-adapter", "Adapter interface",
      "The one interface every output form implements: a name, and take the published instance snapshot and produce "
      "output. A failed export is counted by the collector and never reaches the publisher. One conformance test for "
@@ -1614,7 +1598,9 @@ comp(P, "o-health", "Health",
 comp(P, "o-prom", "Prometheus text exporter",
      "internal/obs/promtext. Names mg_<component>_<metric>, low-cardinality labels and a bounded tenant label: "
      "configured tenants, or the first active ones, up to a cap; quiet tenants lose their slot; the rest are summed "
-     "as other. Histograms are re-bucketed onto a short bound list. Holds the exposition-grammar checker the tests use.")
+     "as other. Histograms are re-bucketed onto a short bound list. The tenant slots, the fold and the "
+     "re-bucketing are one type, the folder, which the OTLP adapter uses too, so both routes carry the same "
+     "series; the fold saturates and never wraps. Holds the exposition-grammar checker the tests use.")
 comp(P, "o-json", "JSON stats exporter",
      "internal/obs/jsonstats. The full snapshot, including every active tenant; it decodes back to an equal snapshot.")
 comp(P, "o-csv", "CSV flush adapter",
@@ -1626,10 +1612,17 @@ comp(P, "o-csv", "CSV flush adapter",
 comp(P, "o-log", "Log-line exporter",
      "internal/obs/logline. One structured line per publish: sequence number, instance, build, config fingerprint "
      "and the headline metrics. At most 1,024 bytes.")
-comp(P, "o-otlp", "OTLP/HTTP push exporter",
-     "The final adapter and the proxy's end of the production path. Hand-written on the standard library, no SDK. "
-     "Cumulative sums, gauges, short-list histogram buckets, bounded tenant label. Bounded queue, timeout, "
-     "drop-and-count when the Collector is down. Lands in the last build chunk and touches no component.")
+comp(P, "o-otlp", "OTLP push adapter core",
+     "internal/obs/otlp. The final adapter and the proxy's end of the production path, added without touching "
+     "a component. Hand-written on the standard library, no SDK. A deterministic core with no I/O: every call "
+     "takes the time, and its answers tell a runner what to do (encode, send, wait, exit). At a publish it "
+     "updates the tenant slots; when a push is due (the first publish, then every obs.otlp.interval) it copies "
+     "the snapshot onto a queue of at most 4 snapshots and 4 MiB and returns. A full queue drops the oldest; a "
+     "newer snapshot replaces a failed one; every drop is counted by reason. It owns the push timeout (at most "
+     "5 s and half the interval), the retry budget (2 tokens, one more per interval) and the backoff with "
+     "seeded jitter. Holds the encoder: OTLP/HTTP JSON with cumulative sums, gauges, short-list histogram "
+     "buckets and the bounded tenant label, under the names of the Prometheus text exporter; timestamps are "
+     "the publish instant.")
 comp(P, "o-simsrc", "Simulator source mappings",
      "internal/obs/simsrc. The metric declarations and the snapshot-to-points mappings of the four simulator "
      "components that exist: the kernel, simnet, the fake Postgres (its authentication and TLS counters too) and "
@@ -1703,6 +1696,27 @@ comp(P, "o-h2h", "Admission head-to-head table",
      "2× and 10× load, with served-wait percentiles, depth, served, shed, shed by the rule, and idle share. "
      "--check reruns the scenarios and requires the output to equal the committed table.",
      tech="Bash, SQL", tags=("test",))
+comp("c-shell", "h-otlphttp", "OTLP push runner",
+     "internal/shell/otlphttp. Part of the shell, which creates it when obs.otlp.endpoint is set and attaches "
+     "it to the collector as the adapter otlp. It wraps the adapter core: one goroutine asks the core what to "
+     "do, encodes off the engine's goroutine, and POSTs with net/http under the core's deadline. Only a 200 "
+     "is a delivery; it reads at most 64 KiB of an answer and counts rejected points and garbage. Close keeps "
+     "the newest waiting snapshot, gives it one attempt and ends within 2 seconds, or at once on a second "
+     "signal; nothing is sent after it. No TLS to the Collector. Holds a decoder of the payload, which the "
+     "tests use. It is not under internal/obs because the determinism tests allow no net import and no channel there.",
+     tech="Go, net/http",
+     tags=("external",))  # c4-sdk 0.1.0: a component of another container in a component view must be tagged external
+comp(P, "o-chain", "Chain check",
+     "scripts/obs-chain.sh, TestObsChain in test/e2e, and test/analysis/obs-chain. On demand, with Docker; the "
+     "one check that runs a live Prometheus. It starts a Collector and a Prometheus of its own from the files "
+     "of deploy/obs-dev, then runs the real binary against a Postgres 17 with the CSV flush and the push both "
+     "on. One instance with 40 tenants: the Collector is stopped, then paused, mid-run. Then three instances. "
+     "After the final push it compares Prometheus with DuckDB's rows from the final flush, in both "
+     "directions: counters, labelled tenants, other, gauges, histogram buckets per bound, each instance, and "
+     "the fleet's sums and maxima against the fleet merge. It also requires every statement served on time "
+     "through the outage and the push counters to have moved. Exact up to 2^53; a larger value fails the run. "
+     "Writes a result file; exits 1 on any failed check.",
+     tech="Bash, Go test, SQL", tags=("test",))
 comp("c-shell", "h-procsrc", "Process source",
      "internal/shell/procsrc. Part of the shell, which registers it with the collector in every real process. "
      "The metric declarations of component process and the mapping from one plain struct, read at each "
@@ -1732,7 +1746,8 @@ comp(P, "o-simrun", "Scenario flush harness",
      "internal/obs/simrun. Runs a simulator world scenario, a wire scenario, a classifier scenario, or any run "
      "handed its simulator and sources (the end-to-end suite's tier S scenarios), with a "
      "collector that publishes on the virtual clock and "
-     "with the CSV, JSON, Prometheus and log adapters attached, then checks every output against the final "
+     "with the CSV, JSON, Prometheus and log adapters attached (a run can add more: the end-to-end suite adds "
+     "the OTLP adapter core in its tier S tests), then checks every output against the final "
      "snapshot. Its tests run the five direct baselines, every wire scenario and both classifier scenarios twice "
      "per seed and compare the files byte for byte. For a fleet scenario it runs one collector per instance on "
      "the one simulator and flushes all their snapshots into one run directory, whose run.csv records the "
@@ -1772,7 +1787,7 @@ comp(P, "o-report", "Story report",
      "the SQL merge against the run's merge file. Fails closed; exits 1 on any failed check; the same runs give byte-identical output. "
      "The assertions stay the gate.",
      tech="Bash, SQL", tags=("test",))
-rel("o1", "n-shell", "o-collector", "Creates it in the real process, attaches the JSON, Prometheus and (when obs.csv.dir is set) CSV adapters, and publishes when the engine returns a publish action, once per interval and at the stop, and at once when a drain begins", "Go")
+rel("o1", "n-shell", "o-collector", "Creates it in the real process, attaches the JSON, Prometheus, (when obs.csv.dir is set) CSV and (when obs.otlp.endpoint is set) OTLP adapters, and publishes when the engine returns a publish action, once per interval and at the stop, and at once when a drain begins", "Go")
 rel("o2", "o-collector", "o-contract", "Calls every source's Snapshot and mapping at each publish", "Go")
 rel("o3", "o-contract", "o-hist", "Histograms inside snapshots", "Go")
 rel("o4", "o-collector", "o-health", "Evaluates the rule table on its last snapshot", "Go")
@@ -1784,14 +1799,25 @@ rel("o9", "o-json", "o-adapter", "Implements the adapter interface", "Go", "impl
 rel("o10", "o-csv", "o-adapter", "Implements the adapter interface", "Go", "implementation")
 rel("o11", "o-log", "o-adapter", "Implements the adapter interface", "Go", "implementation")
 rel("o12", "o-otlp", "o-adapter", "Implements the adapter interface", "Go", "implementation")
-rel("o13", "o-otlp", "otelcol", "Pushes metrics every interval", "OTLP/HTTP JSON")
+rel("o13", "h-otlphttp", "otelcol", "POSTs one snapshot per push interval, with a deadline and bounded retries; counts and drops when the Collector is down, slow or answers an error", "OTLP/HTTP JSON")
+rel("o105", "h-otlphttp", "o-otlp", "Wraps the core and passes Export to it; its goroutine takes the core's next action, encodes with it and reports each result", "Go")
+rel("o106", "h-otlphttp", "o-adapter", "Is the adapter value the shell attaches, under the name otlp", "Go", "implementation")
+rel("o107", "o-otlp", "o-prom", "Uses its folder for the tenant slots, the fold and the re-bucketing; each series comes with its family name, kind and help text", "Go")
+rel("o109", "o-collector", "o-otlp", "Reads its push counters at each publish and emits them as component obs; the runner hands them on", "Go")
+rel("o110", "o-chain", "n-e2e", "Runs TestObsChain, which starts the binary, the Postgres and the tenants' clients, and holds the comparator", "go test")
+rel("o111", "o-chain", "otelcol", "Starts one from deploy/obs-dev's files on free ports, validates its config, stops and pauses it mid-run", "docker compose")
+rel("o112", "o-chain", "prom", "Starts one beside the Collector; reads the final series over its HTTP API", "docker compose, HTTP")
+rel("o113", "o-chain", "duckdb", "Reads the final flush of each run with its three SQL files", "DuckDB CLI")
+rel("o114", "o-chain", "csvfiles", "The reference: the flushed files of the same runs", "read_csv")
+rel("o115", "o-chain", "o-merge", "The fleet totals in Prometheus must equal its merge of the three instances", "Go test")
+rel("o116", "n-e2e", "o-otlp", "Tier S attaches the core to simulator runs with eight scripted receivers and requires the data path's digests unchanged; tier R runs the binary against failing receivers", "Go test")
 rel("o14", "o-merge", "o-instance", "Merges the snapshots of several instances into one", "Go")
 rel("o15", "o-adapter", "o-collector", "Is attached to it and receives each published snapshot; all an adapter can read", "Go")
 rel("o16", "o-csv", "csvfiles", "Flushes rows at each publish and at the end of a run", "Files, schema version 1")
 rel("o17", "duckdb", "csvfiles", "Reads the files directly", "read_csv, SQL")
 rel("o18", "n-e2e", "o-csv", "Turns the flush on for every run in both tiers; checks the final flush equals the snapshot (tier R: reads the binary's files back and runs the round-trip check on them). The load generator flushes its own snapshot through the bounded queue", "Go test, Go")
 rel("o19", "n-e2e", "o-assert", "Runs the SQL assertions over the run directories of every scenario, both tiers", "scripts/chaos.sh, scripts/csv-assert.sh")
-rel("o20", "prom", "otelcol", "Scrapes the Collector's Prometheus endpoint", "HTTP")
+rel("o20", "prom", "otelcol", "Scrapes the Collector's Prometheus endpoint, keeping its instance label", "HTTP")
 rel("o21", "prom", "n-shell", "Can scrape /metrics directly instead (no Collector)", "HTTP admin port")
 rel("o22", "n-sim", "o-obstest", "Scenario tests check that snapshots are plain and that every counter moves", "Go test")
 rel("o23", "o-obstest", "o-contract", "Checks a snapshot against the conventions", "Go test")
@@ -1885,7 +1911,7 @@ el("d-tier", "deploymentNode", "Proxy tier, N = 3", "Three independent mini-gate
 el("d-db", "deploymentNode", "Database host", "One Postgres. Its connection limit must cover the fleet budget plus a "
    "reserve of 3; config validation refuses a file where it does not, and warns when the instances' cancel "
    "connections do not fit as well.", tech="Linux host or container", environment=ENV)
-el("d-ops", "deploymentNode", "Operations", "Where metrics are scraped or pushed to, and merged across instances.",
+el("d-ops", "deploymentNode", "Operations", "Where metrics are pushed to or scraped from, and merged across instances.",
    tech="Any", environment=ENV)
 el("i-spread", "infrastructureNode", "Client connections", "Each client connects to one instance; after a refusal or a lost connection it connects to another.",
    tech="Postgres wire protocol", parent="d-clients")
@@ -1896,14 +1922,16 @@ for k in (1, 2, 3):
        parent="d-tier", instanceOf="c-shell", environment=ENV)
 el("i-pg", "infrastructureNode", "Postgres 17", "Sees at most the fleet connection budget (for example 3 x 32 = 96), "
    "all as one role; cancel connections come on top.", tech="PostgreSQL", parent="d-db")
-el("i-tel", "infrastructureNode", "Scraper or collector", "Reads each instance's exporters; sums counters, merges "
-   "histograms, recomputes ratios.", tech="Prometheus, OpenTelemetry Collector", parent="d-ops")
+el("i-tel", "infrastructureNode", "Collector and Prometheus", "One OpenTelemetry Collector takes every instance's push "
+   "and one Prometheus scrapes it; a Prometheus can scrape each instance instead. Each series carries its "
+   "instance label. The fleet view is a query: counters and histogram buckets summed over the label, "
+   "high-water marks by maximum, ratios computed from the summed counts.", tech="Prometheus, OpenTelemetry Collector", parent="d-ops")
 for k in (1, 2, 3):
     rel("x%d" % k, "i-spread", "i-gw%d" % k, "About a third of the client connections", "Postgres wire protocol, TCP")
 for k in (1, 2, 3):
     rel("x%d" % (k + 3), "i-gw%d" % k, "i-pg", "At most budget / 3 pooled connections; dials at most rate / 3", "Postgres wire protocol, TCP")
 for k in (1, 2, 3):
-    rel("x%d" % (k + 6), "i-tel", "i-gw%d" % k, "Reads this instance's snapshot", "HTTP admin port, or its flushed CSV files")
+    rel("x%d" % (k + 6), "i-tel", "i-gw%d" % k, "Takes this instance's pushed snapshots, or scrapes its /metrics", "OTLP/HTTP JSON push, or HTTP admin port")
 
 
 # --------------------------------------------------------------------------- diagrams
@@ -1943,12 +1971,13 @@ diagram("container-seams", "container", "Containers: drivers and seams", "03-con
               "cores see. A second protocol would be a sibling of the wire layer producing the same vocabulary. "
               "Chunk 6a added the tools that drive the running binary from outside: the client mgctl, the load "
               "generator, and the dev stack, whose run targets start a gateway, a Postgres and a Prometheus. "
+              "Chunk 15 added the Collector and its Prometheus to the dev stack, and the gateway's push to it. "
               "Chunk 14 completed the load generator and added the benchmark driver; both are test code "
               "and are drawn inside the end-to-end suite.",
         nodes=["developer", "operator", "c-sim", "c-e2e", "c-mgctl", "c-dev", "c-shell", "c-engine", "c-pgwire", "c-work",
-               "c-adm", "c-pool", "c-coal", "c-retry", "c-config", "pgproto3", "pg", "prom"],
+               "c-adm", "c-pool", "c-coal", "c-retry", "c-config", "pgproto3", "pg", "prom", "otelcol"],
         rels=["c3", "s1", "c4", "s2", "s3", "s18", "s4", "s5", "s6", "s8", "s9", "s10", "s17", "s11", "s12", "s13", "s14", "s15", "c10", "s16",
-              "g1", "g2", "g3", "g4", "g5", "g6", "g7", "d1", "d2", "d3", "d4", "d5", "d6"],
+              "g1", "g2", "g3", "g4", "g5", "g6", "g7", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "o20"],
         boundary="mini-gateway repository",
         detail={"c-sim": "component-simulator", "c-engine": "component-engine", "c-pgwire": "component-wire"})
 
@@ -1958,6 +1987,8 @@ diagram("deployment", "deployment", "Deployment: three instances, one database",
               "budgets. The table in PLAN.md section 8.2 lists what multiplies, weakens, or survives at N instances. "
               "Chunk 13 measured each row in three-instance scenarios, on the simulator and with three real "
               "processes; the numbers are in docs/fleet-guarantees.md, which is generated from those runs. "
+              "Chunk 15's chain check ran three instances pushing to one Collector and held Prometheus's "
+              "fleet totals against the fleet merge. "
               "Nothing is coordinated at run time, so no arrow joins two instances.",
         nodes=["d-clients", "i-spread", "d-tier", "i-gw1", "i-gw2", "i-gw3", "d-db", "i-pg", "d-ops", "i-tel"],
         rels=["x%d" % i for i in range(1, 10)], env=ENV, direction="LR",
@@ -2071,13 +2102,13 @@ component_diagram("component-simulator", "Components: simulator harness", "11-co
                   "changing the simulator packages themselves. The direct baselines serve as the control arms.",
                   ["developer", "n-engine", "n-e2e", "n-pgwire", "pgproto3", "pg"], ["m%d" % i for i in range(1, 53) if i != 31])
 component_diagram("component-observability", "Components: observability", "12-component-observability", "c-obs",
-                  "internal/obs: the one raw export (snapshots), the metric registry, the collector, the adapter interface and its five adapters, and where each output goes: the CSV flush read by tests, DuckDB, the story report and the benchmark report, and OTLP to a Collector to Prometheus",
+                  "internal/obs: the one raw export (snapshots), the metric registry, the collector, the adapter interface and its five adapters, and where each output goes: the CSV flush read by tests, DuckDB, the story report and the benchmark report, and OTLP to a Collector to Prometheus, with the chain check that compares the two ends",
                   "The hard rule is one common raw export, then the collector interface, then adapters. Components "
                   "fill plain structs, the collector assembles them, and every output form is an adapter that reads "
                   "only what the collector publishes. No component knows about CSV, DuckDB, OTel, or Prometheus, and "
                   "adding an adapter touches no component. Two paths leave the process. On the testing path, the CSV "
                   "flush adapter writes files that tests and DuckDB read with nothing else running. On the production "
-                  "path, the OTLP adapter pushes to an OpenTelemetry Collector, which Prometheus scrapes. DuckDB is an "
+                  "path, the OTLP adapter queues snapshots and the shell's runner pushes them to an OpenTelemetry Collector, which Prometheus scrapes. DuckDB is an "
                   "analysis tool over files, never a dependency of the proxy. Chunk 3 built this spine before the "
                   "proxy's components, starting with sources for the simulator's kernel, network, fake Postgres, and "
                   "workload. Later chunks added the wire layer's snapshot (chunk 4, the first product source), the "
@@ -2096,10 +2127,14 @@ component_diagram("component-observability", "Components: observability", "12-co
                   "fleet run: one collector per instance, one run directory, and SQL sums over the "
                   "instance column checked against the fleet merge. Chunk 14 added the process source, "
                   "which is a package of the shell and is drawn here beside it, its health rule for file "
-                  "descriptors, and the benchmark report over the flushed files of a campaign.",
-                  ["h-procsrc", "n-engine", "n-shell", "n-config", "n-e2e", "n-mgctl", "n-sim", "n-pgwire", "n-adm", "n-pool", "n-retry", "n-coal", "csvfiles", "duckdb", "otelcol", "prom"],
+                  "descriptors, and the benchmark report over the flushed files of a campaign. Chunk 15, the last "
+                  "build chunk, added the OTLP adapter in two parts: a deterministic core here, and a runner "
+                  "that does the HTTP, which is a package of the shell and is drawn beside it. It changed no "
+                  "component. The chain check compares what Prometheus holds at the end of the production path "
+                  "with the flushed files of the same run.",
+                  ["h-procsrc", "h-otlphttp", "n-engine", "n-shell", "n-config", "n-e2e", "n-mgctl", "n-sim", "n-pgwire", "n-adm", "n-pool", "n-retry", "n-coal", "csvfiles", "duckdb", "otelcol", "prom"],
                   ["o%d" % i for i in (1, 2, 25, 26, 27, 3, 24, 28, 29, 4, 15, 8, 9, 10, 11, 12, 31, 32, 5, 6, 7, 16, 18, 17, 19,
-                                         13, 20, 21, 14, 33, 22, 23, 50, 51, 34, 35, 52, 53, 57, 58, 61, 62, 63, 64, 65, 66, 68, 37, 54, 59, 67, 38, 39, 40, 41, 42, 55, 56, 60, 69, 43, 44, 45, 46, 47, 48, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 80, 81, 82)])
+                                         13, 20, 21, 14, 33, 22, 23, 50, 51, 34, 35, 52, 53, 57, 58, 61, 62, 63, 64, 65, 66, 68, 37, 54, 59, 67, 38, 39, 40, 41, 42, 55, 56, 60, 69, 43, 44, 45, 46, 47, 48, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 109, 110, 111, 112, 113, 114, 115, 116, 80, 81, 82)])
 
 
 # --------------------------------------------------------------------------- output

@@ -1,5 +1,6 @@
 flowchart TB
   H_PROCSRC["Process source"]:::built
+  H_OTLPHTTP["OTLP push runner"]:::built
   N_ENGINE["Engine"]:::built
   N_SHELL["Shell and binary"]:::built
   N_CONFIG["Configuration"]:::built
@@ -13,8 +14,8 @@ flowchart TB
   N_COAL["Coalescer"]:::built
   CSVFILES[["Flushed CSV files"]]:::built
   DUCKDB[["DuckDB (analysis tool)"]]:::built
-  OTELCOL[["OpenTelemetry Collector"]]:::planned
-  PROM[["Prometheus"]]:::planned
+  OTELCOL[["OpenTelemetry Collector"]]:::built
+  PROM[["Prometheus"]]:::built
   subgraph SCOPE["Observability"]
     O_CONTRACT["Snapshot conventions"]:::built
     O_HIST["Integer histogram"]:::built
@@ -31,7 +32,7 @@ flowchart TB
     O_JSON["JSON stats exporter"]:::built
     O_CSV["CSV flush adapter"]:::built
     O_LOG["Log-line exporter"]:::built
-    O_OTLP["OTLP/HTTP push exporter"]:::planned
+    O_OTLP["OTLP push adapter core"]:::built
     O_SIMSRC["Simulator source mappings"]:::built
     O_WIRESRC["Wire source mapping"]:::built
     O_CLSSRC["Classifier source mapping"]:::built
@@ -42,6 +43,7 @@ flowchart TB
     O_COALSRC["Coalescer source mapping"]:::built
     O_ADMSRC["Admission source mapping"]:::built
     O_H2H["Admission head-to-head table"]:::built
+    O_CHAIN["Chain check"]:::built
     O_BENCH["Benchmark report"]:::built
     O_CATALOG["Metric catalog and schema document"]:::built
     O_SIMRUN["Scenario flush harness"]:::built
@@ -63,7 +65,7 @@ flowchart TB
   O_JSON -->|13 implements| O_ADAPTER
   O_CSV -->|14 implements| O_ADAPTER
   O_LOG -->|15 implements| O_ADAPTER
-  O_OTLP -.->|16 implements| O_ADAPTER
+  O_OTLP -->|16 implements| O_ADAPTER
   O_PROM -->|17| O_REGISTRY
   O_LOG -->|18| O_REGISTRY
   N_SHELL -->|19| O_PROM
@@ -73,8 +75,8 @@ flowchart TB
   N_E2E -->|23| O_CSV
   DUCKDB -->|24| CSVFILES
   N_E2E -->|25| O_ASSERT
-  O_OTLP -.->|26| OTELCOL
-  PROM -.->|27| OTELCOL
+  H_OTLPHTTP -->|26| OTELCOL
+  PROM -->|27| OTELCOL
   PROM -->|28| N_SHELL
   O_MERGE -->|29| O_INSTANCE
   O_MERGE -->|30| O_REGISTRY
@@ -146,13 +148,23 @@ flowchart TB
   O_BENCH -->|96| DUCKDB
   O_BENCH -->|97| CSVFILES
   O_BENCH -->|98| N_E2E
-  O_H2H -->|99| DUCKDB
-  O_H2H -->|100| CSVFILES
-  O_H2H -->|101| N_E2E
+  H_OTLPHTTP -->|99| O_OTLP
+  H_OTLPHTTP -->|100 implements| O_ADAPTER
+  O_OTLP -->|101| O_PROM
+  O_COLLECTOR -->|102| O_OTLP
+  O_CHAIN -->|103| N_E2E
+  O_CHAIN -->|104| OTELCOL
+  O_CHAIN -->|105| PROM
+  O_CHAIN -->|106| DUCKDB
+  O_CHAIN -->|107| CSVFILES
+  O_CHAIN -->|108| O_MERGE
+  N_E2E -->|109| O_OTLP
+  O_H2H -->|110| DUCKDB
+  O_H2H -->|111| CSVFILES
+  O_H2H -->|112| N_E2E
   subgraph KEY["Key"]
     KEY_BUILT["Built"]:::built
     KEY_PLANNED["Planned"]:::planned
   end
   classDef built fill:#d9ecd9,stroke:#2e6b34,stroke-width:2px,color:#1c1e21
   classDef planned stroke-width:1px,stroke-dasharray:6 4
-  style SCOPE stroke-dasharray:6 4

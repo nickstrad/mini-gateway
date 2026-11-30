@@ -3,7 +3,8 @@ flowchart TB
   OPERATOR(["Operator"]):::built
   PGPROTO3[["pgproto3 (from pgx/v5)"]]:::built
   PG[("Postgres")]:::built
-  PROM[["Prometheus"]]:::planned
+  PROM[["Prometheus"]]:::built
+  OTELCOL[["OpenTelemetry Collector"]]:::built
   subgraph SCOPE["mini-gateway repository"]
     C_SIM["Simulator harness<br/>internal/sim"]:::planned
     C_E2E["End-to-end suite and load generator<br/>test/e2e"]:::built
@@ -52,10 +53,12 @@ flowchart TB
   C_DEV -->|31| C_E2E
   C_DEV -->|32| C_MGCTL
   C_DEV -->|33| PROM
+  C_DEV -->|34| OTELCOL
+  C_SHELL -->|35| OTELCOL
+  PROM -->|36| OTELCOL
   subgraph KEY["Key"]
     KEY_BUILT["Built"]:::built
     KEY_PLANNED["Planned"]:::planned
   end
   classDef built fill:#d9ecd9,stroke:#2e6b34,stroke-width:2px,color:#1c1e21
   classDef planned stroke-width:1px,stroke-dasharray:6 4
-  style SCOPE stroke-dasharray:6 4

@@ -2,7 +2,7 @@ flowchart TB
   APP(["Client application"]):::built
   OPERATOR(["Operator"]):::built
   PG[("Postgres")]:::built
-  TELEMETRY[["Metrics and log readers"]]:::planned
+  TELEMETRY[["Metrics and log readers"]]:::built
   subgraph SCOPE["mini-gateway process"]
     C_SHELL["Shell and binary<br/>cmd/mini-gateway"]:::built
     C_ENGINE["Engine<br/>internal/proxy"]:::built
@@ -11,7 +11,7 @@ flowchart TB
     C_COAL["Coalescer<br/>internal/coalesce"]:::built
     C_POOL["Pool<br/>internal/pool"]:::built
     C_RETRY["Retry policy<br/>internal/retry"]:::built
-    C_OBS["Observability<br/>internal/obs"]:::planned
+    C_OBS["Observability<br/>internal/obs"]:::built
     C_CONFIG["Configuration<br/>internal/config"]:::built
   end
   APP -->|1| C_SHELL
@@ -26,7 +26,7 @@ flowchart TB
   C_ENGINE -->|10| C_OBS
   C_SHELL -->|11| C_OBS
   TELEMETRY -->|12| C_SHELL
-  C_OBS -.->|13| TELEMETRY
+  C_OBS -->|13| TELEMETRY
   C_SHELL -->|14| C_CONFIG
   C_ADM -->|15| C_OBS
   C_POOL -->|16| C_OBS
@@ -38,4 +38,3 @@ flowchart TB
   end
   classDef built fill:#d9ecd9,stroke:#2e6b34,stroke-width:2px,color:#1c1e21
   classDef planned stroke-width:1px,stroke-dasharray:6 4
-  style SCOPE stroke-dasharray:6 4

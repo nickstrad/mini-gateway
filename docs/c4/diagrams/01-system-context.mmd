@@ -2,16 +2,16 @@ flowchart TB
   APP(["Client application"]):::built
   OPERATOR(["Operator"]):::built
   DEVELOPER(["Developer or reader"]):::built
-  GW["mini-gateway"]:::planned
+  GW["mini-gateway"]:::built
   PG[("Postgres")]:::built
-  TELEMETRY[["Metrics and log readers"]]:::planned
+  TELEMETRY[["Metrics and log readers"]]:::built
   PGPROTO3[["pgproto3 (from pgx/v5)"]]:::built
   APP -->|1| GW
   OPERATOR -->|2| GW
-  DEVELOPER -.->|3| GW
+  DEVELOPER -->|3| GW
   GW -->|4| PG
   TELEMETRY -->|5| GW
-  GW -.->|6| TELEMETRY
+  GW -->|6| TELEMETRY
   GW -.->|7| PGPROTO3
   subgraph KEY["Key"]
     KEY_BUILT["Built"]:::built
