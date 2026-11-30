@@ -287,3 +287,11 @@ Record: `chunks/c14-bench/`.
 | `../test/bench/benchrun/` | The campaign driver (Go, `MG_BENCH=1` required): its own Postgres 17 container on the bridge address, calibration through `loadgen -calibrate`, interleaved arms per rep from a recorded seed, re-seeded tables and a fresh gateway per run, the foreign-CPU sampler and gate, `pg_stat_activity` sampling, the manifest `bench.csv` | Opus | unit tests `benchrun_test.go`; every campaign in `chunks/c14-bench/` |
 | `../test/bench/gwarm/` | Test-only command: the shell and engine from a config file with one arm edit (`-arm full` or `-arm fifo`: admission and the adaptive limit zeroed), so headline 3's two arms are the same kind of process; `MG_BENCH=1` required | Opus | b3 runs in the campaign |
 | `../test/analysis/bench/` | `sql/` (views, 00-14, 20-evidence), `margins.csv`, `pilot-margins.csv`, `testdata/` (recorded campaigns and the golden), `bench_test.go` (G3; skipped under `-short` and without DuckDB) | Opus | see `chunks/c14-bench/NOTES.md`, "Mutation proofs" |
+
+## CR-4 — the admission head-to-head table reproduces again (Opus, 2026-11-30)
+
+Record: `chunks/cr04-head-to-head/`.
+
+| Path | Purpose and how to run | Author seat | What it proved / last result |
+| --- | --- | --- | --- |
+| `../scripts/gen-docs.d/c08-admission-head-to-head.sh` | Part of `scripts/gen-docs.sh` (gate G8, every chunk): `--check` runs `scripts/admission-head-to-head.sh --check`; without it rewrites `test/analysis/admission-head-to-head/head-to-head.md` from a fresh `--run`. Needs DuckDB (red without it, like G7) | Opus | Green; red with the chunk 9 lease-end sweep planted back (the 2.0 control-law row moves) |
