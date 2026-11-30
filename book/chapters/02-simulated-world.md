@@ -1,10 +1,10 @@
 # 2. A fake Postgres and hostile clients
 
-Chapter 1 built an empty stage: a seeded event loop, simulated byte-stream connections, and integer histograms. Nothing on that stage yet speaks Postgres or generates database traffic.
+[Chapter 1](01-simulator-kernel.md) built an empty stage: a seeded event loop, simulated byte-stream connections, and integer histograms. Nothing on that stage yet speaks Postgres or generates database traffic.
 
-Before writing a line of proxy code, `mini-gateway` builds both sides the proxy will stand between: a fake Postgres server that can fail in every way real databases fail, and simulated clients that generate realistic and hostile load. Together with a scenario runner and a real-Postgres verification script, they also establish the **direct baseline**—what happens when clients talk straight to the database with no proxy in between. Every later protection (connection pooling, admission queues, shared reads) will be judged against those control numbers.
+Before writing a line of proxy code, `mini-gateway` builds both sides the proxy will stand between: a fake Postgres server that can fail in every way real databases fail, and simulated clients that generate realistic and hostile load. Together with a scenario runner and a real-Postgres verification script, they also establish the **direct baseline**—what happens when clients talk straight to the database with no proxy in between. Every proxy protection—connection pooling ([Chapter 7](07-pool.md)), admission queues ([Chapter 8](08-admission-queues.md)), and shared reads ([Chapter 11](11-coalescer.md))—is judged against those control numbers.
 
-This chapter covers Chunk 2:
+This chapter covers:
 
 - the sans-I/O client state machine ([`internal/testclient`](../../internal/testclient)),
 - the fake Postgres server ([`internal/sim/fakepg`](../../internal/sim/fakepg)) and simulated client actors ([`internal/sim/workload`](../../internal/sim/workload)),
@@ -13,7 +13,7 @@ This chapter covers Chunk 2:
 - the extended `mgsim` runner ([`cmd/mgsim/world.go`](../../cmd/mgsim/world.go)), and
 - the real-Postgres test runner ([`scripts/tier-r.sh`](../../scripts/tier-r.sh)).
 
-After Chunk 2 lands, the simulator API is frozen.
+After this chapter, the simulator API is frozen.
 
 ---
 
@@ -26,18 +26,18 @@ It is tempting to test a proxy against an in-memory `Do(request) -> response` st
 - **Failure mid-query has no end marker.** Terminating a running backend emits `FATAL 57P01` and closes the stream with no `ReadyForQuery`.
 - **Session state outlives transactions, and cancellation uses a second connection.** `SET statement_timeout` stays in effect on the next exchange, and `SET application_name` emits an unsolicited `ParameterStatus` message. `CancelRequest` travels on a fresh TCP connection carrying the `(ProcessID, SecretKey)` pair from `BackendKeyData`.
 
-Four other design choices shaped Chunk 2:
+Four other design choices shaped this chapter:
 
-1. **`pgproto3` message types, our own framers.** Chunk 2 introduces the project's single external dependency in `go.mod`: `github.com/jackc/pgx/v5 v5.13.0` (`go mod tidy` adds no indirect requirement). `pgproto3.Frontend` and `pgproto3.Backend` wrap a blocking `io.Reader` and do not fit a single-threaded event loop. Instead, [`internal/sim/fakepg`](../../internal/sim/fakepg) and [`internal/testclient`](../../internal/testclient) keep small incremental framers (`Framer.Feed` / `Framer.Next`) that handle arbitrary splits down to one byte. They call only `pgproto3` message `Decode`/`Encode` methods, confined to one file per package (`fakepg/proto.go` and `testclient/msg.go`). Startup encoding is the one exception: `pgproto3.StartupMessage.Encode` ranges over a Go map in non-deterministic order, so `testclient.EncodeStartup` writes startup parameters directly in slice order.
+1. **`pgproto3` message types, our own framers.** This chapter introduces the project's single external dependency in `go.mod`: `github.com/jackc/pgx/v5 v5.13.0` (`go mod tidy` adds no indirect requirement). `pgproto3.Frontend` and `pgproto3.Backend` wrap a blocking `io.Reader` and do not fit a single-threaded event loop. Instead, [`internal/sim/fakepg`](../../internal/sim/fakepg) and [`internal/testclient`](../../internal/testclient) keep small incremental framers (`Framer.Feed` / `Framer.Next`) that handle arbitrary splits down to one byte. They call only `pgproto3` message `Decode`/`Encode` methods, confined to one file per package (`fakepg/proto.go` and `testclient/msg.go`). Startup encoding is the one exception: `pgproto3.StartupMessage.Encode` ranges over a Go map in non-deterministic order, so `testclient.EncodeStartup` writes startup parameters directly in slice order.
 2. **A hand-written matcher, not a SQL parser.** A real SQL parser would add thousands of lines without testing proxy invariants. [`fakepg.Match`](../../internal/sim/fakepg/match.go) splits a query on `;` outside single-quoted strings and `/* */` comments (up to 64 statements per message) and matches 18 fixed statement shapes over one table, `kv(k text primary key, v text)`. Anything else returns `ERROR 42601`.
-3. **Floats isolated outside `internal/sim/`.** Open-loop Poisson inter-arrival gaps and Zipf key skew rely on `math/rand/v2`'s floating-point routines, while an adversarial test from Chunk 1 forbids float syntax anywhere under `internal/sim/`. Those two helpers therefore live in a 23-line package, [`internal/randdist`](../../internal/randdist/randdist.go). It is listed in [`tools/lint-rules/det-packages.txt`](../../tools/lint-rules/det-packages.txt) with two allow-list entries in [`tools/lint-rules/detlint-allow.txt`](../../tools/lint-rules/detlint-allow.txt). Workload configs pass the Zipf exponent as integer thousandths (`Keys.Zipf = 1200` for `s = 1.2`) so no struct inside `internal/sim/` holds a float.
-4. **Decoupled packages behind a small driver interface.** `fakepg` and `workload` do not import each other; they meet only over `simnet`. [`internal/sim/world`](../../internal/sim/world/driver.go) connects them behind `world.Driver` (`Start`, `Addr`, `Connect`, `Inject`, `Run`, `Observe`, `Stop`), keeping `Observation` limited to numbers a real Postgres server can also report in Chunk 6. [`internal/testclient`](../../internal/testclient) is sans-I/O, so simulated clients (`workload.Probe`, `workload.Workload`) and real-socket tier R tests share one protocol state machine.
+3. **Floats isolated outside `internal/sim/`.** Open-loop Poisson inter-arrival gaps and Zipf key skew rely on `math/rand/v2`'s floating-point routines, while an adversarial test from [Chapter 1](01-simulator-kernel.md) forbids float syntax anywhere under `internal/sim/`. Those two helpers therefore live in a 23-line package, [`internal/randdist`](../../internal/randdist/randdist.go). It is listed in [`tools/lint-rules/det-packages.txt`](../../tools/lint-rules/det-packages.txt) with two allow-list entries in [`tools/lint-rules/detlint-allow.txt`](../../tools/lint-rules/detlint-allow.txt). Workload configs pass the Zipf exponent as integer thousandths (`Keys.Zipf = 1200` for `s = 1.2`) so no struct inside `internal/sim/` holds a float.
+4. **Decoupled packages behind a small driver interface.** `fakepg` and `workload` do not import each other; they meet only over `simnet`. [`internal/sim/world`](../../internal/sim/world/driver.go) connects them behind `world.Driver` (`Start`, `Addr`, `Connect`, `Inject`, `Run`, `Observe`, `Stop`), keeping `Observation` limited to numbers a real Postgres server can also report in [Chapter 6](06-walking-skeleton.md). [`internal/testclient`](../../internal/testclient) is sans-I/O, so simulated clients (`workload.Probe`, `workload.Workload`) and real-socket tier R tests share one protocol state machine.
 
 ---
 
 ## Inside the fake Postgres (`internal/sim/fakepg`)
 
-[`fakepg.Server`](../../internal/sim/fakepg/server.go) listens on `simnet` and creates one `backend` actor per accepted connection. It speaks the Postgres 3.0 simple-query subset with trust authentication (SCRAM and TLS arrive in Chunk 4).
+[`fakepg.Server`](../../internal/sim/fakepg/server.go) listens on `simnet` and creates one `backend` actor per accepted connection. It speaks the Postgres 3.0 simple-query subset with trust authentication (SCRAM and TLS arrive in [Chapter 4](04-wire-sessions.md)).
 
 ### Startup, `max_connections`, and protocol order
 
@@ -58,7 +58,7 @@ Accepted sessions receive `AuthenticationOk`, the exact 14 `ParameterStatus` mes
 
 The server holds one sorted slice of `(key, value)` rows capped at `Config.MaxRows` (default 1,048,576). Each backend tracks explicit transactions (`BEGIN`/`START TRANSACTION`, `COMMIT`/`END`, `ROLLBACK`/`ABORT`), implicit transactions (multi-statement `Query` messages outside an explicit transaction), transactional `SET`/`RESET` state, and status bytes `'I'`, `'T'`, and `'E'`.
 
-Two details are essential for later proxy chunks—especially the read coalescer in Chunk 11 and the exact write checks in Chunk 6+:
+Two details are essential for later proxy chapters—especially the read coalescer in [Chapter 11](11-coalescer.md) and the exact write checks from [Chapter 6](06-walking-skeleton.md) onward:
 
 - **Statement-start snapshots and early `RowDescription`.** When a statement obtains a capacity slot in [`beginService`](../../internal/sim/fakepg/exec.go#L124-L146), a read captures its value immediately—from its own transaction's pending writes first, else the committed table—before the service timer runs. A commit arriving from another session while the read is in flight cannot change that read's result. Immediately afterward, `describeAtStart` emits `RowDescription` for `SELECT`-like statements. This matches Postgres 17, as caught during the first live tier R run when a terminated `pg_sleep` emitted `T1` before `FATAL 57P01`:
 
@@ -174,7 +174,7 @@ if queued >= t.Backlog {
 
 - `wl.half-message` (96): writes half a `Query` frame, stalls for 1 s, then disconnects.
 - `wl.stop-reading` (97): stops reading replies (for a duration or until cleared), filling the backend's send window.
-- `wl.disconnect` (98): drops via FIN or RST immediately (`DisconnectNow`), right after sending (`DisconnectAfterSend`), or inside an open transaction (`DisconnectInTx`, also configurable via `Tenant.Disconnect` for Chunk 11's coalesced-waiter disconnect tests).
+- `wl.disconnect` (98): drops via FIN or RST immediately (`DisconnectNow`), right after sending (`DisconnectAfterSend`), or inside an open transaction (`DisconnectInTx`, also configurable via `Tenant.Disconnect` for [Chapter 11](11-coalescer.md)'s coalesced-waiter disconnect tests).
 - `wl.burst` (99): drops `Arg1` clients starting at `Target` and reconnects each at a uniform time inside `Arg2`.
 - `wl.cancel` (100): opens a second connection and sends `CancelRequest` (with the real secret, or a bit-flipped wrong secret when `Arg1 != 0`).
 - `wl.clear` (101): clears armed client faults (`stop-reading`, `half-message`, `disconnect`).
@@ -192,7 +192,7 @@ sent     = ok + error + lost + timed out + client left + in flight
 
 ## Direct baselines and running `mgsim`
 
-[`internal/sim/world/baselines.go`](../../internal/sim/world/baselines.go) registers five direct-to-database scenarios alongside Chunk 1's 11 toy scenarios in `cmd/mgsim`:
+[`internal/sim/world/baselines.go`](../../internal/sim/world/baselines.go) registers five direct-to-database scenarios alongside [Chapter 1](01-simulator-kernel.md)'s 11 toy scenarios in `cmd/mgsim`:
 
 ```sh
 $ go run ./cmd/mgsim list
@@ -249,7 +249,7 @@ Here are the control-arm numbers observed across all five baselines on seed 1 (a
 
 ## Fidelity against real Postgres 17 and test coverage
 
-Chunk 2 adds 6,347 lines of product code (excluding Chunk 1's `cmd/mgsim/main.go`) and 3,836 lines of tests across 106 test and fuzz functions in its five new packages. Testing spans five layers:
+This chapter adds 6,347 lines of product code (excluding [Chapter 1](01-simulator-kernel.md)'s `cmd/mgsim/main.go`) and 3,836 lines of tests across 106 test and fuzz functions in its five new packages. Testing spans five layers:
 
 1. **Real-Postgres fidelity and tier R (`scripts/tier-r.sh`).** [`world.ProbeScript`](../../internal/sim/world/fidelity.go#L63-L89) replays the Phase 1 probe's ten simple-query exchanges (B0–B10, trust auth) against both `SimTarget` and a throwaway `postgres:17` Docker container over TCP, normalizing out values that legitimately differ (PIDs, secrets, version string, timings). On Postgres 17.11, both transcripts match line for line across all 19 output lines. That match runs from startup (`R:0 S*14 K Z:I` and all 14 sorted parameter names) through 200,000 rows (`T1 D*200000 C:SELECT_200000 Z:I`), statement-start snapshot (`B10: T2 D[1,t]` during a concurrent `UPDATE`), and backend termination (`B9: T1 E:FATAL:57P01 EOF`). The real transcript is committed at [`internal/sim/world/testdata/fidelity/postgres17.txt`](../../internal/sim/world/testdata/fidelity/postgres17.txt), so CI checks `TestFidelityAgainstRecordedPostgres17` without Docker.
 
@@ -261,7 +261,7 @@ Chunk 2 adds 6,347 lines of product code (excluding Chunk 1's `cmd/mgsim/main.go
 
 2. **Every fault kind, plus self-testing clear paths.** `TestEachDatabaseFault` runs 34 subtests covering every non-TLS database fault kind. Each subtest asserts the client-visible sequence, counter increment, trace record, post-clear absence of the fault's specific effect, and a clean `SELECT 1`. `TestEveryFaultKindHasACase` fails if a new kind is untested, and `TestEveryClearPathIsChecked` disables each of the 18 clearable kinds' clear paths in turn (via test-only `PlantSkipClear`) and fails if its test still passes.
 3. **Planted-bug canaries.** Five test-only switches in `fakepg/export_test.go` verify that tests actually detect corruption. `PlantDoubleApply`, `PlantDropWrite`, and `PlantPhantomWritesFrom` must each fail `direct-mixed-transactions` via `CheckWriteLog`. `PlantIdleInTx` must fail the 18-case `TestTransactionStatusTable`, and `PlantSkipClear` must fail every clearable fault subtest.
-4. **Property tests, fuzzers, and sweeps.** `TestScenarioRandomFaultSchedules` decodes random fault schedules via `sim.ScheduleFromBytes`, clears them at 400 ms, and proves no panics, clean quiesce, conservation, and exact replay. Five new fuzz targets (`FuzzFramer`, `FuzzMatch`, `FuzzServerInput`, `FuzzWorldSchedule`, `FuzzSession`) ran for 20 s each in the gate alongside Chunk 1's two targets. During initial gating, `FuzzServerInput` caught a real bug where a client requested a multi-terabyte `generate_series` and closed, which prompted the `Config.MaxReplyBytes` bound. The gate sweep ran 200 seeds per scenario (3,400 seed runs total across toy + world + property scenarios), and `extra.sh` confirmed identical cross-process digests across 10 scenario runs.
+4. **Property tests, fuzzers, and sweeps.** `TestScenarioRandomFaultSchedules` decodes random fault schedules via `sim.ScheduleFromBytes`, clears them at 400 ms, and proves no panics, clean quiesce, conservation, and exact replay. Five new fuzz targets (`FuzzFramer`, `FuzzMatch`, `FuzzServerInput`, `FuzzWorldSchedule`, `FuzzSession`) ran for 20 s each in the gate alongside Chapter 1's two targets. During initial gating, `FuzzServerInput` caught a real bug where a client requested a multi-terabyte `generate_series` and closed, which prompted the `Config.MaxReplyBytes` bound. The gate sweep ran 200 seeds per scenario (3,400 seed runs total across toy + world + property scenarios), and `extra.sh` confirmed identical cross-process digests across 10 scenario runs.
 5. **Import boundary proof.** `TestPgproto3IsImportedOnlyWhereTheRulesAllowInEveryGoFileOutsideTools` parses every `.go` file outside `tools/` (tests, nested modules, and `testdata` included) and confirms `pgproto3` appears only in `fakepg/proto.go`, `testclient/msg.go`, and `testclient/session_test.go`.
 
 ---

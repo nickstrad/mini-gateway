@@ -4,7 +4,7 @@ Networked proxies fail in ways that ordinary unit tests rarely catch. A client q
 
 Before `mini-gateway` has a single line of proxy or Postgres code, it builds a deterministic simulator. A deterministic simulator replaces the operating system's scheduler, wall clock, random-number generator, and TCP sockets with a single-threaded event loop driven by one 64-bit seed. Give it the same seed and the same binary, and every event, timer, random draw, byte split, and failure happens in the exact same order, down to the nanosecond.
 
-This chapter covers Chunk 1:
+This chapter covers:
 
 - the simulator kernel ([`internal/sim`](../../internal/sim)) and simulated byte-stream network ([`internal/sim/simnet`](../../internal/sim/simnet)),
 - the measurement half of observability ([`internal/obs`](../../internal/obs)),
@@ -20,15 +20,15 @@ An earlier sibling project (`object-store`) already had a working deterministic 
 
 The mismatch is structural. The object-store simulator models a cluster of nodes exchanging datagrams and whole messages up to 16 MiB, with per-node skewed clocks, node incarnations, disks with torn writes, and network partitions. It has no byte-stream connections: no partial reads, no send windows, no back pressure, no half-close, and no TCP resets. Roughly 76% of its `internal/sim` package is cluster machinery a Postgres proxy would delete, and its event loop dispatches on ten domain-specific event kinds rather than treating events as opaque callbacks. Only about 8% of its code would survive unchanged, and about 26% with edits.
 
-Instead of inheriting a cluster model, Chunk 1 builds a small kernel in this repository and copies only the pieces that fit cleanly (recorded file by file in `docs/knowledge/sim-kernel-provenance.md` from object-store commit `25fb899`):
+Instead of inheriting a cluster model, this chapter builds a small kernel in this repository and copies only the pieces that fit cleanly (recorded file by file in `docs/knowledge/sim-kernel-provenance.md` from object-store commit `25fb899`):
 
-- **Copied as-is (comments stripped during build):** named random streams (`internal/sim/stream.go`), the indexed min-heap (`internal/sim/queue.go`), seed flags and sweeps (`internal/sim/simtest/seeds.go`), and the determinism linter (`tools/detlint`, landed in Chunk 0).
+- **Copied as-is (comments stripped during build):** named random streams (`internal/sim/stream.go`), the indexed min-heap (`internal/sim/queue.go`), seed flags and sweeps (`internal/sim/simtest/seeds.go`), and the determinism linter (`tools/detlint`, added during repository setup).
 - **Copied and adapted:** saturating 64-bit time helpers (`internal/sim/time.go`), the run-twice determinism check and failure report (`internal/sim/simtest/determinism.go`), the loop skeleton (`internal/sim/sim.go`), and the CLI layout (`cmd/mgsim/main.go`).
 - **Built new:** an opaque-event loop with no domain kinds, simulated full-duplex byte streams (`simnet`), a decision trace with two independent SHA-256 digests, a fixed-size integer histogram (`obs.Histogram`), and a standard-library fault decoder and shrinker.
 
 Two other alternatives were rejected up front:
 
-- **Property-testing libraries (`pgregory.net/rapid`).** The module policy restricts third-party dependencies to one Postgres codec (`pgproto3`, entering in Chunk 2). Rather than importing `rapid` to generate and shrink fault schedules, the kernel feeds Go's built-in fuzzer raw bytes decoded into bounded schedules (`ScheduleFromBytes`). Failing schedules are then shrunk by an 18-line standard-library loop (`Shrink`).
+- **Property-testing libraries (`pgregory.net/rapid`).** The module policy restricts third-party dependencies to one Postgres codec (`pgproto3`, introduced in [Chapter 2](02-simulated-world.md)). Rather than importing `rapid` to generate and shrink fault schedules, the kernel feeds Go's built-in fuzzer raw bytes decoded into bounded schedules (`ScheduleFromBytes`). Failing schedules are then shrunk by an 18-line standard-library loop (`Shrink`).
 - **Floating-point arithmetic inside the simulation.** Floating-point rounding and library choices can vary across instructions or math routines, and `mini-gateway`'s core control laws (CoDel, AIMD, histograms) are designed in integer form anyway ([decision D2](../../PLAN.md#3-design-decisions-this-plan-makes)). Keeping floats out of all four simulation and measurement packages lets `detlint` enforce a zero-float, zero-goroutine, zero-wall-clock, zero-global-random rule with an empty allow-list (`tools/lint-rules/detlint-allow.txt`). The test plumbing packages (`simtest` and `obstest`) read flags, environment variables, files, or `reflect`, so they stay outside the lint list by explicit listing in [`tools/lint-rules/det-packages.txt`](../../tools/lint-rules/det-packages.txt).
 
 ---
@@ -170,7 +170,7 @@ Written = Delivered + Discarded + InFlight   (with InFlight >= 0)
 
 ## Measurement without floats (`internal/obs`)
 
-Later components will report metrics through a single plain-struct `Snapshot()` interface ([section 7.1 of the plan](../../PLAN.md#71-three-layers-one-direction-of-dependency)). Chunk 1 lands the measurement half in [`internal/obs`](../../internal/obs):
+Proxy components report metrics through a single plain-struct `Snapshot()` interface (wired to the collector in [Chapter 3](03-observability-spine.md); [section 7.1 of the plan](../../PLAN.md#71-three-layers-one-direction-of-dependency)). This chapter lands the measurement half in [`internal/obs`](../../internal/obs):
 
 - **`obs.Gauge`** tracks a current `int64` level and its `Peak`.
 - **`obs.Conserve` and `obs.Counters`** check conservation identities (such as `Accepted = Completed + Failed + Shed + Queued + InFlight`) and format a `*ConservationError` naming every term and which side is higher.
@@ -243,7 +243,7 @@ t=55617311 toy.out 3 1 450 450
 
 ## How the harness proves itself
 
-Tests in Chunk 1 total 3,698 lines across 127 test and fuzz functions (beside 3,529 lines of product code, of which 380 are `simtest` and `obstest` plumbing). They are organized into three layers:
+Tests in this chapter total 3,698 lines across 127 test and fuzz functions (beside 3,529 lines of product code, of which 380 are `simtest` and `obstest` plumbing). They are organized into three layers:
 
 1. **Meta-tests (testing the test harness).**
    - *Replay:* `TestScenario` runs every scenario twice per seed via `simtest.RequireDeterministic` and asserts identical trace digests, state digests, and formatted snapshots. `TestCrossProcessReplay` and the gate extra script ([`extra.sh`](../../agent_work/chunks/c01-sim-kernel/gate/extra.sh)) run `mgsim` in separate OS processes and require byte-identical output. `TestGoldenDigests` pins all 11 scenarios across 5 seeds (`1, 2, 3, 7, 42`) in [`testdata/golden-digests.txt`](../../internal/sim/simtoy/testdata/golden-digests.txt), updated only deliberately via `-update`.
@@ -272,15 +272,15 @@ The simulator kernel is intentionally small and has clear boundaries:
 - **Fixed tables per run.** `simnet`'s connection slice grows by one slot per `Dial` and never shrinks within a run. It is capped at `MaxConns` (1,048,576), and listeners are capped at `MaxListeners` (1,024).
 - **Stale delivery events.** Closing or resetting a connection invalidates queued delivery events via `epoch`. Those events stay in the heap until their virtual timestamp arrives; the heap's size is bounded by `MaxEvents` = 4,194,304.
 - **One-byte chunking cost.** `ChunkFixed` with `ChunkSize: 1` schedules one loop event per byte (a 1 MiB write creates ~1,048,576 events). `ChunkRandom` caps splits at 64 pieces per write.
-- **Latency model.** `simnet` supports only `Base + uniform[0, Jitter]` in nanoseconds, saturating at `MaxTime`. Skewed or bimodal service-time distributions belong to the fake Postgres in Chapter 2, not the byte transport.
+- **Latency model.** `simnet` supports only `Base + uniform[0, Jitter]` in nanoseconds, saturating at `MaxTime`. Skewed or bimodal service-time distributions belong to the fake Postgres in [Chapter 2](02-simulated-world.md), not the byte transport.
 - **No stack trace in `PanicError`.** Capturing a stack requires `runtime/debug`, which `detlint` forbids in simulation packages. `PanicError` records the panic value, seed, step, virtual time, and `REPLAY:` line instead.
-- **No proxy or Postgres code yet.** Everything built so far is the deterministic clock, network, measurement primitives, and toy echo harness. Chapter 2 builds the simulated world on top of this kernel: a fake Postgres server and simulated clients.
+- **No proxy or Postgres code in this chapter.** Everything here is the deterministic clock, network, measurement primitives, and toy echo harness; Chapter 2 builds the simulated world on top of this kernel: a fake Postgres server and simulated clients.
 
 ---
 
 ## Change request CR-1: value lowering, scenario files, and fuzz rate rules
 
-After Chunk 2 froze `internal/sim` at tag `freeze-sim`, Change Request CR-1 ([`CHANGE-REQUEST.md`](../../agent_work/chunks/cr01-shrink-fuzz-rules/CHANGE-REQUEST.md)) extended shrinking and the fuzzing tooling to carry out Nick's DST fuzz ruling ([sections 6.1](../../PLAN.md#61-layers) and [6.6](../../PLAN.md#66-rules-for-simulation-level-fuzz-targets-nicks-dst-fuzz-ruling-2026-11-24) of the plan). The ruling grew out of `object-store`'s `FuzzClusterNemesis`, which hashed its fuzz input into a simulator seed and ran at 0.26 executions per second (against 324/s and 884/s for that project's other targets). Hashing turns every one-byte mutation into a different world, degrading coverage-guided fuzzing into a slow random seed sweep, and opaque pinned seeds make fragile regression tests. CR-1 is strictly additive: `sim.Shrink`, every existing exported identifier, and every existing scenario digest remain unchanged, as pinned by [`shrink_freeze_test.go`](../../internal/sim/shrink_freeze_test.go).
+After [Chapter 2](02-simulated-world.md) froze `internal/sim` at tag `freeze-sim`, Change Request CR-1 ([`CHANGE-REQUEST.md`](../../agent_work/chunks/cr01-shrink-fuzz-rules/CHANGE-REQUEST.md)) extended shrinking and the fuzzing tooling to carry out Nick's DST fuzz ruling ([sections 6.1](../../PLAN.md#61-layers) and [6.6](../../PLAN.md#66-rules-for-simulation-level-fuzz-targets-nicks-dst-fuzz-ruling-2026-11-24) of the plan). The ruling grew out of `object-store`'s `FuzzClusterNemesis`, which hashed its fuzz input into a simulator seed and ran at 0.26 executions per second (against 324/s and 884/s for that project's other targets). Hashing turns every one-byte mutation into a different world, degrading coverage-guided fuzzing into a slow random seed sweep, and opaque pinned seeds make fragile regression tests. CR-1 is strictly additive: `sim.Shrink`, every existing exported identifier, and every existing scenario digest remain unchanged, as pinned by [`shrink_freeze_test.go`](../../internal/sim/shrink_freeze_test.go).
 
 [`internal/sim/lower.go`](../../internal/sim/lower.go) adds three shrinking helpers. `sim.LowerValues` uses overflow-free unsigned bisection to lower each remaining fault's `At`, `Arg1`, and `Arg2` toward per-kind floors (`FaultFloor`, defaulting to zero). `sim.Minimize` alternates whole-fault deletion (`sim.Shrink`) with value lowering until a full round changes nothing, proving both deletion and one-step value minimality even for non-monotone predicates. `sim.LowerInts` lowers plain `int64` slices for non-fault inputs such as workload sizes. Beside them, `sim.FormatSchedule` and `sim.ParseSchedule` in [`internal/sim/schedtext.go`](../../internal/sim/schedtext.go) define a canonical line-oriented text format bounded at `MaxScheduleLen` (1,024 faults), so found bugs are committed as readable scenario files and replayed as plain tests (`docs/knowledge/shrunk-scenarios.md`).
 
