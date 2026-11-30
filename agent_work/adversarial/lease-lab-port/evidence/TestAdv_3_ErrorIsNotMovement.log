@@ -37,3 +37,11 @@ FAIL
 FAIL
 FAIL	github.com/nickstrad/mini-gateway/test/e2e	0.025s
 FAIL
+=== RUN   TestProbeBlindError
+--- PASS: TestProbeBlindError (0.00s)
+=== RUN   TestProbeBlindEmpty
+--- PASS: TestProbeBlindEmpty (0.00s)
+=== RUN   TestProbeBlindTruncated
+--- PASS: TestProbeBlindTruncated (0.00s)
+PASS
+ok  	github.com/nickstrad/mini-gateway/test/e2e	0.009s

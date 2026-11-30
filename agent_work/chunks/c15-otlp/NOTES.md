@@ -30,8 +30,8 @@ The recorded chain result is then stale (G10 holds it on the chain's paths): re-
 | Part | Where |
 | --- | --- |
 | Deterministic core: adapter value (`Name() == "otlp"`, `Export`), queue, push state machine, retry token bucket, backoff with seeded jitter, deadline tracking, result classes, counters, the hand-written OTLP/HTTP JSON encoder | `internal/obs/otlp/{otlp,encode}.go` (det-linted) |
-| Runner: one goroutine, `net/http` with an injectable `RoundTripper`, the request context per push, the waits, `Close(stop)` | `internal/obs/otlp/otlphttp/otlphttp.go` (race list, boundlint list) |
-| Decoder (OTLP JSON → `obs.InstanceSnapshot`, `encoding/json`, written from the field names, no shared code with the encoder) | `internal/obs/otlp/otlphttp/decode.go` |
+| Runner: one goroutine, `net/http` with an injectable `RoundTripper`, the request context per push, the waits, `Close(stop)` | `internal/shell/otlphttp/otlphttp.go` (race and boundlint lists through `internal/shell/...`; Deviations 6) |
+| Decoder (OTLP JSON → `obs.InstanceSnapshot`, `encoding/json`, written from the field names, no shared code with the encoder) | `internal/shell/otlphttp/decode.go` |
 | Shared tenant folding and re-bucketing: promtext's slot tracker and fold step moved into `promtext.Folder` (`NewFolder`, `Update`, `Series`, `Frozen`, `Labelled`, `Bounds`, `TenantsTracked`); the exported `promtext.Series` | `internal/obs/promtext/promtext.go` |
 | Self metrics `obs.otlp_*` and `obs.PushReporter` / `obs.PushStats` | `internal/obs/self.go` |
 | Config keys `obs.otlp.endpoint`, `obs.otlp.interval` | `internal/config/{config,validate}.go` |
@@ -61,7 +61,7 @@ The recorded chain result is then stale (G10 holds it on the chain's paths): re-
   Asserted (`TestExportAllocatesOnlyTheSlotUpdateAndOneCopy`): with no push due, allocations ≤
   the slot update's own (15 = 15); with a push due, ≤ slot update + `Clone` + 8 (169 ≤ 172).
   Times are reported, never gated.
-- **D2 two packages.** Core `internal/obs/otlp` (det list), runner `internal/obs/otlp/otlphttp`
+- **D2 two packages.** Core `internal/obs/otlp` (det list), runner `internal/shell/otlphttp`
   (race and boundlint lists). Every choice (send, retry, drop, give up, exit) is the core's
   `Next`/`Done`/`Encoded`/`Close`/`Abort`. Time: the core reads `Config.Clock` (ns since start,
   monotonic: shell `time.Since(s.base)`; simulator virtual time); OTLP timestamps are
@@ -83,7 +83,7 @@ The recorded chain result is then stale (G10 holds it on the chain's paths): re-
   pattern without a dot is a module directory), so the `net`/`net/http` rule is a Go test,
   `internal/obs/otlp/imports_test.go` (`TestOnlyTheRunnerTheShellCmdAndTestsImportNetHTTP`).
   Packages that import `net/http` today (non-test): `cmd/mgctl`, `cmd/mini-gateway`,
-  `internal/mgctl`, `internal/obs/otlp/otlphttp`, `internal/shell`, `test/e2e`; `net` also
+  `internal/mgctl`, `internal/shell/otlphttp`, `internal/shell`, `test/e2e`; `net` also
   `internal/config`, `internal/config/certtest`, `internal/loadgen/live`,
   `internal/loadgen/loadgentest`. Planted check, scratch copy `/tmp/zgw-c15/plant` with
   `internal/obs/zz_plant.go` importing the core: importlint exit 1 (deny, rules line 48);
@@ -225,7 +225,7 @@ instance; a `_sum` (0) per histogram. The chain check compares on promtext's lab
 ## The claims, their tests and their arms
 
 Core tests: `internal/obs/otlp/otlp_test.go` (unless named otherwise); runner:
-`internal/obs/otlp/otlphttp/otlphttp_test.go`; shell: `internal/shell/otlp_test.go`; tier S:
+`internal/shell/otlphttp/otlphttp_test.go`; shell: `internal/shell/otlp_test.go`; tier S:
 `test/e2e/c15_tiers_test.go`; tier R: `test/e2e/c15_tierr_test.go`.
 
 | Claim | Test | Arm / plant (test that shows it failing) |
@@ -373,6 +373,16 @@ GATE-PENDING
 4. **Final push: one attempt** (no retries while closing), so a down Collector does not add the
    2 s bound to every shutdown (found by the tier R refused arm, which waited 2.06 s before).
 5. **Base without chunk 14** (see Base).
+6. **The runner lives at `internal/shell/otlphttp`, not under `internal/obs/`** (the brief
+   suggested `internal/obs/otlp/otlphttp`; PLAN 7.1 says each adapter is a package under
+   `internal/obs/`). The first full gate run went red in G3 on chunk 1's promoted adversarial
+   tests `TestAdv_10_AliasedEntropyAndClock` and `TestAdv_10_ConcurrencyAndFloatingSyntax`
+   (`internal/sim/adv_c01_promoted_test.go` and `agent_work/adversarial/c01-sim-kernel`): they
+   walk every directory under `internal/obs` except ones named `obstest`, `csvflush`, `simtest`
+   and refuse `net`, the wall clock, channels and `float64`. Both files are outside this chunk's
+   paths (denied), so the runner moved to the shell's real-I/O layer, which is already on the race
+   and bounded-channel lists. The adapter itself (the core with `Name`/`Export`) is still
+   `internal/obs/otlp`. The import rules gained a deny line for the runner. Listed for Nick.
 
 ## Stated limits
 

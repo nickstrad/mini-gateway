@@ -4,4 +4,4 @@
 # skipped, so the lint starts working the moment the shell is created.
 internal/shell/...
 # Chunk 15: the OTLP runner's channels (wake bell, close and done signals).
-internal/obs/otlp/otlphttp
+internal/shell/otlphttp

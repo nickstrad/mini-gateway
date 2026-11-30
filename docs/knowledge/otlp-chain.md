@@ -7,7 +7,7 @@ Facts a later builder needs. Full detail: `agent_work/chunks/c15-otlp/NOTES.md`.
 - Core `internal/obs/otlp` (determinism-linted): `otlp.New(Config)`, `Export` (engine goroutine:
   slot update every publish, one `Clone` when a push is due), then `Next(now)` returns an action
   (`ActEncode`, `ActSend`, `ActWait`, `ActIdle`, `ActExit`), answered with `Encoded`, `Done`.
-  Runner `internal/obs/otlp/otlphttp`: `New`, `Start(spawn)`, `Export`, `PushNext`, `Close(stop)`,
+  Runner `internal/shell/otlphttp`: `New`, `Start(spawn)`, `Export`, `PushNext`, `Close(stop)`,
   `Decode` (test/decoder side). Tests drive the core directly with explicit `now` values.
 - Config: `"obs": {"otlp": {"endpoint": "http://127.0.0.1:4318/v1/metrics", "interval": "10s"}}`.
   Empty endpoint = off. Both keys are `omitzero`: old configs keep their fingerprint.

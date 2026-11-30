@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/nickstrad/mini-gateway/internal/obs/otlp"
-	"github.com/nickstrad/mini-gateway/internal/obs/otlp/otlphttp"
 	"github.com/nickstrad/mini-gateway/internal/proxy"
+	"github.com/nickstrad/mini-gateway/internal/shell/otlphttp"
 )
 
 // CapacityRows returns the shell's bounded-resource rows appended to

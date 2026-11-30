@@ -13,8 +13,8 @@ import (
 )
 
 var netImporters = map[string][]string{
-	"net/http": {"cmd/", "internal/mgctl", "internal/obs/otlp/otlphttp", "internal/shell", "test/"},
-	"net": {"cmd/", "internal/mgctl", "internal/obs/otlp/otlphttp", "internal/shell", "test/", "internal/config", "internal/config/certtest",
+	"net/http": {"cmd/", "internal/mgctl", "internal/shell/otlphttp", "internal/shell", "test/"},
+	"net": {"cmd/", "internal/mgctl", "internal/shell/otlphttp", "internal/shell", "test/", "internal/config", "internal/config/certtest",
 		"internal/loadgen/live", "internal/loadgen/loadgentest"},
 }
 

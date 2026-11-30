@@ -13,8 +13,8 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs"
 	"github.com/nickstrad/mini-gateway/internal/obs/obstest"
 	"github.com/nickstrad/mini-gateway/internal/obs/otlp"
-	"github.com/nickstrad/mini-gateway/internal/obs/otlp/otlphttp"
 	"github.com/nickstrad/mini-gateway/internal/obs/promtext"
+	"github.com/nickstrad/mini-gateway/internal/shell/otlphttp"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files in testdata")

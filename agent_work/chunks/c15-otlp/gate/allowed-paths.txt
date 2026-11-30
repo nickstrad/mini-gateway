@@ -4,6 +4,7 @@
 allow ^internal/obs/
 allow ^internal/config/
 allow ^internal/shell/(admin|shell|engine|contracts)\.go$
+allow ^internal/shell/otlphttp/
 allow ^internal/shell/[^/]*otlp[^/]*_test\.go$
 allow ^internal/shell/contracts_test\.go$
 allow ^cmd/mini-gateway/main\.go$
