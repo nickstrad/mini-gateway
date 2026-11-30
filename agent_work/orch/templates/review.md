@@ -6,6 +6,12 @@ Work in the current directory, the git worktree `@WT@`, checked out at the build
 only under `/tmp/zgw-@CHUNK@-review@ROUND@/`. Your one output is the review file
 `@OUT@` (outside the repository; write it with your file tool).
 
+## How you write (Nick's ruling of 2026-11-30)
+
+Every Neon run loads and applies the **Clarity skill**: before writing, read
+`/root/.agents/skills/clarity/SKILL.md` and the references it names for review mode. The
+review file is written to its standard: specific, verifiable, no filler.
+
 ## What to read
 
 1. The builder's brief: `@BRIEF@` and the common rules `/root/briefs/zgateway-p2-builder-rules.md`.
