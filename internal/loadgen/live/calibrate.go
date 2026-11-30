@@ -1,12 +1,14 @@
 package live
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 	"strconv"
@@ -148,8 +150,13 @@ func (c Calibration) Encode() ([]byte, error) {
 
 func DecodeCalibration(b []byte) (Calibration, error) {
 	var c Calibration
-	if err := json.Unmarshal(b, &c); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c); err != nil {
 		return c, fmt.Errorf("%w: %v", ErrCalibrationFile, err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return c, fmt.Errorf("%w: data after the calibration document", ErrCalibrationFile)
 	}
 	if c.Schema != CalibrationSchema {
 		return c, fmt.Errorf("%w: schema %q (want %q)", ErrCalibrationFile, c.Schema, CalibrationSchema)
