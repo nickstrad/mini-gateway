@@ -67,6 +67,8 @@ func obsViolations(t *testing.T, file, setup, mutation string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// TestTheObservabilitySQLFailsClosedOnMissingSignals proves the culprit and
+// degraded-health SQL assertions reject runs missing required histograms or engine counters.
 func TestTheObservabilitySQLFailsClosedOnMissingSignals(t *testing.T) {
 	t.Parallel()
 	heavy(t)

@@ -421,6 +421,8 @@ func (c *campaign) finalLG(m map[string]string, metric string, set func(v int64)
 	})
 }
 
+// TestTheRecordedCampaignPassesEveryCheckAndMatchesItsGolden proves all SQL
+// gate queries return zero violations and all report tables match campaign.golden.
 func TestTheRecordedCampaignPassesEveryCheckAndMatchesItsGolden(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -454,6 +456,8 @@ func TestTheRecordedCampaignPassesEveryCheckAndMatchesItsGolden(t *testing.T) {
 	}
 }
 
+// TestAnAAPairGivesNoDifference proves comparing a baseline arm against its own
+// interleaved A/A arm produces the "no difference" verdict.
 func TestAnAAPairGivesNoDifference(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -463,6 +467,8 @@ func TestAnAAPairGivesNoDifference(t *testing.T) {
 	}
 }
 
+// TestAPlantedDifferenceAboveTheMarginIsFound proves scaling latency above the
+// declared margin produces "against" under not-higher and "in our favour" under higher.
 func TestAPlantedDifferenceAboveTheMarginIsFound(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -476,6 +482,8 @@ func TestAPlantedDifferenceAboveTheMarginIsFound(t *testing.T) {
 	}
 }
 
+// TestADifferenceBelowTheFloorIsInconclusiveAndTheFloorCanaryMissesIt proves an
+// effect smaller than twice the A/A floor comes out "inconclusive" and that the ignore-floor canary skips it.
 func TestADifferenceBelowTheFloorIsInconclusiveAndTheFloorCanaryMissesIt(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -491,6 +499,8 @@ func TestADifferenceBelowTheFloorIsInconclusiveAndTheFloorCanaryMissesIt(t *test
 	}
 }
 
+// TestAThrottledRunIsRejectedAndTheLateCanaryMissesIt proves a run with 10% late
+// sends fails rate and late validity checks and is excluded unless ignore-late is planted.
 func TestAThrottledRunIsRejectedAndTheLateCanaryMissesIt(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -519,6 +529,8 @@ func TestAThrottledRunIsRejectedAndTheLateCanaryMissesIt(t *testing.T) {
 	}
 }
 
+// TestALoadBoundBreachIsRejected proves exceeding either the average or 10 s
+// window foreign-CPU bound invalidates the run with reason "foreign-cpu".
 func TestALoadBoundBreachIsRejected(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -532,6 +544,8 @@ func TestALoadBoundBreachIsRejected(t *testing.T) {
 	}
 }
 
+// TestAConfigurationThatDidNotTakeEffectIsRejected proves mismatches between
+// manifest settings (pool size, client TLS, plan fingerprint) and recorded metrics invalidate the run.
 func TestAConfigurationThatDidNotTakeEffectIsRejected(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -549,6 +563,8 @@ func TestAConfigurationThatDidNotTakeEffectIsRejected(t *testing.T) {
 	}
 }
 
+// TestAMissingArmTooFewValidRunsAndAMissingDirectoryFailClosed proves absent
+// arms, insufficient valid runs, deleted run directories, and unmeasured metrics fail closed.
 func TestAMissingArmTooFewValidRunsAndAMissingDirectoryFailClosed(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -592,6 +608,8 @@ func TestAMissingArmTooFewValidRunsAndAMissingDirectoryFailClosed(t *testing.T) 
 	}
 }
 
+// TestBlocksOfOneArmAreCaughtByTheManifestCheck proves grouping runs by arm
+// instead of interleaving fails both 10-interleave.sql and 00-inputs.sql.
 func TestBlocksOfOneArmAreCaughtByTheManifestCheck(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -625,6 +643,8 @@ func TestBlocksOfOneArmAreCaughtByTheManifestCheck(t *testing.T) {
 	}
 }
 
+// TestTheWarmUpIsExcludedAndItsCanaryChangesTheWindows proves excluding warm-up
+// flushes changes the reported window medians relative to the no-warmup canary.
 func TestTheWarmUpIsExcludedAndItsCanaryChangesTheWindows(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -643,6 +663,8 @@ func TestTheWarmUpIsExcludedAndItsCanaryChangesTheWindows(t *testing.T) {
 	}
 }
 
+// TestComparisonArmsMustFailWithTheMechanismRemoved proves 12-exact.sql catches
+// direct-within-pool, proxy-above-pool, and coalescer-off read sharing.
 func TestComparisonArmsMustFailWithTheMechanismRemoved(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -677,6 +699,8 @@ func TestComparisonArmsMustFailWithTheMechanismRemoved(t *testing.T) {
 	}
 }
 
+// TestTheGeneratorAgainstProxyJoinCanFail proves 11-generator-proxy.sql flags
+// an unexplained request count gap even when both sides internally conserve counts.
 func TestTheGeneratorAgainstProxyJoinCanFail(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -700,6 +724,8 @@ func TestTheGeneratorAgainstProxyJoinCanFail(t *testing.T) {
 	}
 }
 
+// TestAPlantedLeakFailsTheOverloadLevels proves 09-overload.sql passes on the
+// recorded overload runs and catches a planted per-flush goroutine leak.
 func TestAPlantedLeakFailsTheOverloadLevels(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -713,6 +739,8 @@ func TestAPlantedLeakFailsTheOverloadLevels(t *testing.T) {
 	}
 }
 
+// TestAPlantedLeakFailsTheSoakLevels proves 14-soak.sql passes on the recorded
+// soak, catches a planted goroutine leak, and rejects a segment with zero completions.
 func TestAPlantedLeakFailsTheSoakLevels(t *testing.T) {
 	t.Parallel()
 	heavy(t)
@@ -748,6 +776,8 @@ func TestAPlantedLeakFailsTheSoakLevels(t *testing.T) {
 
 var benchLine = regexp.MustCompile(`^Benchmark[A-Z0-9][^\s]*\s+[0-9]+(\s+[-+]?[0-9]+(\.[0-9]+)?\s+[^\s]+)+$`)
 
+// TestTheGoBenchmarkTextParsesUnderTheTestingFormat proves 13-gobench.sql emits
+// valid Go benchmark lines with unique value-unit pairs.
 func TestTheGoBenchmarkTextParsesUnderTheTestingFormat(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -777,6 +807,8 @@ func TestTheGoBenchmarkTextParsesUnderTheTestingFormat(t *testing.T) {
 	}
 }
 
+// TestTheEvidenceExportHasEveryColumnFilled proves 20-evidence.sql exports every
+// expected column with non-empty values, unique IDs, and valid kind/verdict enums.
 func TestTheEvidenceExportHasEveryColumnFilled(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -814,6 +846,8 @@ const (
 	lastFlush = "flush_seq = (SELECT max(flush_seq) FROM allm a WHERE a.rdir = allm.rdir)"
 )
 
+// TestEveryGateFailsClosedOnAnEmptyManifest proves every SQL gate script reports
+// a violation when bench.csv contains zero runs.
 func TestEveryGateFailsClosedOnAnEmptyManifest(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -827,6 +861,8 @@ func TestEveryGateFailsClosedOnAnEmptyManifest(t *testing.T) {
 	c.failClosed(cases)
 }
 
+// TestMissingLoadToolAndGatewayEvidenceInvalidatesTheRun proves missing loadgen
+// or gateway counters, clamped histograms, bad CPU strings, or stale configs invalidate runs.
 func TestMissingLoadToolAndGatewayEvidenceInvalidatesTheRun(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -858,6 +894,8 @@ func TestMissingLoadToolAndGatewayEvidenceInvalidatesTheRun(t *testing.T) {
 	})
 }
 
+// TestMissingHeadlineAndOverloadEvidenceFailsItsGate proves missing DB counters,
+// process/queue gauges, or post-fix queue peaks above capacity fail their respective SQL gates.
 func TestMissingHeadlineAndOverloadEvidenceFailsItsGate(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -888,6 +926,8 @@ func TestMissingHeadlineAndOverloadEvidenceFailsItsGate(t *testing.T) {
 	})
 }
 
+// TestHostileManifestAndMarginsValuesFailTheInputs proves malformed commit hashes,
+// missing or inconsistent order seeds, mixed TLS key types, and duplicate margin rows fail 00-inputs.sql.
 func TestHostileManifestAndMarginsValuesFailTheInputs(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -907,6 +947,8 @@ func TestHostileManifestAndMarginsValuesFailTheInputs(t *testing.T) {
 	})
 }
 
+// TestTheSoakFailsClosedOnMissingGaugesAndRuns proves 14-soak.sql fails closed
+// when FD gauges, tenant churn counters, soak rows, or valid segments are missing.
 func TestTheSoakFailsClosedOnMissingGaugesAndRuns(t *testing.T) {
 	t.Parallel()
 	heavy(t)
@@ -920,6 +962,8 @@ func TestTheSoakFailsClosedOnMissingGaugesAndRuns(t *testing.T) {
 	})
 }
 
+// TestGoodputIsMeasuredWithoutAWarmUpAndItsWindowIsRequired proves goodput
+// computes when warmup_ns is 0 and runs with only one post-warmup flush fail with no-window.
 func TestGoodputIsMeasuredWithoutAWarmUpAndItsWindowIsRequired(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -939,6 +983,8 @@ func TestGoodputIsMeasuredWithoutAWarmUpAndItsWindowIsRequired(t *testing.T) {
 	}
 }
 
+// TestADuplicateMarginsRowIsAnInputProblem proves duplicate (bench, metric,
+// baseline, candidate) rows in margins.csv report duplicate-margins.
 func TestADuplicateMarginsRowIsAnInputProblem(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
@@ -948,6 +994,8 @@ func TestADuplicateMarginsRowIsAnInputProblem(t *testing.T) {
 	}
 }
 
+// TestArbitrationMissingInputs proves validity, input, and overload SQL checks
+// fail closed when arm histograms, TLS counters, tenant rows, limit gauges, or manifest fields are omitted.
 func TestArbitrationMissingInputs(t *testing.T) {
 	c := recorded(t)
 	c.failClosed([]mutation{
@@ -965,6 +1013,8 @@ func TestArbitrationMissingInputs(t *testing.T) {
 	})
 }
 
+// TestArbitrationInputDomains proves SQL checks reject NULL metrics/histograms,
+// missing CPU rows, and out-of-domain manifest or margins values.
 func TestArbitrationInputDomains(t *testing.T) {
 	c := recorded(t)
 	c.failClosed([]mutation{
@@ -981,6 +1031,8 @@ func TestArbitrationInputDomains(t *testing.T) {
 	})
 }
 
+// TestArbitrationReportRejectsAnEmptyHistogramArm proves bench.sh report mode
+// exits non-zero with invalid-verdict when an arm's histogram files contain only headers.
 func TestArbitrationReportRejectsAnEmptyHistogramArm(t *testing.T) {
 	heavy(t)
 	c := &campaign{t: t, dir: extract(t, "../../../../agent_work/chunks/c14-bench/campaign/main.tar.gz")}
@@ -1041,6 +1093,8 @@ func TestArbitrationReportRejectsAnEmptyHistogramArm(t *testing.T) {
 	}
 }
 
+// TestArbitrationEvidenceRejectsAMissingCalibration proves 20-evidence.sql fails
+// closed when an expected calibration JSON file is absent.
 func TestArbitrationEvidenceRejectsAMissingCalibration(t *testing.T) {
 	c := recorded(t)
 	if err := os.Remove(filepath.Join(c.dir, "calibration", "calib-end.json")); err != nil {
