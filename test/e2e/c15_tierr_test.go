@@ -284,8 +284,8 @@ func TestTierROTLPCollectorFaultsLeaveTheDataPathAlone(t *testing.T) {
 				if c.byReason["unavailable"] != otlpTierRFailFirst || c.failures != otlpTierRFailFirst || c.delivered == 0 || c.inFlight != 0 {
 					t.Fatalf("503 then recovery: %+v", c)
 				}
-				if a.received != c.pushes+1 {
-					t.Fatalf("the receiver saw %d requests; the final flush counted %d pushes and one final push follows it", a.received, c.pushes)
+				if a.received < c.pushes+1 || a.received > c.pushes+2 {
+					t.Fatalf("the receiver saw %d requests; the final flush counted %d pushes, then at most one regular push and the final push follow it", a.received, c.pushes)
 				}
 			case otlpNeverAnswers, otlpStallsBody:
 				if c.delivered != 0 || c.byReason["deadline"] == 0 || c.byReason["deadline"] != c.failures {
