@@ -126,20 +126,28 @@ Two details in `csvflush` and `promtext` are worth calling out:
 
 [`internal/obs/simrun`](../../internal/obs/simrun/simrun.go) wraps `world.SimDriver` from outside `internal/sim/`, registers all four simulator sources, and attaches all four adapters. It publishes on the virtual clock every 100 ms using a `MarkBackground` timer (so quiesce checks stay clean), plus at `t = 0` and once more after `Stop`.
 
-Running `TestScenarioFlush` with `RUN_DIR` set writes the five direct baselines for seed 1 and then runs [`scripts/csv-assert.sh`](../../scripts/csv-assert.sh) over them:
+Running `TestScenarioFlush` with `RUN_DIR` set writes the five direct baselines for seed 1. Because root mode (`scripts/csv-assert.sh <root>`) expects runs for every scenario in `test/analysis/`, pass each generated scenario directory with its SQL files explicitly to [`scripts/csv-assert.sh`](../../scripts/csv-assert.sh) to check the five baseline assertions on their own:
 
 ```sh
 $ RUN_DIR=/tmp/c03-runs go test -count=1 -run '^TestScenarioFlush$' ./internal/obs/simrun -seed=1
-ok  	github.com/nickstrad/mini-gateway/internal/obs/simrun	3.482s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/simrun	3.189s
 
-$ scripts/csv-assert.sh /tmp/c03-runs
-NOTE: v1.5.5 (Variegata) d8cdaa33fd; 5 run directories; 4 scenarios with SQL files
+$ (set -e; for s in direct-1000-identical-reads direct-500-connections direct-open-loop-overload direct-reconnect-burst; do
+    scripts/csv-assert.sh "/tmp/c03-runs/$s" test/analysis/"$s"/*.sql
+  done)
+NOTE: v1.5.5 (Variegata) d8cdaa33fd; 1 run directories under /tmp/c03-runs/direct-1000-identical-reads; 1 SQL files
 ok: test/analysis/direct-1000-identical-reads/database-reads.sql over 1 runs
+csv-assert: 1 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
+NOTE: v1.5.5 (Variegata) d8cdaa33fd; 1 run directories under /tmp/c03-runs/direct-500-connections; 2 SQL files
 ok: test/analysis/direct-500-connections/peak-connections.sql over 1 runs
 ok: test/analysis/direct-500-connections/sent-equals-intended.sql over 1 runs
+csv-assert: 2 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
+NOTE: v1.5.5 (Variegata) d8cdaa33fd; 1 run directories under /tmp/c03-runs/direct-open-loop-overload; 1 SQL files
 ok: test/analysis/direct-open-loop-overload/sent-equals-intended.sql over 1 runs
+csv-assert: 1 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
+NOTE: v1.5.5 (Variegata) d8cdaa33fd; 1 run directories under /tmp/c03-runs/direct-reconnect-burst; 1 SQL files
 ok: test/analysis/direct-reconnect-burst/refusals.sql over 1 runs
-csv-assert: 5 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
+csv-assert: 1 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
 ```
 
 Here are real excerpts from `/tmp/c03-runs/direct-500-connections/1/base/`:

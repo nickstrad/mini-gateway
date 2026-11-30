@@ -147,18 +147,18 @@ Connecting to [Chapter 3](03-observability-spine.md)'s spine, wire counters are 
 - [`internal/obs/simsrc`](../../internal/obs/simsrc/simsrc.go) maps this chapter's simulator additions (`fakepg.AuthSnapshot` and `workload.TenantSnapshot.Startup`). [`internal/obs/catalog`](../../internal/obs/catalog/catalog.go) declares `wiresrc.Metrics()`, and that declaration regenerates [`docs/csv-schema.md`](../../docs/csv-schema.md).
 - Because `importlint` checks test files and forbids `internal/pgwire/...` from importing `simrun` or adapters, the 19 wire scenarios moved into an importable harness package, [`internal/pgwire/pgwiretest/wireworld`](../../internal/pgwire/pgwiretest/wireworld/wireworld.go). [`simrun.Wire`](../../internal/obs/simrun/wire.go) drives each scenario through all four adapters (`csv`, `json`, `prom`, `log`). It publishes at `t = 0`, every `WireInterval` (5 s virtual—coarser than the 100 ms baseline cadence because wire runs span 30 s), at the scenario's deadline-check instant `CheckAt()`, and at the end.
 
-Flushing all five direct baselines and all 19 wire scenarios for seed 1 and checking them with [`scripts/csv-assert.sh`](../../scripts/csv-assert.sh) validates all 62 SQL files in DuckDB `1.5.5`: 5 baseline files plus 19 × 3 wire files (`startup-failures.sql`, `tls-requests.sql`, and `handshake-failures.sql`):
+Flushing all five direct baselines and all 19 wire scenarios for seed 1 writes 24 run directories whose assertions span 62 SQL files in DuckDB `1.5.5`: 5 baseline files plus 19 × 3 wire files (`startup-failures.sql`, `tls-requests.sql`, and `handshake-failures.sql`). Pass any generated scenario directory and its SQL files explicitly to [`scripts/csv-assert.sh`](../../scripts/csv-assert.sh) to check that scenario on its own (here, `wire-startup-tls`):
 
 ```sh
 $ RUN_DIR=/tmp/c04-wire-runs go test -count=1 -run '^(TestScenarioFlush|TestScenarioWireFlush)$' ./internal/obs/simrun -seed=1
-ok  	github.com/nickstrad/mini-gateway/internal/obs/simrun	11.210s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/simrun	7.354s
 
-$ scripts/csv-assert.sh /tmp/c04-wire-runs | tail -n 5
-ok: test/analysis/wire-startup-plain/tls-requests.sql over 1 runs
+$ scripts/csv-assert.sh /tmp/c04-wire-runs/wire-startup-tls test/analysis/wire-startup-tls/*.sql
+NOTE: v1.5.5 (Variegata) d8cdaa33fd; 1 run directories under /tmp/c04-wire-runs/wire-startup-tls; 3 SQL files
 ok: test/analysis/wire-startup-tls/handshake-failures.sql over 1 runs
 ok: test/analysis/wire-startup-tls/startup-failures.sql over 1 runs
 ok: test/analysis/wire-startup-tls/tls-requests.sql over 1 runs
-csv-assert: 62 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
+csv-assert: 3 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
 ```
 
 Querying the flushed wire `metrics.csv` files directly through [`test/analysis/views.sql`](../../test/analysis/views.sql) summarizes all 19 scenarios on seed 1 (every scenario runs 4 healthy `tenant0` clients at `t = 0` and 4 recovery `tenant1` clients at `t = 8 s`, plus one client-side or database-side fault at `t = 20 ms`):

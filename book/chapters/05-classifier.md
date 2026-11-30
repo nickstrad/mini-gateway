@@ -148,21 +148,22 @@ Three notable invariants live in the lexer and classifier:
 
 [`internal/obs/clssrc`](../../internal/obs/clssrc/clssrc.go) maps `ClassifierSnapshot`, `ReplySnapshot`, and `SyncDiscardSnapshot` into **15 counters** under component `classifier`: `statements` (headline), `statements_by_class{outcome}`, `rejects{reason}`, `opaque`, `safe_read`, `shareable`, `hinted`, `share_keys`, `sql_statements`, `replies{reason}`, `replies_built`, `reply_failures`, `extended_refused`, `extended_discarded`, and `extended_synced`. They are registered in [`internal/obs/catalog`](../../internal/obs/catalog/catalog.go) and regenerated into [`docs/csv-schema.md`](../../docs/csv-schema.md). Every enum slot is emitted even when zero, and `replies_built` avoids colliding with the Prometheus name of `replies`.
 
-[`simrun.Classifier`](../../internal/obs/simrun/classifier.go) drives the two `clsworld` scenarios (`classifier-reject-list` and `classifier-reject-only`) through all four adapters, flushing at `t = 0`, every 100 ms virtual, and at run end. Three DuckDB SQL files (`test/analysis/classifier-reject-only/rejects-equal-sent.sql`, `fakepg-statements-zero.sql`, and `test/analysis/classifier-reject-list/forwarded-equal-started.sql`) check the flushed CSV files: every sent query was classified, every reject-only query was refused locally, and `fakepg.statements_started` stays 0 on reject-only runs. Flushing all 26 baseline, wire, and classifier scenarios on seed 1 validates all 65 SQL assertion files in DuckDB `1.5.5`:
+[`simrun.Classifier`](../../internal/obs/simrun/classifier.go) drives the two `clsworld` scenarios (`classifier-reject-list` and `classifier-reject-only`) through all four adapters, flushing at `t = 0`, every 100 ms virtual, and at run end. Three DuckDB SQL files (`test/analysis/classifier-reject-only/rejects-equal-sent.sql`, `fakepg-statements-zero.sql`, and `test/analysis/classifier-reject-list/forwarded-equal-started.sql`) check the flushed CSV files: every sent query was classified, every reject-only query was refused locally, and `fakepg.statements_started` stays 0 on reject-only runs. Flushing all 26 baseline, wire, and classifier scenarios on seed 1 writes runs covering 65 SQL files in DuckDB `1.5.5`; passing the two classifier scenario directories and their SQL globs explicitly checks all three classifier assertions on their own:
 
 ```sh
 $ RUN_DIR=/tmp/c05-all-runs go test -count=1 -run '^(TestScenarioFlush|TestScenarioWireFlush|TestScenarioClassifierFlush)$' ./internal/obs/simrun -seed=1
-ok  	github.com/nickstrad/mini-gateway/internal/obs/simrun	14.248s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/simrun	7.017s
 
-$ scripts/csv-assert.sh /tmp/c05-all-runs | head -n 5
-NOTE: v1.5.5 (Variegata) d8cdaa33fd; 26 run directories; 25 scenarios with SQL files
+$ scripts/csv-assert.sh /tmp/c05-all-runs/classifier-reject-list test/analysis/classifier-reject-list/*.sql
+NOTE: v1.5.5 (Variegata) d8cdaa33fd; 1 run directories under /tmp/c05-all-runs/classifier-reject-list; 1 SQL files
 ok: test/analysis/classifier-reject-list/forwarded-equal-started.sql over 1 runs
+csv-assert: 1 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
+
+$ scripts/csv-assert.sh /tmp/c05-all-runs/classifier-reject-only test/analysis/classifier-reject-only/*.sql
+NOTE: v1.5.5 (Variegata) d8cdaa33fd; 1 run directories under /tmp/c05-all-runs/classifier-reject-only; 2 SQL files
 ok: test/analysis/classifier-reject-only/fakepg-statements-zero.sql over 1 runs
 ok: test/analysis/classifier-reject-only/rejects-equal-sent.sql over 1 runs
-ok: test/analysis/direct-1000-identical-reads/database-reads.sql over 1 runs
-
-$ scripts/csv-assert.sh /tmp/c05-all-runs | tail -n 1
-csv-assert: 65 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
+csv-assert: 2 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
 ```
 
 ---
