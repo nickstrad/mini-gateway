@@ -180,7 +180,7 @@ Shutdown coordinates three places in the shell ([`internal/shell/engine.go`](../
 
 The conservation law `offered == delivered + dropped + rejected + queued + in_flight` holds after every step, and `pushes == first_attempts + retries`.
 
-`obs.CollectorRule()` (unchanged from Chapter 3) marks health `degraded` with `"adapter export failing: otlp"` whenever `Export` returns an error—namely `queue_full`, `too_large` or byte-cap eviction, or post-`Close` calls—and never `failed`. Because `superseded` is counted without returning an `Export` error, health stays `ok` through a Collector outage (discussed under [Stated limits](#stated-limits)).
+`obs.CollectorRule()` (unchanged from [Chapter 3](03-observability-spine.md)) marks health `degraded` with `"adapter export failing: otlp"` whenever `Export` returns an error—namely `queue_full`, `too_large` or byte-cap eviction, or post-`Close` calls—and never `failed`. Because `superseded` is counted without returning an `Export` error, health stays `ok` through a Collector outage (discussed under [Stated limits](#stated-limits)).
 
 ---
 
