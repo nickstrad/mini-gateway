@@ -43,5 +43,12 @@ Facts a later builder needs. Full detail: `agent_work/chunks/c15-otlp/NOTES.md`.
 - `scripts/obs-chain.sh`: own compose project `mg-obs-chain-<pid>` on free ports; runs
   `TestObsChain` (`MG_OBS_CHAIN=1`); writes a result JSON (`RESULT=`). About 70 s on vm-1. The
   recorded result is `agent_work/chunks/c15-otlp/obs-chain/result.json`, held by the chunk's G10
-  extra: any change to the chain's paths turns G10 red until the check is re-run.
+  extra: any change to the chain's paths turns G10 red until the check is re-run. The hold
+  (`gate/hold.py`) checks every field of the result (schema, version, each check's verdict, a
+  clean tree, a full commit id, image refs and digests) and the chain paths include
+  `internal/obs/promtext`, `self.go`, `merge.go`, `csvflush`, `test/e2e/realtier.go` and
+  `realenv.go`: touching promtext also means re-running the chain.
+- The comparator accepts a histogram `_sum` only as 0 beside its own `_count`, a zero series only
+  for a declared histogram with its declared labels, and refuses any value above 2^53 (a
+  Prometheus sample is a float64).
 - CSV `bucket_hi` is exclusive: the chain counts a bucket at bound B when `bucket_hi − 1 ≤ B`.
