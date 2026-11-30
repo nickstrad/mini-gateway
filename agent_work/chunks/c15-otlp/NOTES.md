@@ -298,8 +298,10 @@ also passed. **Re-run after the fix of Deviations 6** (the runner moved, so the 
 changed): commit `49e0140`, exit 0, PASS 45 of 45 in 87 s (test 59 s), started 07:34:36Z;
 load 12.7 rising to 19.1 because chunk 14's landing gate was running on vm-1 at the same time (I
 had not seen it start; the counts and equalities do not depend on load). Outage counters 0 → 20,
-pause 15 → 21, health ok in 102 of 102 samples, final push 131 = 131. This second run is the
-recorded `result.json`.
+pause 15 → 21, health ok in 102 of 102 samples, final push 131 = 131. **Third run** after the tier R
+assertion fix (`test/e2e/c15_tierr_test.go` is a chain path): commit `64b8822`, quiet machine
+(load 1.1–2.1), exit 0, PASS 45 of 45 in 80 s (test 47 s); outage 0 → 18, pause 14 → 20, health
+ok 102/102, final push 131 = 131. This third run is the recorded `result.json`.
 
 ## One command from a clean checkout (F6)
 
