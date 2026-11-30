@@ -1,54 +1,26 @@
 # OTLP push and the Collector → Prometheus chain (chunk 15, 2026-11-30)
 
-Facts a later builder needs. Full detail: `agent_work/chunks/c15-otlp/NOTES.md`.
+Reference notes for the OTLP/HTTP exporter and the Collector-to-Prometheus verification chain. Full detail: `agent_work/chunks/c15-otlp/NOTES.md`.
 
 ## The adapter
 
-- Core `internal/obs/otlp` (determinism-linted): `otlp.New(Config)`, `Export` (engine goroutine:
-  slot update every publish, one `Clone` when a push is due), then `Next(now)` returns an action
-  (`ActEncode`, `ActSend`, `ActWait`, `ActIdle`, `ActExit`), answered with `Encoded`, `Done`.
-  Runner `internal/shell/otlphttp`: `New`, `Start(spawn)`, `Export`, `PushNext`, `Close(stop)`,
-  `Decode` (test/decoder side). Tests drive the core directly with explicit `now` values.
-- Config: `"obs": {"otlp": {"endpoint": "http://127.0.0.1:4318/v1/metrics", "interval": "10s"}}`.
-  Empty endpoint = off. Both keys are `omitzero`: old configs keep their fingerprint.
-- Constants (generated tables `docs/capacity-table.md`, `docs/timeout-budget.md`): queue 4
-  snapshots / 4 MiB, payload 4 MiB, answer read cap 64 KiB, push timeout `min(5s, interval/2)`,
-  2 retry tokens + 1 per interval, backoff 250 ms doubling to `min(5s, interval/2)`, final push
-  one attempt within 2 s.
-- Plants (test-only): core `otlp.SetPlant` in `export_test.go`, runner `setPlant` in its
-  `export_test.go`. Under `testing/synctest` a goroutine waiting on a `sync.Mutex` is not
-  durably blocked: a test that holds the exporter's lock across a blocking call never advances
-  virtual time (start no runner goroutine in such a test).
+- **Deterministic core (`internal/obs/otlp`, determinism-linted):** `otlp.New(Config)` creates the state machine. On the engine goroutine, `Export` updates tenant slots on every publish and takes one `Clone` (plus a frozen copy of the slot set) only when a push is due. The runner drives `Next(now)`, which returns an action (`ActEncode`, `ActSend`, `ActWait`, `ActIdle`, or `ActExit`), and reports completion with `Encoded` and `Done`. Tests drive the core directly with explicit `now` values.
+- **HTTP runner (`internal/shell/otlphttp`):** exposes `New`, `Start(spawn)`, `Export`, `PushNext`, `Close(stop)`, and `Decode` (for tests and decoding).
+- **Config:** `"obs": {"otlp": {"endpoint": "http://127.0.0.1:4318/v1/metrics", "interval": "10s"}}`. An empty `endpoint` disables the adapter. Both keys use `omitzero`, so existing configs without them keep their exact fingerprint.
+- **Constants** (also in the generated tables `docs/capacity-table.md` and `docs/timeout-budget.md`): queue capacity 4 waiting snapshots / 4 MiB encoded, single payload cap 4 MiB, response body read cap 64 KiB, per-attempt push timeout `min(5s, interval/2)`, retry token bucket of 2 tokens refilling at 1 per interval, exponential backoff starting at 250 ms and doubling to `min(5s, interval/2)`, and a shutdown final-push bound of one attempt within 2 s.
+- **Test-only plants and `testing/synctest`:** `otlp.SetPlant` lives in `internal/obs/otlp/export_test.go`, and `setPlant` lives in `internal/shell/otlphttp/export_test.go`. Under `testing/synctest`, a goroutine waiting on a `sync.Mutex` is not durably blocked: a test that holds the exporter's lock across a blocking call will never advance virtual time, so do not start a runner goroutine in such a test.
 
 ## What the pinned Collector does (contrib 0.145.0, Prometheus v3.9.1, `deploy/obs-dev/images.lock`)
 
-- Accepts the hand-written JSON: string int64s, `"unit": ""`, integer `explicitBounds`, no `sum`.
-  Answers 200 `{"partialSuccess":{}}`; a non-OTLP body gets 400.
-- `translation_strategy: UnderscoreEscapingWithoutSuffixes`: names arrive as sent; the adapter
-  sends `promtext.FamilyName` (with `_total` on counters).
-- Added labels: `job` (service.name), `instance` (service.instance.id; needs `honor_labels: true`
-  in the scrape), `otel_scope_name`, and with `resource_to_telemetry_conversion` also
-  `service_name`, `service_instance_id`. One `target_info` series per instance. Every
-  histogram gains a `_sum` of 0. `le` is stored as a float string (`"16384.0"`): compare numerically.
-- Prometheus aggregation drops `__name__`; the chain's fleet queries use
-  `label_replace(..., "mg_family", ...)` then `sum`/`max without (instance, service_instance_id)`.
+- Accepts the hand-written OTLP JSON payload: string `int64` values, `"unit": ""`, integer `explicitBounds`, and omitted `sum`. Valid requests receive HTTP 200 with `{"partialSuccess":{}}`; non-OTLP bodies receive HTTP 400.
+- With `translation_strategy: UnderscoreEscapingWithoutSuffixes`, metric names arrive in Prometheus as sent; the adapter sends `promtext.FamilyName` (including `_total` on counters).
+- Labels added beyond `promtext`'s set: `job` (from `service.name`), `instance` (from `service.instance.id`, preserved by `honor_labels: true` in the scrape config), `otel_scope_name`, and—with `resource_to_telemetry_conversion` enabled—`service_name` and `service_instance_id`. The Collector also exposes one `target_info` series per instance and a `_sum` series of `0` for every histogram. Histogram `le` bounds are stored as float strings (such as `"16384.0"`), so compare them numerically.
+- Because Prometheus aggregations drop `__name__`, the chain's fleet queries preserve the family name with `label_replace(..., "mg_family", ...)` before applying `sum` or `max without (instance, service_instance_id)`.
 
 ## Commands and ports
 
-- `make obs-up` / `make obs-down`: Collector OTLP/HTTP on `127.0.0.1:4318`, Prometheus on
-  `127.0.0.1:9090`; overrides `MG_OBS_PROJECT`, `MG_OBS_OTLP_PORT`, `MG_OBS_PROM_PORT`
-  (`deploy/obs-dev/env.sh`).
-- `make run-up OTLP=1`: the gateway pushes to the obs-dev pair (project `<MG_DEV_PROJECT>-obs`);
-  `deploy/dev`'s own Prometheus is not started. `make run-down` removes both projects.
-- `scripts/obs-chain.sh`: own compose project `mg-obs-chain-<pid>` on free ports; runs
-  `TestObsChain` (`MG_OBS_CHAIN=1`); writes a result JSON (`RESULT=`). About 70 s on vm-1. The
-  recorded result is `agent_work/chunks/c15-otlp/obs-chain/result.json`, held by the chunk's G10
-  extra: any change to the chain's paths turns G10 red until the check is re-run. The hold
-  (`gate/hold.py`) checks every field of the result (schema, version, each check's verdict, a
-  clean tree, a full commit id, image refs and digests) and the chain paths include
-  `internal/obs/promtext`, `self.go`, `merge.go`, `csvflush`, `test/e2e/realtier.go` and
-  `realenv.go`: touching promtext also means re-running the chain.
-- The comparator accepts a histogram `_sum` only as 0 beside its own `_count`, a zero series only
-  for a declared histogram with its declared labels, and refuses any value above 2^53 (a
-  Prometheus sample is a float64).
-- CSV `bucket_hi` is exclusive: the chain counts a bucket at bound B when `bucket_hi − 1 ≤ B`.
+- `make obs-up` / `make obs-down`: starts and stops the Collector OTLP/HTTP receiver on `127.0.0.1:4318` and Prometheus on `127.0.0.1:9090`. Port and project overrides live in `deploy/obs-dev/env.sh` (`MG_OBS_PROJECT`, `MG_OBS_OTLP_PORT`, `MG_OBS_PROM_PORT`).
+- `make run-up OTLP=1`: runs the gateway pushing to the `obs-dev` Collector/Prometheus pair (compose project `<MG_DEV_PROJECT>-obs`) and skips `deploy/dev`'s own Prometheus. `make run-down` removes both projects.
+- `scripts/obs-chain.sh`: starts its own compose project (`mg-obs-chain-<pid>`) on free loopback ports, runs `TestObsChain` with `MG_OBS_CHAIN=1`, and writes a result JSON to `RESULT=` (about 70 s wall time on vm-1). The committed result lives at `agent_work/chunks/c15-otlp/obs-chain/result.json` and is checked by G10 (`agent_work/chunks/c15-otlp/gate/hold.py`): any change under the chain's paths fails G10 until `scripts/obs-chain.sh` is re-run. `gate/hold.py` validates every field (schema, version, every check's verdict, clean tree, full commit SHA, image refs and digests), and the watched chain paths include `internal/obs/promtext`, `internal/obs/self.go`, `internal/obs/merge.go`, `internal/obs/csvflush`, `test/e2e/realtier.go`, and `test/e2e/realenv.go`—so editing `promtext` also requires re-running the chain check.
+- The chain comparator accepts a histogram `_sum` only when it equals `0` beside its matching `_count`, accepts an extra zero series only for a declared histogram with its declared labels, and rejects any value whose magnitude exceeds `2^53` (because Prometheus samples are `float64`).
+- CSV `bucket_hi` is exclusive, so the chain comparator counts a CSV bucket at bound `B` when `bucket_hi - 1 <= B`.
