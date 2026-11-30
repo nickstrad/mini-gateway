@@ -1,0 +1,32 @@
+# The paths chunk 15 may change, read by extra.sh (extended regular expressions against
+# `git diff --name-only --no-renames <base> <tip>`). A path must match one allow line and no
+# deny line; a deny always wins.
+allow ^internal/obs/
+allow ^internal/config/
+allow ^internal/shell/(admin|shell|engine|contracts)\.go$
+allow ^internal/shell/[^/]*otlp[^/]*_test\.go$
+allow ^internal/shell/contracts_test\.go$
+allow ^cmd/mini-gateway/main\.go$
+allow ^cmd/mini-gateway/[^/]*_test\.go$
+allow ^deploy/obs-dev/
+allow ^deploy/dev/
+allow ^Makefile$
+allow ^scripts/obs-chain\.sh$
+allow ^scripts/\.not-built/obs-chain$
+allow ^scripts/c15_[^/]*_test\.go$
+allow ^test/e2e/c15_
+allow ^test/e2e/(realtier|realenv)\.go$
+allow ^test/analysis/obs-chain/
+allow ^tools/lint-rules/(imports|det-packages|race-packages|shell-packages)\.txt$
+allow ^docs/(csv-schema|capacity-table|timeout-budget|fleet-guarantees)\.md$
+allow ^docs/knowledge/
+allow ^agent_work/chunks/c15-otlp/
+allow ^agent_work/INDEX\.md$
+deny ^internal/(pool|admission|coalesce|retry|work|pgwire|proxy|sim|testclient|randdist|loadgen)/
+deny ^internal/obs/(admsrc|clssrc|coalsrc|enginesrc|fleetsrc|poolsrc|retrysrc|simsrc|wiresrc)/
+deny ^go\.(mod|sum)$
+deny ^book/
+deny ^README\.md$
+deny ^docs/c4/
+deny ^(PLAN|STATE)\.md$
+deny ^agent_work/(orch|adversarial)/
