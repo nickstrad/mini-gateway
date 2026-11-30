@@ -68,7 +68,9 @@ func hang(_ int, req *http.Request) (*http.Response, error) {
 	return nil, req.Context().Err()
 }
 
-func refused(int, *http.Request) (*http.Response, error) { return nil, errors.New("connection refused") }
+func refused(int, *http.Request) (*http.Response, error) {
+	return nil, errors.New("connection refused")
+}
 
 type rig struct {
 	t   *testing.T

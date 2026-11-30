@@ -25,6 +25,7 @@ const (
 	CloseSlack       = 500 * time.Millisecond
 	dialTimeout      = otlp.MaxPushTimeout
 	wakeCap          = 1
+	signalCap        = 1
 )
 
 var (
@@ -77,7 +78,7 @@ func New(cfg Config) (*Exporter, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Exporter{core: core, endpoint: cfg.Endpoint, clock: cfg.Clock, client: &http.Client{Transport: rt, CheckRedirect: noRedirect},
-		wake: make(chan struct{}, wakeCap), closing: make(chan struct{}), done: make(chan struct{}), runCtx: ctx, abort: cancel}, nil
+		wake: make(chan struct{}, wakeCap), closing: make(chan struct{}, signalCap), done: make(chan struct{}, signalCap), runCtx: ctx, abort: cancel}, nil
 }
 
 func newTransport() *http.Transport {

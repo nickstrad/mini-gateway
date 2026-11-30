@@ -97,6 +97,7 @@ type GatewayOpts struct {
 	Retry      map[string]any
 	Instance   string
 	Fleet      map[string]any
+	OTLP       map[string]any
 }
 
 // Gateway represents a running mini-gateway process (or in-process shell for ablations).
@@ -188,6 +189,9 @@ func (env *RealEnv) gatewayConfig(o GatewayOpts, dir string) map[string]any {
 	}
 	if o.Instance != "" {
 		cfg["instance"] = o.Instance
+	}
+	if o.OTLP != nil {
+		cfg["obs"].(map[string]any)["otlp"] = o.OTLP
 	}
 	if o.Fleet != nil {
 		cfg["fleet"] = o.Fleet

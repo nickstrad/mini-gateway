@@ -55,3 +55,6 @@ internal/retry/retrytest
 internal/obs/retrysrc
 # Chunk 13: the fleet settings mapping.
 internal/obs/fleetsrc
+# Chunk 15: the OTLP push core (queue, push state machine, encoder). Its runner
+# internal/obs/otlp/otlphttp owns net/http, the goroutine and the clock, and is not listed.
+internal/obs/otlp
