@@ -231,3 +231,20 @@ func TestBenchProvenanceChecksTheMarginsCommitAgainstGit(t *testing.T) {
 		t.Errorf("no arguments: exit %d, want 2", r.code)
 	}
 }
+
+func TestArbitrationExternalMargins(t *testing.T) {
+	m := filepath.Join(t.TempDir(), "margins.csv")
+	b, err := os.ReadFile(filepath.Join(repo(t), "test", "analysis", "bench", "margins.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(m, []byte(strings.ReplaceAll(string(b), "0.35", "0.99")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, sha := range []string{declaredMargins, "0dbbdcb7e4a448de79067157ff27cc50dddb8050"} {
+		r := runBenchArgs(t, "bench-provenance.sh", []string{provenanceCampaign(t, "main,b4,"+sha+",1795979603000000000"), m})
+		if r.code == 0 {
+			t.Errorf("external tampered margins accepted at %s", sha)
+		}
+	}
+}
