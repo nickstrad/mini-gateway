@@ -21,6 +21,8 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/randdist"
 )
 
+// TestTheStormReconnectsEveryCycleAndIsLabelledClosedLoop proves ProfileStorm
+// reconnects every cycle, closes all connections afterward, and tags run.csv closed-loop.
 func TestTheStormReconnectsEveryCycleAndIsLabelledClosedLoop(t *testing.T) {
 	f := loadgentest.Start(t, loadgentest.Options{Delay: 2 * time.Millisecond})
 	storm := loadgen.StormShape{Conns: 6, Cycles: 3, PeriodNs: int64(300 * time.Millisecond)}
@@ -51,6 +53,8 @@ func TestTheStormReconnectsEveryCycleAndIsLabelledClosedLoop(t *testing.T) {
 	}
 }
 
+// TestScenarioArmAndRunIDFlagsNameTheRun proves explicit Scenario, Arm, and RunID
+// override run.csv labels and directory layout while leaving defaults unchanged.
 func TestScenarioArmAndRunIDFlagsNameTheRun(t *testing.T) {
 	f := loadgentest.Start(t, loadgentest.Options{})
 	o := options(f, plan(1, 50, 300*time.Millisecond, 1, loadgen.ProfileFanIn), 1, 8)
@@ -80,6 +84,8 @@ func TestScenarioArmAndRunIDFlagsNameTheRun(t *testing.T) {
 	}
 }
 
+// TestCalibrationAgainstTheFakeStaysWithinItsCapacityAndWritesItsFile proves
+// live Calibrate stays within a fake server's capacity and detects tampering on decode.
 func TestCalibrationAgainstTheFakeStaysWithinItsCapacityAndWritesItsFile(t *testing.T) {
 	if testing.Short() {
 		t.Skip("calibration steps take seconds")
@@ -120,6 +126,8 @@ func TestCalibrationAgainstTheFakeStaysWithinItsCapacityAndWritesItsFile(t *test
 	}
 }
 
+// TestZipfAndNoisyRunLiveWithPerTenantCounts proves Zipf and noisy profiles execute
+// end-to-end against fakepg and conserve per-tenant counts.
 func TestZipfAndNoisyRunLiveWithPerTenantCounts(t *testing.T) {
 	f := loadgentest.Start(t, loadgentest.Options{})
 	z, err := loadgen.NewZipfTable(1100, randdist.ZipfWeights(1100, 50))
@@ -142,6 +150,8 @@ func TestZipfAndNoisyRunLiveWithPerTenantCounts(t *testing.T) {
 	}
 }
 
+// TestDialAtOnceStillOpensEveryConnection proves capping concurrent dials to 1
+// still establishes all connections without login failures.
 func TestDialAtOnceStillOpensEveryConnection(t *testing.T) {
 	f := loadgentest.Start(t, loadgentest.Options{})
 	o := options(f, plan(3, 40, 500*time.Millisecond, 2, loadgen.ProfileFanIn), 12, 8)
@@ -152,6 +162,8 @@ func TestDialAtOnceStillOpensEveryConnection(t *testing.T) {
 	}
 }
 
+// TestTenantOffsetShiftsTheUserNamesAndTheLabels proves TenantOffset shifts both
+// PostgreSQL login names and exported tenant labels, rejecting negative offsets.
 func TestTenantOffsetShiftsTheUserNamesAndTheLabels(t *testing.T) {
 	f := loadgentest.Start(t, loadgentest.Options{})
 	o := options(f, plan(3, 40, 500*time.Millisecond, 2, loadgen.ProfileFanIn), 2, 8)
@@ -275,6 +287,8 @@ func queryMessages(t *testing.T, b []byte) int {
 	return queries
 }
 
+// TestAStormWhoseDialsHalfFailNeverSharesAConnectionBetweenStatements proves that
+// when half the storm dials fail, surviving connections each carry at most one statement per cycle.
 func TestAStormWhoseDialsHalfFailNeverSharesAConnectionBetweenStatements(t *testing.T) {
 	const conns, cycles, outstanding = 8, 3, 4
 	f := loadgentest.Start(t, loadgentest.Options{Delay: 5 * time.Millisecond})

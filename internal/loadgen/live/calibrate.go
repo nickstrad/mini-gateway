@@ -17,14 +17,18 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/loadgen"
 )
 
+// Calibration file schema tag, ID prefix, and default pause between ramp steps.
 const (
 	CalibrationSchema = "mini-gateway-calibration/1"
 	calibIDPrefix     = "sha256:"
 	DefaultCalibPause = time.Second
 )
 
+// ErrCalibrationFile is wrapped when a calibration JSON file is malformed,
+// carries unexpected fields, or fails its calibration_id digest check.
 var ErrCalibrationFile = errors.New("loadgen: calibration file")
 
+// CalibrationStep is the JSON wire representation of one loadgen.StepResult.
 type CalibrationStep struct {
 	Rate           int64  `json:"rate"`
 	Intended       int64  `json:"intended"`
@@ -41,6 +45,8 @@ type CalibrationStep struct {
 	Reason         string `json:"reason"`
 }
 
+// Calibration is the self-identifying calibration record written by -calibrate
+// and referenced by campaign manifests via CalibrationID.
 type Calibration struct {
 	Schema        string            `json:"schema"`
 	CalibrationID string            `json:"calibration_id,omitempty"`
@@ -50,6 +56,7 @@ type Calibration struct {
 	StoppedBy     string            `json:"stopped_by"`
 }
 
+// CalibrateOptions configures a live multi-step calibration run against a server.
 type CalibrateOptions struct {
 	Run          Options
 	Config       loadgen.CalibrationConfig
@@ -58,6 +65,9 @@ type CalibrateOptions struct {
 	Conditions   map[string]string
 }
 
+// Calibrate steps the target rate upward until a rate fails (after retries),
+// MaxSteps is reached, or MaxRate is exceeded, pausing between steps so the
+// server drains before the next measurement.
 func Calibrate(ctx context.Context, o CalibrateOptions) (Calibration, error) {
 	if err := o.Config.Validate(); err != nil {
 		return Calibration{}, err
@@ -137,6 +147,8 @@ func calibConditions(o CalibrateOptions) map[string]string {
 	return c
 }
 
+// Encode marshals c with CalibrationID set to "sha256:" of its canonical JSON
+// encoding (with calibration_id omitted) so any edit invalidates the ID.
 func (c Calibration) Encode() ([]byte, error) {
 	c.CalibrationID = ""
 	body, err := json.Marshal(c)
@@ -148,6 +160,8 @@ func (c Calibration) Encode() ([]byte, error) {
 	return json.MarshalIndent(c, "", " ")
 }
 
+// DecodeCalibration parses a single calibration JSON document, rejecting
+// unknown fields, trailing data, schema mismatches, and ID digest mismatches.
 func DecodeCalibration(b []byte) (Calibration, error) {
 	var c Calibration
 	dec := json.NewDecoder(bytes.NewReader(b))

@@ -78,6 +78,8 @@ func (r *runner) cycle(ctx context.Context) {
 		r.tr.ConnUp(ev.conn)
 	}
 	out := r.tr.DispatchCycle(nil)
+	// Group dispatched statements per connection so each connection runs its
+	// wire I/O in a single goroutine (never concurrent writes on one session).
 	perConn := make([][]string, n)
 	for _, d := range out {
 		perConn[d.Conn] = append(perConn[d.Conn], d.Op.SQL)

@@ -26,7 +26,7 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/testclient"
 )
 
-// Default timeouts and periodic status interval for Run.
+// Default timeouts, periodic status interval, and the closed-loop arm prefix for Run.
 const (
 	DefaultDrain        = 5 * time.Second
 	DefaultStatusEvery  = time.Second

@@ -34,6 +34,8 @@ func withField(t *testing.T, b []byte, edit func(map[string]json.RawMessage)) []
 	return out
 }
 
+// TestACalibrationFileWithContentOutsideItsIdentityIsRefused proves
+// DecodeCalibration rejects unknown fields and trailing data while allowing trailing whitespace.
 func TestACalibrationFileWithContentOutsideItsIdentityIsRefused(t *testing.T) {
 	b := encodedCalibration(t)
 	back, err := live.DecodeCalibration(b)
