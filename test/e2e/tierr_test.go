@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -723,7 +724,10 @@ func TestTierRQueueFull(t *testing.T) {
 		t.Fatalf("warm-up: %v", got)
 	}
 	time.Sleep(200 * time.Millisecond)
-	res := RunReal(context.Background(), spec, func(i int) (*RealClient, error) {
+	var mu sync.Mutex
+	res := RunReal(context.Background(), spec, func(int) (*RealClient, error) {
+		mu.Lock()
+		defer mu.Unlock()
 		rc := conns[0]
 		conns = conns[1:]
 		return rc, nil
