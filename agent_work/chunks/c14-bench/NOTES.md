@@ -146,6 +146,40 @@ Two more fail-open defects turned up and were fixed while going through every vi
 | `TestAdv_21_FullCleanBenchmarkCompleted` | narrowed (claim 21), below | — | — |
 | `TestAdv_22_UniqueIDsAndClaimNumbers` | fixed: the 9 `fleet.*` rows and `retry.tiers.budget_bound` carry claim 22 | `3b55043` | the attack passes |
 
+### Gate after the repair (not green: G3 fails on the adversarial package only)
+
+I ran `scripts/gate.sh c14-bench` at `58f4bc7` (clean tree, stage build) from 07:28Z to 09:59Z on 2026-11-30: 9,033 s,
+**overall fail, counts_for_landing false**. Every stage passed except G3 unit.
+
+| Stage | Result | Time | Before the repair (`d2ec3bd`) |
+| --- | --- | --- | --- |
+| G0-G2 | pass | about 20 s | 18 s |
+| G3 unit | **fail** | 1,200 s | 749 s |
+| G3 counted | pass | 1 s | 6 s |
+| G3 race | pass | 120 s | 97 s |
+| G4 sweep | pass | 1,949 s | 1,411 s |
+| G5 fuzz | pass | 544 s | 553 s |
+| G6 tier R | pass | 516 s | 496 s |
+| G7 csv | pass | 4,641 s | 4,225 s |
+| G8 gen-docs | pass | 30 s | 33 s |
+| G9 site | pass | 3 s | — |
+
+- **The only failing package in G3 unit is `agent_work/adversarial/c14-bench`.** G3 runs `go test ./...`, which includes the
+  adversary's harness, merged into this branch after the earlier green gate. Every product package passed.
+- The harness fails here in two ways:
+  - The seven expected failures listed above.
+  - Under the gate's parallel load, its one-time DuckDB fixture setup reached the harness's own 20 s deadline (`fixture SQL:
+    signal: killed`), so all of its SQL attacks failed with it: 42 failures in that package. Run alone, the setup takes 4.6 s with
+    the repaired views (3.4 s before), and the package gives 59 pass / 7 fail in 99 s.
+- I may not edit the harness. The gate cannot go green while it keeps intended failures. Whether to run it inside G3, or
+  separately as the landing gate already does with `-short`, is the orchestrator's decision.
+- Time: every stage ran on a host shared with the chunk 15 builder (load 4-8). `test/analysis/bench` took 404 s inside G3; alone it
+  takes 119 s (70 s before the repair: the new fail-closed tests add about 50 s alone). G3's limit for this chunk is +3 min. The
+  measured G3 time is not a clean comparison under this load, but the bench package's own growth is real and the orchestrator
+  should weigh it.
+- G7 took 416 s more than before, also under load, and its SQL inputs did not change in this round except
+  `tierr-obs-acceptance/culprit.sql` and `tierr-obs-degraded/health.sql`. Both passed.
+
 ### Narrowed claims (repair round; for the orchestrator)
 
 - **Claim 5, histogram bound**: "every reported percentile is within 0.79% above the true sample *for samples inside the
