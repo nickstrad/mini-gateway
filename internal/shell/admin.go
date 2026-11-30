@@ -72,7 +72,7 @@ func (s *Shell) wireObs() error {
 			return errors.Join(err, s.closeObs())
 		}
 		s.otlp = x
-		adapters = append(adapters, x)
+		adapters = append(adapters, s.otlpAdapter(x, o))
 	}
 	for _, a := range adapters {
 		if err := s.collector.Attach(a); err != nil {
@@ -217,4 +217,53 @@ func scenarioOf(o ObsConfig) string {
 
 func runID(o ObsConfig, base time.Time) string {
 	return scenarioOf(o) + "/" + o.Instance + "/" + strconv.FormatInt(base.UnixNano(), 10)
+}
+
+var plantOTLPSyncSend bool
+
+func (s *Shell) otlpAdapter(x *otlphttp.Exporter, o ObsConfig) obs.Adapter {
+	if !plantOTLPSyncSend {
+		return x
+	}
+	rt := o.OTLPTransport
+	if rt == nil {
+		rt = http.DefaultTransport
+	}
+	return syncSendOTLP{Exporter: x, rt: rt, url: o.OTLPEndpoint, stop: s.stop}
+}
+
+type syncSendOTLP struct {
+	*otlphttp.Exporter
+	rt   http.RoundTripper
+	url  string
+	stop <-chan struct{}
+}
+
+func (a syncSendOTLP) Export(snap obs.InstanceSnapshot) error {
+	err := a.Exporter.Export(snap)
+	req, rerr := http.NewRequestWithContext(stopContext{Context: context.Background(), done: a.stop}, http.MethodPost, a.url, http.NoBody)
+	if rerr != nil {
+		return errors.Join(err, rerr)
+	}
+	resp, rerr := a.rt.RoundTrip(req)
+	if rerr == nil {
+		_ = resp.Body.Close()
+	}
+	return err
+}
+
+type stopContext struct {
+	context.Context
+	done <-chan struct{}
+}
+
+func (c stopContext) Done() <-chan struct{} { return c.done }
+
+func (c stopContext) Err() error {
+	select {
+	case <-c.done:
+		return context.Canceled
+	default:
+		return nil
+	}
 }

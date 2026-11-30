@@ -2,6 +2,7 @@ package shell
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -193,4 +194,97 @@ func TestTheAdapterIsAttachedOnlyWithAnEndpoint(t *testing.T) {
 			closeShell(t, s)
 		}
 	})
+}
+
+type a1Result struct {
+	publishes int64
+	reply     time.Duration
+	answered  bool
+}
+
+const a1Ping = "ping"
+
+func a1Run(t *testing.T, endpoint bool) a1Result {
+	var res a1Result
+	synctest.Test(t, func(t *testing.T) {
+		l := newPipeListener()
+		cfg := testConfig(l)
+		rec := &receiver{hang: true}
+		if endpoint {
+			cfg.Obs.OTLPEndpoint = "http://collector.test/v1/metrics"
+			cfg.Obs.OTLPInterval = 2 * time.Second
+			cfg.Obs.OTLPTransport = rec
+		}
+		core := newCore()
+		core.onStep = func(_ proxy.Instant, ev proxy.Event) []proxy.Action {
+			switch ev.Kind {
+			case proxy.EvPublish:
+				return []proxy.Action{{Kind: proxy.ActPublish}}
+			case proxy.EvClientData:
+				return []proxy.Action{writeAct(proxy.ActClientWrite, ev.Conn, []byte(a1Ping)), act(proxy.ActClientResume, ev.Conn)}
+			}
+			return nil
+		}
+		s := startShell(t, core, cfg)
+		time.Sleep(10*time.Second + 500*time.Millisecond)
+		c, err := l.Dial()
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		_ = c.SetDeadline(start.Add(5 * time.Second))
+		got := make([]byte, len(a1Ping))
+		if _, err := c.Write(sslRequest()); err == nil {
+			_, err = io.ReadFull(c, got)
+			res.answered = err == nil && string(got) == a1Ping
+		}
+		res.reply = time.Since(start)
+		_ = c.Close()
+		time.Sleep(30*time.Second + time.Millisecond - time.Since(start) - 10*time.Second - 500*time.Millisecond)
+		synctest.Wait()
+		if p := s.pub.Load(); p != nil {
+			res.publishes = p.seq
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if err := s.closeWithStop(ctx); err != nil {
+			t.Fatal(err)
+		}
+		wantGoroutines(t, s, 0)
+	})
+	return res
+}
+
+func a1Check(control, otlp a1Result) error {
+	if !control.answered || control.publishes != 31 {
+		return fmt.Errorf("control arm: answered %v after %v, %d publishes in 30 s, want 31", control.answered, control.reply, control.publishes)
+	}
+	if !otlp.answered || otlp.reply != control.reply || otlp.publishes != control.publishes {
+		return fmt.Errorf("with a hanging receiver: answered %v after %v (control %v), %d publishes (control %d)",
+			otlp.answered, otlp.reply, control.reply, otlp.publishes, control.publishes)
+	}
+	return nil
+}
+
+func TestAClientStatementAndThePublishesKeepTheirTimeWhileTheReceiverHangs(t *testing.T) {
+	control := a1Run(t, false)
+	hanging := a1Run(t, true)
+	t.Logf("control %+v, hanging receiver %+v", control, hanging)
+	if err := a1Check(control, hanging); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTheSyncSendPlantMakesTheStatementLateAndStallsPublishing(t *testing.T) {
+	control := a1Run(t, false)
+	defer setOTLPSyncSend()()
+	planted := a1Run(t, true)
+	t.Logf("control %+v, sync-send planted %+v", control, planted)
+	if err := a1Check(control, planted); err == nil {
+		t.Fatalf("the A1 check passed with Export sending synchronously: %+v", planted)
+	}
+	if planted.answered || planted.publishes >= control.publishes {
+		t.Fatalf("with the plant: answered %v, %d publishes (control %d); want the statement unanswered and publishing stalled",
+			planted.answered, planted.publishes, control.publishes)
+	}
 }

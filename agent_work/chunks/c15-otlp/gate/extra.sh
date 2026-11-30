@@ -72,6 +72,7 @@ commit=$(tail -n 1 "$tmp/chain")
 
 go test -count=1 -run '^(TestThe.*Plant.*|TestTheCatalogEqualityCatches.*|TestFoldingFollowsPromtext.*|TestHealthIsDegradedExactly.*|TestThePlantedNetImportIsCaught)$' ./internal/obs/otlp/ || exit 1
 go test -count=1 -race -run '^TestThe.*Plant.*$' ./internal/shell/otlphttp/ || exit 1
+go test -count=1 -race -run '^(TestAClientStatementAndThePublishesKeepTheirTimeWhileTheReceiverHangs|TestTheSyncSendPlantMakesTheStatementLateAndStallsPublishing)$' ./internal/shell/ || exit 1
 go test -count=1 -run '^(TestOTLPLeavesTheSimulatedDataPathUntouched|TestChargingTheReceiverDelayToTheEngineChangesTheDigests)$' ./test/e2e/ || exit 1
 go test -count=1 -run '^(TestEveryBaseDeclarationIsUnchangedAndAdditionsAreUnderObs|TestTheStabilityRuleCatches.*)$' ./internal/obs/catalog/ || exit 1
 echo "NOTE: path rule green over $(wc -l <"$tmp/changed") paths; chain result $commit held; OTLP canaries caught"
