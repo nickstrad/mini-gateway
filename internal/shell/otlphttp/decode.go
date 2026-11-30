@@ -11,6 +11,8 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs/promtext"
 )
 
+// ErrPayload is returned by Decode when an OTLP JSON body fails structural or
+// registry validation.
 var ErrPayload = errors.New("otlphttp: bad OTLP JSON payload")
 
 type wireRequest struct {
@@ -70,6 +72,8 @@ type wireMetric struct {
 	} `json:"histogram"`
 }
 
+// HistSeries holds one decoded histogram series with its cumulative counts and
+// explicit upper bounds for comparison against promtext output.
 type HistSeries struct {
 	Family string
 	Labels obs.Labels
@@ -78,6 +82,8 @@ type HistSeries struct {
 	Count  int64
 }
 
+// Decoded is the validated result of decoding an OTLP JSON metrics payload
+// back into an obs.InstanceSnapshot and metadata.
 type Decoded struct {
 	Snapshot   obs.InstanceSnapshot
 	Hists      []HistSeries
@@ -89,6 +95,8 @@ type Decoded struct {
 	Cumulative bool
 }
 
+// Decode parses and validates an OTLP ExportMetricsServiceRequest JSON payload
+// against the declared metrics in reg, rejecting unknown fields or unexpected attributes.
 func Decode(reg *obs.Registry, payload []byte) (Decoded, error) {
 	var req wireRequest
 	dec := json.NewDecoder(bytes.NewReader(payload))

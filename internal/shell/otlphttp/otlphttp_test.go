@@ -118,6 +118,8 @@ func (r *rig) close(ctx context.Context) {
 	r.wg.Wait()
 }
 
+// TestExportReturnsAtOnceWhateverTheReceiverDoes proves that Export never
+// blocks on the calling goroutine whether the receiver hangs, refuses, or succeeds.
 func TestExportReturnsAtOnceWhateverTheReceiverDoes(t *testing.T) {
 	for _, name := range []string{"hang", "refused", "ok"} {
 		behave := map[string]func(int, *http.Request) (*http.Response, error){"hang": hang, "refused": refused, "ok": ok}[name]
@@ -138,6 +140,8 @@ func TestExportReturnsAtOnceWhateverTheReceiverDoes(t *testing.T) {
 	}
 }
 
+// TestTheSyncSendPlantBlocksExport proves that sending inline during Export
+// causes Export to stall in virtual time against a hanging receiver.
 func TestTheSyncSendPlantBlocksExport(t *testing.T) {
 	defer setPlant("sync-send")()
 	synctest.Test(t, func(t *testing.T) {
@@ -158,6 +162,8 @@ func TestTheSyncSendPlantBlocksExport(t *testing.T) {
 	})
 }
 
+// TestAHangingReceiverIsCutAtThePushTimeout proves that a stalled HTTP push is
+// cancelled at PushTimeout and recorded as FailDeadline.
 func TestAHangingReceiverIsCutAtThePushTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t, hang, testInterval)
@@ -181,6 +187,8 @@ func TestAHangingReceiverIsCutAtThePushTimeout(t *testing.T) {
 	})
 }
 
+// TestTheConnectOnlyPlantLetsAPushOutliveItsDeadline proves that omitting the
+// per-request timeout allows a hanging push to outlive PushTimeout.
 func TestTheConnectOnlyPlantLetsAPushOutliveItsDeadline(t *testing.T) {
 	defer setPlant("connect-only")()
 	synctest.Test(t, func(t *testing.T) {
@@ -198,6 +206,8 @@ func TestTheConnectOnlyPlantLetsAPushOutliveItsDeadline(t *testing.T) {
 	})
 }
 
+// TestStatusesThroughTheRunner proves that the HTTP runner translates 503 with
+// Retry-After, 200 partialSuccess, 400, and garbage 200 bodies into Core results.
 func TestStatusesThroughTheRunner(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t, func(n int, _ *http.Request) (*http.Response, error) {
@@ -257,6 +267,8 @@ func bigBody(rt *fakeRT) func(int, *http.Request) (*http.Response, error) {
 	}
 }
 
+// TestAHugeAnswerIsReadOnlyUpToTheCap proves that an oversized 200 response is
+// truncated at MaxResponseBytes+1, marked garbage, and still counted delivered.
 func TestAHugeAnswerIsReadOnlyUpToTheCap(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t, nil, time.Second)
@@ -273,6 +285,8 @@ func TestAHugeAnswerIsReadOnlyUpToTheCap(t *testing.T) {
 	})
 }
 
+// TestTheWholeBodyPlantReadsPastTheCap proves that lifting the response read
+// cap reads beyond MaxResponseBytes+1.
 func TestTheWholeBodyPlantReadsPastTheCap(t *testing.T) {
 	defer setPlant("whole-body")()
 	synctest.Test(t, func(t *testing.T) {
@@ -287,6 +301,8 @@ func TestTheWholeBodyPlantReadsPastTheCap(t *testing.T) {
 	})
 }
 
+// TestCloseIsImmediateWhenIdle proves that Close returns in zero virtual time
+// when no push is queued or in flight.
 func TestCloseIsImmediateWhenIdle(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t, ok, time.Second)
@@ -300,6 +316,8 @@ func TestCloseIsImmediateWhenIdle(t *testing.T) {
 	})
 }
 
+// TestCloseEndsABackoffWaitAndItsTimer proves that Close with a cancelled stop
+// wakes the backoff wait immediately and sends no further requests.
 func TestCloseEndsABackoffWaitAndItsTimer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t, refused, testInterval)
@@ -324,6 +342,8 @@ func TestCloseEndsABackoffWaitAndItsTimer(t *testing.T) {
 	})
 }
 
+// TestTheFinalPushIsBoundedAndASecondSignalEndsIt proves that Close cuts a
+// hanging push at FinalPushBound and aborts sooner when stop is cancelled.
 func TestTheFinalPushIsBoundedAndASecondSignalEndsIt(t *testing.T) {
 	t.Run("bound", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
@@ -362,6 +382,8 @@ func TestTheFinalPushIsBoundedAndASecondSignalEndsIt(t *testing.T) {
 	})
 }
 
+// TestTheIgnoreStopPlantWaitsOutTheBound proves that ignoring stop cancellation
+// prevents immediate abort during Close.
 func TestTheIgnoreStopPlantWaitsOutTheBound(t *testing.T) {
 	defer setPlant("ignore-stop")()
 	synctest.Test(t, func(t *testing.T) {
@@ -379,6 +401,8 @@ func TestTheIgnoreStopPlantWaitsOutTheBound(t *testing.T) {
 	})
 }
 
+// TestTheNoBackstopPlantNeverEnds proves that removing the Close backstop timer
+// lets a hanging final push block past FinalPushBound.
 func TestTheNoBackstopPlantNeverEnds(t *testing.T) {
 	defer setPlant("no-backstop")()
 	synctest.Test(t, func(t *testing.T) {
@@ -403,6 +427,8 @@ func TestTheNoBackstopPlantNeverEnds(t *testing.T) {
 	})
 }
 
+// TestNothingIsSentAfterClose proves that Export returns ErrClosed after Close
+// and the runner issues no further HTTP requests.
 func TestNothingIsSentAfterClose(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t, ok, time.Second)
@@ -420,6 +446,8 @@ func TestNothingIsSentAfterClose(t *testing.T) {
 	})
 }
 
+// TestTheKeepRunningPlantSendsAfterClose proves that a no-op Close allows
+// subsequent exports to continue issuing HTTP requests.
 func TestTheKeepRunningPlantSendsAfterClose(t *testing.T) {
 	defer setPlant("keep-running")()
 	synctest.Test(t, func(t *testing.T) {
@@ -439,6 +467,8 @@ func TestTheKeepRunningPlantSendsAfterClose(t *testing.T) {
 	})
 }
 
+// TestCloseBeforeStartReturnsAtOnce proves that closing an Exporter whose
+// runner was never started drops queued work as closed without blocking.
 func TestCloseBeforeStartReturnsAtOnce(t *testing.T) {
 	s, reg := obstest.FixtureSnapshot(t)
 	e, err := New(Config{Endpoint: "http://127.0.0.1:1/v1/metrics", Interval: time.Second, Instance: "gw-1", Registry: reg})
@@ -455,6 +485,8 @@ func TestCloseBeforeStartReturnsAtOnce(t *testing.T) {
 	}
 }
 
+// TestARequestBodyTheReceiverNeverReadsEndsAtTheTimeout proves that a push
+// stalled while writing its request body to an unread pipe still ends at PushTimeout.
 func TestARequestBodyTheReceiverNeverReadsEndsAtTheTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, reg := obstest.FixtureSnapshot(t)
@@ -502,6 +534,8 @@ func TestARequestBodyTheReceiverNeverReadsEndsAtTheTimeout(t *testing.T) {
 	})
 }
 
+// TestARealSocketWithHeadersThenAStalledBodyEndsAtTheTimeout proves over a real
+// TCP socket that a 200 response stalling mid-body times out at PushTimeout.
 func TestARealSocketWithHeadersThenAStalledBodyEndsAtTheTimeout(t *testing.T) {
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -548,6 +582,8 @@ func TestARealSocketWithHeadersThenAStalledBodyEndsAtTheTimeout(t *testing.T) {
 	wg.Wait()
 }
 
+// TestARealCollectorAnswerIsDelivered proves end-to-end HTTP POST delivery of
+// an OTLP JSON payload against a real httptest server.
 func TestARealCollectorAnswerIsDelivered(t *testing.T) {
 	var got atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -584,6 +620,8 @@ func TestARealCollectorAnswerIsDelivered(t *testing.T) {
 	}
 }
 
+// TestParseAnswer proves response body classification for empty, valid,
+// partialSuccess, negative, malformed, and incomplete bodies, plus RetryAfter clamping.
 func TestParseAnswer(t *testing.T) {
 	for _, c := range []struct {
 		body     string

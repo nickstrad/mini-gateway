@@ -1,3 +1,6 @@
+// Package otlphttp runs the HTTP transport loop for the deterministic OTLP
+// adapter core in internal/obs/otlp, handling off-engine encoding, bounded
+// response reads, response decoding, and bounded shutdown.
 package otlphttp
 
 import (
@@ -19,20 +22,28 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs/promtext"
 )
 
+// Wire and shutdown limits for the HTTP push runner.
 const (
-	ContentType      = "application/json"
+	// ContentType is the HTTP Content-Type sent on every OTLP/HTTP JSON POST.
+	ContentType = "application/json"
+	// MaxResponseBytes caps how much of a receiver's HTTP response body is read.
 	MaxResponseBytes = 64 << 10
-	CloseSlack       = 500 * time.Millisecond
-	dialTimeout      = otlp.MaxPushTimeout
-	wakeCap          = 1
-	signalCap        = 1
+	// CloseSlack is the grace period after aborting an in-flight push for the runner goroutine to exit.
+	CloseSlack  = 500 * time.Millisecond
+	dialTimeout = otlp.MaxPushTimeout
+	wakeCap     = 1
+	signalCap   = 1
 )
 
+// Sentinel errors returned by New and Close.
 var (
+	// ErrConfig is returned by New when Endpoint or Core configuration is invalid.
 	ErrConfig = errors.New("otlphttp: bad configuration")
-	ErrStuck  = errors.New("otlphttp: the push goroutine did not stop")
+	// ErrStuck is returned by Close if the runner goroutine does not exit within CloseSlack after abort.
+	ErrStuck = errors.New("otlphttp: the push goroutine did not stop")
 )
 
+// Config configures an Exporter and its underlying otlp.Core.
 type Config struct {
 	Endpoint      string
 	Interval      time.Duration
@@ -44,6 +55,8 @@ type Config struct {
 	Transport     http.RoundTripper
 }
 
+// Exporter wraps otlp.Core with a background HTTP push loop. It implements
+// obs.Adapter and obs.PushReporter.
 type Exporter struct {
 	mu       sync.Mutex
 	core     *otlp.Core
@@ -59,6 +72,8 @@ type Exporter struct {
 	once     sync.Once
 }
 
+// New constructs an Exporter bound to cfg.Endpoint. Start must be called to
+// launch the background push goroutine.
 func New(cfg Config) (*Exporter, error) {
 	if cfg.Endpoint == "" {
 		return nil, fmt.Errorf("%w: no endpoint", ErrConfig)
@@ -83,12 +98,15 @@ func New(cfg Config) (*Exporter, error) {
 
 func newTransport() *http.Transport {
 	d := &net.Dialer{Timeout: dialTimeout}
+	// Core permits at most one push in flight, so one HTTP/1.1 connection suffices.
 	return &http.Transport{DialContext: d.DialContext, MaxIdleConns: 1, MaxIdleConnsPerHost: 1, MaxConnsPerHost: 1,
 		IdleConnTimeout: 90 * time.Second, DisableCompression: true, ForceAttemptHTTP2: false}
 }
 
+// noRedirect refuses HTTP redirects so 3xx responses are reported as Status errors.
 func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
+// Name returns the adapter name ("otlp").
 func (e *Exporter) Name() string { return otlp.AdapterName }
 
 type plants struct {
@@ -102,6 +120,8 @@ type plants struct {
 
 var plant plants
 
+// Export hands s to the core under the lock and wakes the runner without
+// blocking. Encoding and HTTP I/O run outside the lock on the runner goroutine.
 func (e *Exporter) Export(s obs.InstanceSnapshot) error {
 	e.mu.Lock()
 	err := e.core.Export(s)
@@ -128,12 +148,15 @@ func (e *Exporter) pushInline() {
 	}
 }
 
+// PushNext marks the next Export call as immediately due, used before the final
+// publish at shutdown.
 func (e *Exporter) PushNext() {
 	e.mu.Lock()
 	e.core.PushNext()
 	e.mu.Unlock()
 }
 
+// PushStats returns the current OTLP push self-metrics.
 func (e *Exporter) PushStats() obs.PushStats {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -147,6 +170,7 @@ func (e *Exporter) signal() {
 	}
 }
 
+// Start spawns the background runner goroutine at most once using spawn.
 func (e *Exporter) Start(spawn func(func())) {
 	if e.launched.Swap(true) {
 		return
@@ -154,6 +178,9 @@ func (e *Exporter) Start(spawn func(func())) {
 	spawn(e.run)
 }
 
+// Close stops accepting new snapshots, allows at most one attempt for an untried
+// final snapshot within otlp.FinalPushBound, and aborts immediately if stop is
+// cancelled. A nil stop behaves like context.Background().
 func (e *Exporter) Close(stop context.Context) error {
 	if plant.keepRunning {
 		return nil
@@ -165,6 +192,8 @@ func (e *Exporter) Close(stop context.Context) error {
 	e.once.Do(func() {
 		e.mu.Lock()
 		e.core.Close(e.clock())
+		// When stop is already cancelled, abort inside the same critical section
+		// before closing e.closing so the runner cannot wake and start another push.
 		if stopped {
 			e.core.Abort(e.clock())
 			e.abort()
@@ -295,6 +324,8 @@ func readLimit() int64 {
 	if plant.wholeBody {
 		return 1 << 40
 	}
+	// Read one byte past MaxResponseBytes so len(body) > MaxResponseBytes reveals
+	// an oversized response without reading an unbounded body.
 	return MaxResponseBytes + 1
 }
 
@@ -305,6 +336,8 @@ func failure(ctx context.Context) otlp.Result {
 	return otlp.Result{Outcome: otlp.Transport}
 }
 
+// RetryAfter parses an integer-seconds Retry-After header value, clamping to
+// [0, 1h] and returning 0 for missing or unparseable values.
 func RetryAfter(v string) time.Duration {
 	n, err := strconv.ParseInt(v, 10, 64)
 	if err != nil || n < 0 {
@@ -319,6 +352,10 @@ type answer struct {
 	} `json:"partialSuccess"`
 }
 
+// ParseAnswer inspects an HTTP 200 OTLP response body and returns
+// (rejectedDataPoints, garbage). Empty/whitespace bodies are valid; non-object
+// JSON, invalid JSON, trailing tokens, or bodies past MaxResponseBytes are
+// marked garbage while the push still counts as delivered.
 func ParseAnswer(body []byte, complete bool) (int64, bool) {
 	if !complete {
 		return 0, true

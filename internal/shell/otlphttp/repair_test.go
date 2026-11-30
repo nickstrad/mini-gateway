@@ -21,6 +21,9 @@ func refusedThenOK(n int, req *http.Request) (*http.Response, error) {
 	return ok(n, req)
 }
 
+// TestCloseDuringABackoffNeitherRetriesNorWaits proves that Close exits
+// immediately in virtual time without issuing retries when a failed snapshot is
+// waiting on backoff or token refill.
 func TestCloseDuringABackoffNeitherRetriesNorWaits(t *testing.T) {
 	for _, name := range []string{"tokens available", "tokens spent"} {
 		t.Run(name, func(t *testing.T) {
@@ -52,6 +55,8 @@ func TestCloseDuringABackoffNeitherRetriesNorWaits(t *testing.T) {
 	}
 }
 
+// TestCloseSendsTheFinalSnapshotAfterAFailedOne proves that Close still sends a
+// fresh final snapshot once even after an earlier snapshot failed.
 func TestCloseSendsTheFinalSnapshotAfterAFailedOne(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t, refusedThenOK, testInterval)
@@ -87,6 +92,8 @@ func deferredRig(t *testing.T) (*rig, func()) {
 	}
 }
 
+// TestAClosedStopStartsNoRequest proves that Close with an already-cancelled
+// stop context aborts before the runner can start any HTTP request.
 func TestAClosedStopStartsNoRequest(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, launch := deferredRig(t)
@@ -114,6 +121,8 @@ func TestAClosedStopStartsNoRequest(t *testing.T) {
 	})
 }
 
+// TestACancelledStopStartsNoRequestBehindAHangingOne proves that Close with a
+// cancelled stop aborts a hanging request immediately and sends no queued snapshot.
 func TestACancelledStopStartsNoRequestBehindAHangingOne(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t, hang, testInterval)
@@ -135,6 +144,8 @@ func TestACancelledStopStartsNoRequestBehindAHangingOne(t *testing.T) {
 	})
 }
 
+// TestANilStopIsAPlainClose proves that passing a nil stop context to Close
+// behaves like context.Background() instead of panicking.
 func TestANilStopIsAPlainClose(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t, ok, testInterval)
@@ -147,6 +158,9 @@ func TestANilStopIsAPlainClose(t *testing.T) {
 	})
 }
 
+// TestAReplyThatIsNotAJSONObjectIsGarbage proves that ParseAnswer rejects JSON
+// primitives, arrays, invalid partialSuccess fields, and trailing bytes as
+// garbage while accepting empty objects and null partialSuccess fields.
 func TestAReplyThatIsNotAJSONObjectIsGarbage(t *testing.T) {
 	for _, c := range []struct {
 		body     string

@@ -22,4 +22,6 @@ func setPlant(name string) func() {
 	return func() { plant = saved }
 }
 
+// SetPlant enables a named fault injection switch for runner tests and returns
+// a restore function.
 func SetPlant(name string) func() { return setPlant(name) }
