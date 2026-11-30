@@ -129,3 +129,13 @@ func TestAReplacedProcessKeepsItsCPUInTheOwnTotal(t *testing.T) {
 		t.Fatalf("own CPU %d, %d after the exit, %d after a new gateway took the name; want 700, 900, 900", before, afterExit, afterReplace)
 	}
 }
+
+func TestAnArmsObsSettingsMergeIntoTheCSVSettings(t *testing.T) {
+	pg := &pgEnv{addr: "127.0.0.1:5432"}
+	cfg := gatewayConfig(pg, map[string]string{}, soakBench().Arms[0], "/tmp/x", "bench-soak")
+	obsCfg := cfg["obs"].(map[string]any)
+	csv, ok := obsCfg["csv"].(map[string]any)
+	if !ok || csv["dir"] != "/tmp/x" || obsCfg["detail"] != false || obsCfg["publish_interval"] != soakPublish {
+		t.Fatalf("obs %v", obsCfg)
+	}
+}

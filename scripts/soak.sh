@@ -10,7 +10,8 @@
 # Part 1: the real binary for SOAK_MINUTES under the load tool at a quarter of calibrated capacity,
 # under the benchmark lock (scripts/bench.sh with BENCH_PHASE=soak); the gateway's size gauges and
 # process levels are compared at three points (test/analysis/bench/sql/14-soak.sql).
-# Part 2: TestSoakFleetSteadyStateLong (tier S, 300 s virtual) with its CSV assertions.
+# Part 2: TestSoakFleetSteadyStateLong (tier S, 300 s virtual) and test/analysis/fleet-steady-state/*.sql
+# over its runs.
 # Exit status: 0 green, 1 a check failed, 2 usage or setup error.
 set -u
 set -o pipefail
@@ -51,7 +52,7 @@ if [ "${SOAK_SKIP_SIM:-0}" != 1 ]; then
     fail=1
   else
     echo "  ok   TestSoakFleetSteadyStateLong $(grep -- '--- PASS: TestSoakFleetSteadyStateLong' "$out/sim.log" | sed 's/.*(\(.*\))/\1/')"
-    if ! "$root/scripts/csv-assert.sh" "$out/sim" >"$out/sim-sql.log" 2>&1; then
+    if ! "$root/scripts/csv-assert.sh" "$out/sim" "$root"/test/analysis/fleet-steady-state/*.sql >"$out/sim-sql.log" 2>&1; then
       echo "  FAIL the tier S soak's SQL assertions:"
       tail -n 20 "$out/sim-sql.log" | sed 's/^/    /'
       fail=1

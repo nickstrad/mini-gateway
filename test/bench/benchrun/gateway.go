@@ -79,6 +79,13 @@ func baseConfig(pg *pgEnv, ver map[string]string, csvDir, scenario string) map[s
 func gatewayConfig(pg *pgEnv, ver map[string]string, arm armSpec, csvDir, scenario string) map[string]any {
 	cfg := baseConfig(pg, ver, csvDir, scenario)
 	for k, v := range arm.Gateway {
+		if over, ok := v.(map[string]any); ok && k == "obs" {
+			obsCfg := cfg["obs"].(map[string]any)
+			for ok2, ov := range over {
+				obsCfg[ok2] = ov
+			}
+			continue
+		}
 		cfg[k] = v
 	}
 	if arm.Load.TLS == tlsRequire {

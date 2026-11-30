@@ -19,13 +19,15 @@ const (
 	kindShared    = "binary-shared"
 	soakScenario  = "bench-soak"
 	soakSegmentDr = 2 * time.Second
+	soakPublish   = "5s"
 )
 
 func soakBench() benchSpec {
 	l := loadSpec{Profile: "fan-in", Conns: 32, Tenants: soakTenants, Keys: benchKeys, RatePermille: soakPermille, LateAfter: 25 * time.Millisecond,
 		MaxOutstanding: 64, Drain: soakSegmentDr, TLS: tlsOff}
 	return benchSpec{ID: soakID, Question: "sizes and process levels of one gateway under steady load with tenants coming and going",
-		Arms: []armSpec{{Name: soakArm, Kind: kindShared, Gateway: gw(16, nil), Load: l, Baseline: true}}, Capacity: "calib", After: soakAfter, Settle: soakSettle}
+		Arms: []armSpec{{Name: soakArm, Kind: kindShared, Gateway: gw(16, map[string]any{"obs": map[string]any{"detail": false, "publish_interval": soakPublish}}),
+			Load: l, Baseline: true}}, Capacity: "calib", After: soakAfter, Settle: soakSettle}
 }
 
 func (c *campaign) soak() error {

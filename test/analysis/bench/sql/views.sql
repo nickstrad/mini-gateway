@@ -309,7 +309,7 @@ CREATE OR REPLACE VIEW floor AS
 SELECT m.bench, m.metric, m.baseline_arm, m.aa_arm, x.med AS x, a.med AS x_aa, abs(a.med - x.med) AS floor,
        abs(a.med - x.med) / nullif(x.med, 0) AS floor_ratio, x.runs_valid AS x_runs, a.runs_valid AS aa_runs,
        x.lo AS x_lo, x.hi AS x_hi, a.lo AS aa_lo, a.hi AS aa_hi
-FROM (SELECT DISTINCT bench, metric, baseline_arm, aa_arm FROM margins WHERE direction <> 'none') m
+FROM (SELECT DISTINCT bench, metric, baseline_arm, aa_arm FROM margins WHERE direction <> 'none' AND bench IN (SELECT bench FROM r)) m
 LEFT JOIN arm_stats x ON x.bench = m.bench AND x.arm = m.baseline_arm AND x.metric = m.metric
 LEFT JOIN arm_stats a ON a.bench = m.bench AND a.arm = m.aa_arm AND a.metric = m.metric;
 
@@ -329,7 +329,7 @@ SELECT m.bench, m.metric, m.baseline_arm, m.aa_arm, m.candidate_arm, m.direction
     WHEN m.direction = 'not-higher' AND y.med < x.med THEN 'in our favour'
     ELSE 'against'
   END AS verdict
-FROM (SELECT * FROM margins WHERE direction <> 'none') m
+FROM (SELECT * FROM margins WHERE direction <> 'none' AND bench IN (SELECT bench FROM r)) m
 LEFT JOIN arm_stats x ON x.bench = m.bench AND x.arm = m.baseline_arm AND x.metric = m.metric
 LEFT JOIN arm_stats a ON a.bench = m.bench AND a.arm = m.aa_arm AND a.metric = m.metric
 LEFT JOIN arm_stats y ON y.bench = m.bench AND y.arm = m.candidate_arm AND y.metric = m.metric;
