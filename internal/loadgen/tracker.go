@@ -317,7 +317,7 @@ func (t *Tracker) intend(now, due int64, out []Dispatch) []Dispatch {
 		op := t.plan.Op(t.next)
 		t.snap.Intended++
 		t.tenants[op.Tenant].intended++
-		c, ok := t.choose(op.Tenant)
+		c, ok := t.connFor(op)
 		if !ok {
 			t.snap.CouldNotSend++
 			t.tenants[op.Tenant].couldNotSend++

@@ -78,26 +78,21 @@ func (r *runner) cycle(ctx context.Context) {
 		r.tr.ConnUp(ev.conn)
 	}
 	out := r.tr.DispatchCycle(nil)
-	replies := make(chan event, 2*n+len(out))
-	var qwg sync.WaitGroup
+	perConn := make([][]string, n)
 	for _, d := range out {
-		c := r.conns[d.Conn]
+		perConn[d.Conn] = append(perConn[d.Conn], d.Op.SQL)
+	}
+	replies := make(chan event, 2*len(out))
+	var qwg sync.WaitGroup
+	for i, sqls := range perConn {
+		if len(sqls) == 0 {
+			continue
+		}
 		qwg.Add(1)
-		go func(sql string) {
+		go func(c *conn, sqls []string) {
 			defer qwg.Done()
-			_ = c.nc.SetDeadline(time.Now().Add(r.o.DialTimeout + r.o.Drain))
-			replies <- event{kind: evSent, conn: c.idx, at: r.now()}
-			if err := c.sess.Write(testclientQuery(sql)); err != nil {
-				replies <- event{kind: evDown, conn: c.idx}
-				return
-			}
-			reply, err := c.sess.Receive()
-			if err != nil {
-				replies <- event{kind: evDown, conn: c.idx}
-				return
-			}
-			replies <- event{kind: evReply, conn: c.idx, at: r.now(), res: classify(reply)}
-		}(d.Op.SQL)
+			r.query(c, sqls, replies)
+		}(r.conns[i], sqls)
 	}
 	qwg.Wait()
 	close(replies)
@@ -110,5 +105,22 @@ func (r *runner) cycle(ctx context.Context) {
 			r.conns[i] = nil
 		}
 		r.tr.ConnDown(i)
+	}
+}
+
+func (r *runner) query(c *conn, sqls []string, replies chan<- event) {
+	_ = c.nc.SetDeadline(time.Now().Add(r.o.DialTimeout + r.o.Drain))
+	for _, sql := range sqls {
+		replies <- event{kind: evSent, conn: c.idx, at: r.now()}
+		if err := c.sess.Write(testclientQuery(sql)); err != nil {
+			replies <- event{kind: evDown, conn: c.idx}
+			return
+		}
+		reply, err := c.sess.Receive()
+		if err != nil {
+			replies <- event{kind: evDown, conn: c.idx}
+			return
+		}
+		replies <- event{kind: evReply, conn: c.idx, at: r.now(), res: classify(reply)}
 	}
 }

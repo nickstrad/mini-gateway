@@ -91,3 +91,14 @@ func (t *Tracker) DispatchCycle(out []Dispatch) []Dispatch {
 	end := min(t.next+int64(t.plan.Storm.Conns), t.plan.Count())
 	return t.intend(t.cycleAt, end, out)
 }
+
+func (t *Tracker) connFor(op Op) (int, bool) {
+	if !t.plan.Profile.ClosedLoop() {
+		return t.choose(op.Tenant)
+	}
+	c := int(op.Index % int64(len(t.conns)))
+	if cs := &t.conns[c]; !cs.up || cs.outstanding() > 0 {
+		return 0, false
+	}
+	return c, true
+}

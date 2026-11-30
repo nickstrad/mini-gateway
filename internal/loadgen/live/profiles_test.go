@@ -1,12 +1,17 @@
 package live_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -160,5 +165,146 @@ func TestTenantOffsetShiftsTheUserNamesAndTheLabels(t *testing.T) {
 	}
 	if _, err := loadgen.NewTracker(o.Plan, loadgen.TrackerConfig{Conns: 2, TenantOffset: -1}); err == nil {
 		t.Fatal("a negative offset was accepted")
+	}
+}
+
+type halfRefusingProxy struct {
+	ln       net.Listener
+	upstream string
+	wg       sync.WaitGroup
+	mu       sync.Mutex
+	accepted int
+	refused  int
+	sent     []*bytes.Buffer
+}
+
+func startHalfRefusingProxy(t *testing.T, upstream string) *halfRefusingProxy {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &halfRefusingProxy{ln: ln, upstream: upstream}
+	p.wg.Add(1)
+	go p.accept()
+	t.Cleanup(func() {
+		_ = ln.Close()
+		p.wg.Wait()
+	})
+	return p
+}
+
+func (p *halfRefusingProxy) accept() {
+	defer p.wg.Done()
+	for {
+		c, err := p.ln.Accept()
+		if err != nil {
+			return
+		}
+		p.mu.Lock()
+		p.accepted++
+		refuse := p.accepted%2 == 0
+		var sent *bytes.Buffer
+		if refuse {
+			p.refused++
+		} else {
+			sent = &bytes.Buffer{}
+			p.sent = append(p.sent, sent)
+		}
+		p.mu.Unlock()
+		if refuse {
+			_ = c.Close()
+			continue
+		}
+		p.wg.Add(1)
+		go p.forward(c, sent)
+	}
+}
+
+type lockedWriter struct {
+	mu *sync.Mutex
+	b  *bytes.Buffer
+}
+
+func (w lockedWriter) Write(b []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.b.Write(b)
+}
+
+func (p *halfRefusingProxy) forward(c net.Conn, sent *bytes.Buffer) {
+	defer p.wg.Done()
+	defer c.Close()
+	up, err := net.Dial("tcp", p.upstream)
+	if err != nil {
+		return
+	}
+	defer up.Close()
+	back := make(chan struct{})
+	go func() {
+		defer close(back)
+		_, _ = io.Copy(c, up)
+		_ = c.Close()
+	}()
+	_, _ = io.Copy(up, io.TeeReader(c, lockedWriter{mu: &p.mu, b: sent}))
+	_ = up.Close()
+	<-back
+}
+
+func queryMessages(t *testing.T, b []byte) int {
+	t.Helper()
+	const sslRequest = 80877103
+	for {
+		if len(b) < 8 {
+			t.Fatalf("a connection ended inside its startup: % x", b)
+		}
+		n := int(binary.BigEndian.Uint32(b))
+		code := binary.BigEndian.Uint32(b[4:])
+		b = b[n:]
+		if code != sslRequest {
+			break
+		}
+	}
+	queries := 0
+	for len(b) >= 5 {
+		if b[0] == 'Q' {
+			queries++
+		}
+		b = b[1+int(binary.BigEndian.Uint32(b[1:])):]
+	}
+	return queries
+}
+
+func TestAStormWhoseDialsHalfFailNeverSharesAConnectionBetweenStatements(t *testing.T) {
+	const conns, cycles, outstanding = 8, 3, 4
+	f := loadgentest.Start(t, loadgentest.Options{Delay: 5 * time.Millisecond})
+	px := startHalfRefusingProxy(t, f.Addr())
+	storm := loadgen.StormShape{Conns: conns, Cycles: cycles, PeriodNs: int64(200 * time.Millisecond)}
+	p := loadgen.Plan{Seed: 6, Rate: loadgen.StormRate(storm), DurationNs: storm.Cycles * storm.PeriodNs, Tenants: 2, Keys: 10,
+		Profile: loadgen.ProfileStorm, Storm: storm}
+	o := options(f, p, conns, outstanding)
+	o.Addr = px.ln.Addr().String()
+	s := run(t, o).Snapshot
+	const refused = conns * cycles / 2
+	if s.Cycles != cycles || s.Intended != conns*cycles || s.ConnectFailures != refused || s.CouldNotSend != refused ||
+		s.Sent != conns*cycles-refused || s.Completed[loadgen.OutcomeOK] != s.Sent || s.ConnsOpen != 0 {
+		t.Fatalf("storm through the proxy: cycles %d intended %d failures %d could not send %d sent %d ok %d open %d",
+			s.Cycles, s.Intended, s.ConnectFailures, s.CouldNotSend, s.Sent, s.Completed[loadgen.OutcomeOK], s.ConnsOpen)
+	}
+	px.ln.Close()
+	px.wg.Wait()
+	if px.refused != refused || len(px.sent) != conns*cycles-refused {
+		t.Fatalf("the proxy refused %d and forwarded %d connections", px.refused, len(px.sent))
+	}
+	total := 0
+	for i, b := range px.sent {
+		n := queryMessages(t, b.Bytes())
+		if n > 1 {
+			t.Errorf("forwarded connection %d carried %d statements in its one cycle", i, n)
+		}
+		total += n
+	}
+	if int64(total) != s.Sent {
+		t.Fatalf("the proxy saw %d statements, the tracker sent %d", total, s.Sent)
 	}
 }

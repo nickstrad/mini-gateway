@@ -3,6 +3,7 @@ package loadgen_test
 import (
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -538,5 +539,52 @@ func TestZipfFingerprintCoversTheTableWeights(t *testing.T) {
 	}
 	if strings.Contains(a.Fingerprint(), " ") {
 		t.Fatalf("fingerprint %q", a.Fingerprint())
+	}
+}
+
+func TestTheStormNeverGivesOneConnectionTwoStatementsInACycle(t *testing.T) {
+	p := profilePlans(t)["storm"]
+	failed := [][]int{{}, {1, 3, 4}, {0, 2, 4, 6}}
+	for _, outstanding := range []int{4, loadgen.DefaultMaxOutstanding} {
+		tr := tracker(t, p, loadgen.TrackerConfig{Conns: 8, MaxOutstanding: outstanding})
+		for cycle, down := range failed {
+			start := int64(cycle)*sec + 100*ms
+			if !tr.StartCycle(start) {
+				t.Fatalf("cycle %d did not start", cycle)
+			}
+			for c := 0; c < 8; c++ {
+				tr.ConnDown(c)
+				if slices.Contains(down, c) {
+					tr.ConnectFailed(c)
+					continue
+				}
+				tr.ConnUp(c)
+			}
+			out := tr.DispatchCycle(nil)
+			if len(out) != 8-len(down) {
+				t.Fatalf("outstanding %d cycle %d: %d dispatches with %d of 8 connections up", outstanding, cycle, len(out), 8-len(down))
+			}
+			seen := map[int]bool{}
+			for _, d := range out {
+				if seen[d.Conn] || slices.Contains(down, d.Conn) || d.Conn != int(d.Op.Index%8) || tr.ConnTenant(d.Conn) != d.Op.Tenant {
+					t.Fatalf("outstanding %d cycle %d: op %d of tenant %d went to connection %d (seen %v, failed %v)",
+						outstanding, cycle, d.Op.Index, d.Op.Tenant, d.Conn, seen, down)
+				}
+				seen[d.Conn] = true
+				tr.Sent(d.Conn, start+ms)
+				tr.Completed(d.Conn, start+2*ms, loadgen.Result{Outcome: loadgen.OutcomeOK})
+			}
+			if err := tr.Snapshot().Check(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s := tr.Snapshot()
+		if s.Intended != 24 || s.Sent != 17 || s.CouldNotSend != 7 || s.Completed[loadgen.OutcomeOK] != 17 {
+			t.Fatalf("outstanding %d: intended %d sent %d could not send %d ok %d, want 24 17 7 17",
+				outstanding, s.Intended, s.Sent, s.CouldNotSend, s.Completed[loadgen.OutcomeOK])
+		}
+		if s.Tenants[0].CouldNotSend != 5 || s.Tenants[1].CouldNotSend != 2 || s.Tenants[0].Sent != 7 || s.Tenants[1].Sent != 10 {
+			t.Fatalf("outstanding %d: tenants %+v", outstanding, s.Tenants)
+		}
 	}
 }
