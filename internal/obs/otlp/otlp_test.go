@@ -578,7 +578,9 @@ func TestRetryAfterIsHonouredAndCapped(t *testing.T) {
 		want  int64
 	}{{3 * time.Second, int64(3 * time.Second)}, {time.Hour, int64(otlp.PushTimeout(interval))}} {
 		w := newWorld(t, "gw-1")
-		w.answer = func(int, int64) otlp.Result { return otlp.Result{Outcome: otlp.Status, Code: 429, RetryAfter: tc.after} }
+		w.answer = func(int, int64) otlp.Result {
+			return otlp.Result{Outcome: otlp.Status, Code: 429, RetryAfter: tc.after}
+		}
 		_ = w.publish()
 		w.pump(0)
 		a := w.c.Next(0)

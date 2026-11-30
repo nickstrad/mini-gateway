@@ -96,6 +96,7 @@ type plants struct {
 	connectOnly bool
 	ignoreStop  bool
 	keepRunning bool
+	noBackstop  bool
 }
 
 var plant plants
@@ -179,13 +180,17 @@ func (e *Exporter) Close(stop context.Context) error {
 	} else if stop.Err() != nil {
 		e.abortNow()
 	}
-	backstop := time.NewTimer(otlp.FinalPushBound + CloseSlack)
+	backstop := time.NewTimer(otlp.FinalPushBound)
 	defer backstop.Stop()
+	backstopC := backstop.C
+	if plant.noBackstop {
+		backstopC = nil
+	}
 	select {
 	case <-e.done:
 		return nil
 	case <-stopC:
-	case <-backstop.C:
+	case <-backstopC:
 	}
 	e.abortNow()
 	last := time.NewTimer(CloseSlack)
@@ -211,6 +216,7 @@ func (e *Exporter) run() {
 	timer := time.NewTimer(time.Hour)
 	timer.Stop()
 	defer timer.Stop()
+	closing := e.closing
 	for {
 		e.mu.Lock()
 		act := e.core.Next(e.clock())
@@ -230,18 +236,20 @@ func (e *Exporter) run() {
 			e.mu.Unlock()
 		case otlp.ActWait:
 			timer.Reset(time.Duration(max(act.Until-e.clock(), 0)))
-			e.wait(timer.C)
+			e.wait(timer.C, &closing)
 			timer.Stop()
 		default:
-			e.wait(nil)
+			e.wait(nil, &closing)
 		}
 	}
 }
 
-func (e *Exporter) wait(timer <-chan time.Time) {
+func (e *Exporter) wait(timer <-chan time.Time, closing *chan struct{}) {
 	select {
 	case <-e.wake:
 	case <-timer:
+	case <-*closing:
+		*closing = nil
 	case <-e.runCtx.Done():
 	}
 }

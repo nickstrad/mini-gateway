@@ -13,6 +13,7 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs"
 	"github.com/nickstrad/mini-gateway/internal/obs/csvflush"
 	"github.com/nickstrad/mini-gateway/internal/obs/jsonstats"
+	"github.com/nickstrad/mini-gateway/internal/obs/otlp/otlphttp"
 	"github.com/nickstrad/mini-gateway/internal/obs/promtext"
 )
 
@@ -44,7 +45,8 @@ func (s *Shell) wireObs() error {
 		}
 	}
 	s.json = jsonstats.New(nil)
-	s.prom = promtext.New(s.collector.Registry(), nil, promtext.Config{})
+	labels := promtext.Config{}
+	s.prom = promtext.New(s.collector.Registry(), nil, labels)
 	adapters := []obs.Adapter{s.json, s.prom}
 	if o.CSVDir != "" {
 		w, err := csvflush.New(csvflush.Config{Dir: o.CSVDir, MaxBytes: o.CSVMaxBytes, Async: true,
@@ -56,6 +58,17 @@ func (s *Shell) wireObs() error {
 		}
 		s.csv = w
 		adapters = append(adapters, w)
+	}
+	if o.OTLPEndpoint != "" {
+		base := s.base
+		x, err := otlphttp.New(otlphttp.Config{Endpoint: o.OTLPEndpoint, Interval: o.OTLPInterval, Instance: o.Instance,
+			Registry: s.collector.Registry(), Prom: labels, StartUnixNano: base.UnixNano(),
+			Clock: func() int64 { return int64(time.Since(base)) }, Transport: o.OTLPTransport})
+		if err != nil {
+			return errors.Join(err, s.closeObs())
+		}
+		s.otlp = x
+		adapters = append(adapters, x)
 	}
 	for _, a := range adapters {
 		if err := s.collector.Attach(a); err != nil {
@@ -74,10 +87,18 @@ func (s *Shell) CSVRunDir() string {
 }
 
 func (s *Shell) closeObs() error {
-	if s.csv == nil {
-		return nil
+	var errs []error
+	if s.csv != nil {
+		errs = append(errs, s.csv.Close())
 	}
-	return s.csv.Close()
+	if s.otlp != nil {
+		stop := s.closeStop
+		if stop == nil {
+			stop = context.Background()
+		}
+		errs = append(errs, s.otlp.Close(stop))
+	}
+	return errors.Join(errs...)
 }
 
 func (s *Shell) publish() {

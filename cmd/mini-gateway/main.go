@@ -221,7 +221,8 @@ func shellConfig(f *config.File, engine *proxy.Engine, ln, admin net.Listener) s
 		Timeouts:        f.ProxyTimeouts(),
 		PublishInterval: f.PublishInterval(),
 		Obs: shell.ObsConfig{Instance: f.Instance, Build: build(), ConfigFingerprint: f.Fingerprint(), Detail: f.Obs.Detail,
-			CSVDir: f.Obs.CSV.Dir, CSVMaxBytes: f.Obs.CSV.MaxBytes, CSVScenario: f.Obs.CSV.Scenario},
+			CSVDir: f.Obs.CSV.Dir, CSVMaxBytes: f.Obs.CSV.MaxBytes, CSVScenario: f.Obs.CSV.Scenario,
+			OTLPEndpoint: f.Obs.OTLP.Endpoint, OTLPInterval: f.Obs.OTLP.Interval.D()},
 		Sources: func(c *obs.Collector, sh func() proxy.ShellSnapshot) error {
 			fleet := f.FleetSnapshot()
 			return errors.Join(enginesrc.Register(c, engine, sh), c.Register(fleetsrc.Source(func() fleetsrc.Snapshot { return fleet })))

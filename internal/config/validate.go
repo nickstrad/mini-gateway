@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -44,6 +45,9 @@ func (f *File) applyDefaults() {
 	f.applyLimitDefaults(Duration(p.Timeouts.LimitThreshold))
 	if f.Obs.PublishInterval == 0 {
 		f.Obs.PublishInterval = Duration(DefaultPublishInterval)
+	}
+	if f.Obs.OTLP.Endpoint != "" && f.Obs.OTLP.Interval == 0 {
+		f.Obs.OTLP.Interval = Duration(max(DefaultOTLPInterval, f.Obs.PublishInterval.D()))
 	}
 	if f.Fleet.Instances == 0 {
 		f.Fleet.Instances = DefaultFleetInstances
@@ -341,7 +345,52 @@ func (f *File) validateObs() error {
 	if f.Obs.CSV.MaxBytes < 0 {
 		errs = append(errs, bad("obs.csv.max_bytes", "must be 0 (the default cap) or more, got %d", f.Obs.CSV.MaxBytes))
 	}
+	errs = append(errs, f.validateOTLP())
 	return errors.Join(errs...)
+}
+
+func (f *File) validateOTLP() error {
+	o := f.Obs.OTLP
+	var errs []error
+	if o.Interval != 0 && (o.Interval < f.Obs.PublishInterval || o.Interval.D() > MaxOTLPInterval) {
+		errs = append(errs, bad("obs.otlp.interval", "must be at least obs.publish_interval (%s) and at most %s, got %s",
+			f.Obs.PublishInterval.D(), MaxOTLPInterval, o.Interval.D()))
+	}
+	if o.Endpoint != "" {
+		if err := validEndpoint(o.Endpoint); err != nil {
+			errs = append(errs, bad("obs.otlp.endpoint", "%v", err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func validEndpoint(raw string) error {
+	u, err := url.Parse(raw)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%q is not a URL", raw)
+	case u.Scheme == "https":
+		return errors.New("https is not supported: the push to the Collector is plain http")
+	case u.Scheme != "http":
+		return fmt.Errorf("%q: must be an absolute http:// URL", raw)
+	case u.Opaque != "" || u.Host == "" || u.Hostname() == "":
+		return fmt.Errorf("%q: must name a host", raw)
+	case u.User != nil:
+		return fmt.Errorf("%q: must not carry a user or password", raw)
+	case u.RawQuery != "" || u.ForceQuery:
+		return fmt.Errorf("%q: must not carry a query", raw)
+	case u.Fragment != "" || strings.Contains(raw, "#"):
+		return fmt.Errorf("%q: must not carry a fragment", raw)
+	}
+	if p := u.Port(); p != "" {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 1 || n > 65535 {
+			return fmt.Errorf("%q: port must be 1 to 65535", raw)
+		}
+	} else if strings.HasSuffix(u.Host, ":") {
+		return fmt.Errorf("%q: empty port", raw)
+	}
+	return nil
 }
 
 func (f *File) validateFleet() error {

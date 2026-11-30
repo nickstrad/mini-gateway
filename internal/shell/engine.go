@@ -54,6 +54,9 @@ func (s *Shell) engineExit(ticker *time.Ticker) {
 		c.abort()
 		delete(s.dbs, id)
 	}
+	if s.otlp != nil {
+		s.otlp.PushNext()
+	}
 	s.publish()
 	s.closeErr = s.closeObs()
 }
