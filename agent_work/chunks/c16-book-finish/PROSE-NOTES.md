@@ -68,3 +68,28 @@
 - Python verification checks over `book/manifest.json` (order and heading titles), all relative links in `book/chapters/*.md` against `git ls-files`, final-section immutability in `git diff -U0 c7e529e HEAD`, and remaining unlinked chapter mentions / `chunk` / future wording before final sections
 - `scripts/site.sh` (local site build check)
 - `git diff --stat 14b8cb2^ HEAD` and `git status --short`
+
+## Run C — Final README and site front page
+
+### What was written
+
+- **`README.md`** (commit `baa1b97`): Rewritten in Clarity rewrite mode for the finished project. Replaced the "Build in progress" header, the 17-entry chronological chunk log, and the "preface publishes in Chunk 16" note with a finished-project structure: opening and complete status (all sixteen plan chunks built; preface, topic map, and sixteen chapters complete), quick start (prerequisites, binary build/run, local dev stack and operator tools), capability overview (`What it does`), verification model and commands (`How it is tested`), the committed 264-run benchmark table (`Measured numbers`), deliberate boundaries and unmeasured arms (`Limits`), and reading guide (`Where to read more`, linking the preface, topic map, all sixteen chapters, generated docs, extension seams, C4 diagrams, plan, influences, and spec). Kept every existing command verbatim, kept every benchmark number and caveat intact, updated `scripts/fuzz-plant.sh`'s description from 1 planted bug to all 9 planted ordering bugs verified in `scripts/fuzz-plant.sh` lines 88–96, and replaced the making-of phrasing `adversarial test suites` with `fault-checking test suites`.
+- **`docs/index.md`** (commit `acec421`): Rewritten in Clarity rewrite mode as the site front page for the finished software. Replaced the Chunk 6-era "Build in progress" list and six-chapter list with final status, a `Where to start` table (preface, topic map, book contents, reference pages, C4 diagrams, plan, influences), a `Reference pages` section linking all eight code-generated contract/registry pages plus `extension-seams.md` and `project-source.md`, present-tense versions of the two settled architecture verdicts, software-only `Key design decisions`, and `Evidence and background` including the committed benchmark campaign.
+
+### Evidence sources and narrowed/omitted claims
+
+- **Making-of cut in `docs/index.md`:** Removed Ruling 1 from the old `What Nick decided` table ("Who reviews Opus's code | Gemini Neon, on this project only; the global rule that only Fable reviews Opus is unchanged elsewhere") and process-approval rows (Rulings 7–8) per Nick's 2026-11-26 making-of cut ruling; retained all software scope decisions (shared reads, no batching, tenant identity, client TLS and `SCRAM-SHA-256`, *Release It!* silent-connection-death handling) and the link to `PLAN.md#18-nicks-rulings-the-decision-record`.
+- **No promises of future work:** Replaced "Sharing one kernel across both projects is left as a follow-up outside v1" and "per-tenant roles are a later seam" with "outside v1" to state present behaviour plainly.
+- **Unmeasured benchmark arms kept explicit:** Database-leg TLS and the three-instance benchmark arm remain explicitly marked `not measured` in `README.md` (carrying three-instance guarantees from Chapter 13's tier S/R suites).
+- **Fuzz-plant count:** Updated `README.md`'s description of `scripts/fuzz-plant.sh` from only `FuzzEngineOps`'s `queued-vanish` bug to all 9 planted ordering bugs after reading `scripts/fuzz-plant.sh` lines 1–99.
+- **Cross-page agreement check:** Grepped shared numbers and verified software descriptions across `README.md`, `docs/index.md`, `book/index.md`, and `book/chapters/00-preface.md`. All four agree on Postgres 17, Go 1.26, DuckDB `1.5.x`, Python 3, 16 chapters (1–15 plus 6a) and 16 plan chunks after foundation, 24 error-contract rows, 15 visible session-level SQL reject features, 4 `DISCARD ALL` residues, 1 third-party dependency (`github.com/jackc/pgx/v5`), 64-bit simulator seed, and the 264-run benchmark campaign (263 valid, 1 invalid) on one 4-vCPU VM.
+
+### Commands run
+
+- `go version`, `go build ./...`, `go build -o /tmp/mini-gateway ./cmd/mini-gateway`, `/tmp/mini-gateway -verifier -password example-pw`, `/tmp/mini-gateway -config internal/config/testdata/example.json -check` (confirmed expected missing `server.crt`/`server.key` error matching the README note)
+- `go run ./cmd/mini-gateway -h`, `go run ./cmd/loadgen -h`, `go run ./cmd/loadgen -plan 10 -seed 7 -profile errors`, `go run ./cmd/mgctl -h`, `go run ./cmd/mgsim -h`, `go run ./cmd/mgsim list` (confirmed 16 scenarios: 11 `echo-*` + 5 `direct-*`), `go run ./cmd/mgsim run echo-clean -seed 1`
+- `go test -timeout 30s -count=1 -run TestConfig ./internal/config/...` and `go test -timeout 30s -race -count=1 -run 'Test.*' ./internal/config/...`
+- `python3 /root/.agents/skills/clarity/scripts/strip_markdown.py` + `prose_stats.py` on `README.md` and `docs/index.md`
+- Python verification scripts checking all relative links against `git ls-files`, shell command preservation in `README.md`, watched making-of terms, and shared-number agreement across `README.md`, `docs/index.md`, `book/index.md`, and `book/chapters/00-preface.md`
+- `scripts/site.sh /tmp/opencode/mg-site-check2` (built 35 pages with exit 0)
+- `git diff --stat baa1b97^ HEAD` and `git status --short`
