@@ -206,7 +206,7 @@ config: invalid: client_tls.key_file: open internal/config/testdata/server.key: 
 exit status 2
 
 $ /tmp/mini-gateway -config /tmp/mg-example-off.json -check
-config /tmp/mg-example-off.json is valid; fingerprint 4a827a9f43a1174e
+config /tmp/mg-example-off.json is valid; fingerprint a30e7ea3a498b267
 ```
 
 ---
