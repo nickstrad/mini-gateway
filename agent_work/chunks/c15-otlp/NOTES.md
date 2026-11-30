@@ -438,6 +438,37 @@ Adversarial package after the repair (`go test -count=1 -timeout 150s ./agent_wo
 still pass; skipped by design: `TestAdv_F6_CleanObsUpDown`, `TestAdv_F6_CleanRunUpDown`,
 `TestAdv_F6_CleanChainCleanup` (F6 was run by hand, below). No adversarial test was judged wrong.
 
+### Long runs of the repair round (all on vm-1, nothing else test-heavy running)
+
+- `scripts/tier-r.sh` whole, detached, `RUN_DIR=/tmp/zgw-c15/runs/tier-r`, at `e7039be`'s code:
+  **exit 0**, 15:02:08–15:11:31 UTC (9 min 23 s). `scripts/csv-assert.sh` over that directory: 37
+  SQL files run, all green; its 123 failures are all "scenario has SQL files but no run" for the
+  sweep's scenarios (the gate supplies those as a second root), as before.
+- `scripts/obs-chain.sh` once on the final code, commit `4ab1203`, clean tree: **exit 0, PASS 45 of
+  45** (script 60 s, test 47 s), 15:13:59–15:14:46 UTC, load 1.80 → 2.16. Recorded as
+  `obs-chain/result.json` and `summary.md` (`fadff79`); G10's extra holds it (`hold.py`, green,
+  "chain result 4ab1203… held"). Counts: solo untenanted counters 608, labelled-tenant counters
+  512, `other` 16, gauges 593 (585 before the merge + 8 `process.*`), histograms 720, join 2,449 =
+  2,449 with 40 `_sum` (0) series; goodput 2,600 of 2,600, 0 errors, 0 late; outage counters 0 →
+  18 across the stop, 15 → 20 across the pause; health ok in 102 of 102 samples; config: adapters
+  4, `otlp_interval` 1 s, 26 offered over 25 s; final push 131 = 131. Fleet: each instance equal
+  (1,575 / 1,529 / 1,529 series), fleet merge 608 + 640 + 677 + 846 series equal, 40 labelled
+  tenants.
+- **F6 from a clean clone** (`git clone -b work/c15-otlp` of the worktree at `fadff79` into
+  `/tmp/zgw-c15/clean`, nothing of mine running, default ports free):
+
+  | Command | Exit | Time |
+  | --- | --- | --- |
+  | `make obs-up` | 0 | 8.2 s; printed the OTLP endpoint `http://127.0.0.1:4318/v1/metrics` and Prometheus `http://127.0.0.1:9090/`; its target `otelcol:8889` up |
+  | `make obs-down` | 0 | 2.5 s |
+  | `make run-up OTLP=1` (default settings) | 0 | 18.3 s; printed the URLs; Prometheus answered `mg_obs_publishes_total{instance="gw-dev",job="mini-gateway",…}` = 7 from the push |
+  | `make run-down` | 0 | 3.8 s ("CSV runs kept under /tmp/mg-dev"; I removed that directory afterwards) |
+  | `scripts/obs-chain.sh` | 0 | 66.3 s, PASS 45 checks |
+
+  (`obs-down` ran before `run-up` because `run-up OTLP=1` starts its own obs-dev pair on the same
+  default ports.) Afterwards `docker ps -a`, `docker network ls`, `docker volume ls` filtered by
+  `mg-`: **0** containers, networks and volumes; no gateway process left.
+
 ### Narrowed claims (for the orchestrator)
 
 - **F1** (was "counters equal …"): counters, labelled tenants, `other` and gauges are equal between
