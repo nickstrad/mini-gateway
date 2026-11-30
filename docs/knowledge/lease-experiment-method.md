@@ -31,6 +31,9 @@ files below live under `agent_work/chunks/c05-classifier/lease-exp/`.
   the verdict load, two identical baseline arms differed by 109% in p99 wait on real
   Postgres, so p99 shifts of that scale are noise (`REPORT.md`, summary). The verdict SQL
   marks rows inside that floor `"inconclusive"` (`report-sql/09-verdict.sql`).
+- That floor is of a single run's p99. Chunk 14's benchmark floors are medians over 10-12 interleaved runs of each run's
+  median of 1 s windows, and came out at 0-15% of the baseline (`docs/knowledge/bench-method.md`): a floor belongs to its
+  method, so quote the method with it.
 - Compute reset-policy capacity from full lease hold time rather than statement work `S`
   alone. A lease holds its connection for `h0 = S + 2 round trips + 21 µs` (for the lab's
   two-statement lease), and each reset adds `r = round trip + 89 µs`. Pool capacity is:

@@ -47,15 +47,33 @@ type Profile uint8
 const (
 	ProfileSimple Profile = iota
 	ProfileErrors
+	ProfileFanIn
+	ProfileZipf
+	ProfileNoisy
+	ProfileStorm
+	profileCount
 )
 
-// String returns the CLI name of the profile ("simple" or "errors").
+// String returns the CLI name of the profile.
 func (p Profile) String() string {
-	if p == ProfileErrors {
+	switch p {
+	case ProfileErrors:
 		return "errors"
+	case ProfileFanIn:
+		return "fan-in"
+	case ProfileZipf:
+		return "zipf"
+	case ProfileNoisy:
+		return "noisy"
+	case ProfileStorm:
+		return "storm"
 	}
 	return "simple"
 }
+
+// ClosedLoop reports whether p drives its next cycle from completion of the
+// previous one rather than from a fixed open-loop arrival schedule.
+func (p Profile) ClosedLoop() bool { return p == ProfileStorm }
 
 // ParseProfile parses a profile flag value; the empty string defaults to ProfileSimple.
 func ParseProfile(s string) (Profile, error) {
@@ -64,8 +82,16 @@ func ParseProfile(s string) (Profile, error) {
 		return ProfileSimple, nil
 	case "errors":
 		return ProfileErrors, nil
+	case "fan-in":
+		return ProfileFanIn, nil
+	case "zipf":
+		return ProfileZipf, nil
+	case "noisy":
+		return ProfileNoisy, nil
+	case "storm":
+		return ProfileStorm, nil
 	}
-	return 0, fmt.Errorf("%w: profile %q (want simple or errors)", ErrPlan, s)
+	return 0, fmt.Errorf("%w: profile %q (want simple, errors, fan-in, zipf, noisy or storm)", ErrPlan, s)
 }
 
 // Kind identifies the category of SQL statement generated for an operation.
@@ -79,6 +105,7 @@ const (
 	KindMissing
 	KindDivZero
 	KindRefused
+	KindSleep
 	kindCount
 )
 
@@ -97,6 +124,8 @@ func (k Kind) String() string {
 		return "division-by-zero"
 	case KindRefused:
 		return "proxy-refusal"
+	case KindSleep:
+		return "sleep"
 	}
 	return "unknown"
 }
@@ -127,11 +156,16 @@ var simpleMix = []weight{{KindRead, 800}, {KindWrite, 200}}
 var errorsMix = []weight{{KindRead, 500}, {KindWrite, 200}, {KindUnique, 80}, {KindMissing, 80},
 	{KindDivZero, 70}, {KindRefused, 70}}
 
+var readMix = []weight{{KindRead, permille}}
+
 func (p Profile) mix() []weight {
-	if p == ProfileErrors {
+	switch p {
+	case ProfileErrors:
 		return errorsMix
+	case ProfileSimple:
+		return simpleMix
 	}
-	return simpleMix
+	return readMix
 }
 
 // Kinds returns the operation kinds that can be drawn under p.
@@ -151,6 +185,10 @@ type Plan struct {
 	Tenants    int
 	Keys       int64
 	Profile    Profile
+	ReadFrom   string
+	Zipf       *ZipfTable
+	Noisy      *NoisySchedule
+	Storm      StormShape
 }
 
 // Validate checks every field bound and refuses plans that schedule zero operations.
@@ -164,8 +202,13 @@ func (p Plan) Validate() error {
 		return fmt.Errorf("%w: tenants %d (want 1 to %d)", ErrPlan, p.Tenants, MaxTenants)
 	case p.Keys < 1 || p.Keys > MaxKeys:
 		return fmt.Errorf("%w: keys %d (want 1 to %d)", ErrPlan, p.Keys, MaxKeys)
-	case p.Profile > ProfileErrors:
+	case p.Profile >= profileCount:
 		return fmt.Errorf("%w: profile %d", ErrPlan, p.Profile)
+	}
+	if err := p.validateShape(); err != nil {
+		return err
+	}
+	switch {
 	case p.Count() < 1:
 		return fmt.Errorf("%w: -rate %d/s over -duration %dns plans no operation (raise -rate or -duration)", ErrPlan, p.Rate, p.DurationNs)
 	}
@@ -175,6 +218,9 @@ func (p Plan) Validate() error {
 // Count returns the total number of requests scheduled over DurationNs at Rate.
 // Splitting whole seconds from the remainder avoids int64 overflow up to MaxRate * MaxDurationNs.
 func (p Plan) Count() int64 {
+	if p.Profile == ProfileStorm {
+		return int64(p.Storm.Conns) * p.Storm.Cycles
+	}
 	whole, part := p.DurationNs/NsPerSecond, p.DurationNs%NsPerSecond
 	return whole*p.Rate + part*p.Rate/NsPerSecond
 }
@@ -182,6 +228,9 @@ func (p Plan) Count() int64 {
 // At returns the intended send time in nanoseconds from run start for operation index i.
 // Whole seconds and remainder are computed separately so i * NsPerSecond cannot overflow.
 func (p Plan) At(i int64) int64 {
+	if p.Profile == ProfileStorm {
+		return (i / int64(max(p.Storm.Conns, 1))) * p.Storm.PeriodNs
+	}
 	return (i/p.Rate)*NsPerSecond + (i%p.Rate)*NsPerSecond/p.Rate
 }
 
@@ -190,6 +239,9 @@ func (p Plan) At(i int64) int64 {
 func (p Plan) Due(now int64) int64 {
 	if now < 0 {
 		return 0
+	}
+	if p.Profile == ProfileStorm {
+		return min((now/max(p.Storm.PeriodNs, 1)+1)*int64(p.Storm.Conns), p.Count())
 	}
 	whole, part := now/NsPerSecond, now%NsPerSecond
 	n := whole*p.Rate + part*p.Rate/NsPerSecond + 1
@@ -241,15 +293,17 @@ func (p Plan) stream(i int64) draws {
 // Rate and DurationNs affect only Op.At, never the chosen tenant, kind, key, or payload.
 func (p Plan) Op(i int64) Op {
 	d := p.stream(i)
-	op := Op{Index: i, At: p.At(i), Tenant: int(d.below(int64(p.Tenants))), Key: 1 + d.below(p.Keys)}
+	op := Op{Index: i, At: p.At(i), Tenant: int(d.below(int64(p.Tenants)))}
+	op.Key = p.drawKey(&d)
 	op.Kind = pick(p.Profile.mix(), d.below(permille))
+	p.reshape(&op)
 	size := MinPayload + int(d.below(MaxPayload-MinPayload+1))
 	b := make([]byte, size)
 	for j := range b {
 		b[j] = hexDigits[d.below(int64(len(hexDigits)))]
 	}
 	op.Payload = string(b)
-	op.SQL = statement(op)
+	op.SQL = p.statement(op)
 	return op
 }
 
@@ -267,7 +321,7 @@ func pick(mix []weight, roll int64) Kind {
 func KeyName(k int64) string { return "k" + strconv.FormatInt(k, 10) }
 
 // statement builds SQL in the subset understood by both fakepg and real Postgres.
-func statement(op Op) string {
+func (p Plan) statement(op Op) string {
 	key := "'" + KeyName(op.Key) + "'"
 	switch op.Kind {
 	case KindWrite:
@@ -280,8 +334,10 @@ func statement(op Op) string {
 		return "SELECT " + strconv.Itoa(divisorConst) + " / 0"
 	case KindRefused:
 		return "LISTEN " + listenChannel
+	case KindSleep:
+		return p.sleepStatement(op.Tenant)
 	}
-	return "SELECT v FROM kv WHERE k = " + key
+	return "SELECT v FROM " + p.readRelation() + " WHERE k = " + key
 }
 
 // Digest returns an FNV-64a digest over the first min(n, Count()) operations'
@@ -306,7 +362,7 @@ func (p Plan) Digest(n int64) uint64 {
 func (p Plan) Fingerprint() string {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(fmt.Sprintf("seed=%d rate=%d duration=%d tenants=%d keys=%d profile=%s",
-		p.Seed, p.Rate, p.DurationNs, p.Tenants, p.Keys, p.Profile)))
+		p.Seed, p.Rate, p.DurationNs, p.Tenants, p.Keys, p.Profile) + p.shapeFingerprint()))
 	return strconv.FormatUint(h.Sum64(), 16)
 }
 

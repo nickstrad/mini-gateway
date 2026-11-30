@@ -112,6 +112,7 @@ type model struct {
 	losing    ConnID
 	record    bool
 	draining  bool
+	work      int
 }
 
 func newModel(cfg Config) (*model, error) {
@@ -132,6 +133,7 @@ func (m *model) fail(format string, args ...any) {
 func (m *model) tenantName() work.TenantID { return work.TenantID("t" + string(rune('0'+m.tenant%3))) }
 
 func (m *model) live() []ConnID {
+	m.work += len(m.order)
 	out := make([]ConnID, 0, len(m.order))
 	for _, id := range m.order {
 		if c := m.conns[id]; c != nil && c.open {
@@ -167,6 +169,7 @@ func (m *model) suspectAll(except ConnID) {
 }
 
 func (m *model) absorb(acts []Action) {
+	m.work += 1 + len(acts)
 	for _, a := range acts {
 		if m.record {
 			m.trace = append(m.trace, fmt.Sprintf("%d %s %d %d %s %v %d", m.now, a.Kind, a.Conn, a.Cancel, a.Reason, a.Reseed, a.Seed))
@@ -539,6 +542,7 @@ type runResult struct {
 	violation string
 	trace     []string
 	ops       []op
+	work      int
 }
 
 func (r runResult) String() string {
@@ -571,5 +575,5 @@ func run(cfg Config, ops []op, record bool) runResult {
 	if m.violation == "" {
 		m.finish()
 	}
-	return runResult{violation: m.violation, trace: m.trace, ops: ops}
+	return runResult{violation: m.violation, trace: m.trace, ops: ops, work: m.work}
 }

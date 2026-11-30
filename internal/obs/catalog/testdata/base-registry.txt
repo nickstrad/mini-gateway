@@ -340,6 +340,7 @@ loadgen	completed	counter	outcome	count	sum
 loadgen	connect_failures	counter		count	sum
 loadgen	conns_open	gauge		count	sum
 loadgen	could_not_send	counter		count	sum
+loadgen	cycles	counter		count	sum
 loadgen	errors_by_class	counter	reason	count	sum
 loadgen	in_flight	gauge		count	sum
 loadgen	intended	counter		count	sum
@@ -354,6 +355,16 @@ loadgen	planned	gauge		count	sum
 loadgen	queued	gauge		count	sum
 loadgen	sent	counter		count	sum
 loadgen	target_rate	gauge		count	sum
+loadgen	tenant_completed	counter	tenant,outcome	count	sum
+loadgen	tenant_could_not_send	counter	tenant	count	sum
+loadgen	tenant_intended	counter	tenant	count	sum
+loadgen	tenant_latency	histogram	tenant	ns	sum
+loadgen	tenant_latency_clamped_high	counter	tenant	count	sum
+loadgen	tenant_latency_clamped_low	counter	tenant	count	sum
+loadgen	tenant_latency_from_send	histogram	tenant	ns	sum
+loadgen	tenant_latency_from_send_clamped_high	counter	tenant	count	sum
+loadgen	tenant_latency_from_send_clamped_low	counter	tenant	count	sum
+loadgen	tenant_sent	counter	tenant	count	sum
 obs	adapter_failing	gauge	reason	count	sum
 obs	adapters	gauge		count	sum
 obs	csv_bytes_written	gauge		bytes	sum
@@ -428,6 +439,14 @@ pool	rollbacks	counter		count	sum
 pool	suspect	gauge		count	sum
 pool	suspect_peak	gauge		count	max
 pool	tenant_switches	counter		count	sum
+process	fd_limit	gauge		count	sum
+process	fd_supported	gauge		count	sum
+process	goroutines	gauge		count	sum
+process	goroutines_peak	gauge		count	max
+process	heap_inuse_bytes	gauge		bytes	sum
+process	heap_inuse_peak_bytes	gauge		bytes	max
+process	open_fds	gauge		count	sum
+process	open_fds_peak	gauge		count	max
 retry	attempts	counter		count	sum
 retry	budget_cap	gauge		count	sum
 retry	budget_floor	gauge		count	sum

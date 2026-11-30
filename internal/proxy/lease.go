@@ -100,9 +100,11 @@ func (e *Engine) enqueue(c *client) {
 	}
 	c.phase = cpQueued
 	e.waiting[req.id] = c
-	e.snap.Queued.Add(1)
 	e.t.arm(&c.queueT, e.retryClamp(req, e.after(e.cfg.Timeouts.QueueWait)), tQueueWait, c, nil)
+	// Drain any queue eviction caused by Push before incrementing Queued so
+	// an overflow replacement never spikes requests_queued_peak above capacity.
 	e.queueTouched()
+	e.snap.Queued.Add(1)
 	if !attempted {
 		e.dispatch()
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs/jsonstats"
 	"github.com/nickstrad/mini-gateway/internal/obs/promtext"
 	"github.com/nickstrad/mini-gateway/internal/shell/otlphttp"
+	"github.com/nickstrad/mini-gateway/internal/shell/procsrc"
 )
 
 const (
@@ -35,6 +36,9 @@ func (s *Shell) wireObs() error {
 		if err := s.cfg.Sources(s.collector, s.Snapshot); err != nil {
 			return err
 		}
+	}
+	if err := s.collector.Register(procsrc.Source(procsrc.New().Snapshot)); err != nil {
+		return err
 	}
 	if err := s.health.Add(obs.CollectorRule()); err != nil {
 		return err

@@ -410,6 +410,7 @@ Every metric a component may export. Kind `histogram` rows go to `histograms.csv
 | `loadgen` | `connect_failures` | counter | — | count | sum | Load connections that failed to connect or log in. |
 | `loadgen` | `conns_open` | gauge | — | count | sum | Load connections open now. |
 | `loadgen` | `could_not_send` | counter | — | count | sum | Intended requests that were never sent (no free connection, connection lost, run ended). |
+| `loadgen` | `cycles` | counter | — | count | sum | Reconnection cycles started (storm profile; 0 for open-loop profiles). |
 | `loadgen` | `errors_by_class` | counter | reason (open: no row until a value exists) | count | sum | Error replies by SQLSTATE class (reason, two characters). |
 | `loadgen` | `in_flight` | gauge | — | count | sum | Requests written and not yet answered. |
 | `loadgen` | `intended` | counter | — | count | sum | Requests whose intended send time has come. |
@@ -424,6 +425,16 @@ Every metric a component may export. Kind `histogram` rows go to `histograms.csv
 | `loadgen` | `queued` | gauge | — | count | sum | Requests given to a connection and not yet written. |
 | `loadgen` | `sent` | counter | — | count | sum | Requests written to a connection. |
 | `loadgen` | `target_rate` | gauge | — | count | sum | Target rate of the load plan, requests per second. |
+| `loadgen` | `tenant_completed` | counter | tenant, outcome | count | sum | Sent requests by tenant and final outcome. |
+| `loadgen` | `tenant_could_not_send` | counter | tenant | count | sum | Intended requests that were never sent, by tenant. |
+| `loadgen` | `tenant_intended` | counter | tenant | count | sum | Requests whose intended send time has come, by tenant. |
+| `loadgen` | `tenant_latency` | histogram | tenant | ns | by bucket | Request latency from the intended send time, by tenant. |
+| `loadgen` | `tenant_latency_clamped_high` | counter | tenant | count | sum | Values recorded into tenant_latency above its range, clamped to the highest bucket. |
+| `loadgen` | `tenant_latency_clamped_low` | counter | tenant | count | sum | Values recorded into tenant_latency below its range, clamped to the lowest bucket. |
+| `loadgen` | `tenant_latency_from_send` | histogram | tenant | ns | by bucket | Request latency from the actual send, by tenant. |
+| `loadgen` | `tenant_latency_from_send_clamped_high` | counter | tenant | count | sum | Values recorded into tenant_latency_from_send above its range, clamped to the highest bucket. |
+| `loadgen` | `tenant_latency_from_send_clamped_low` | counter | tenant | count | sum | Values recorded into tenant_latency_from_send below its range, clamped to the lowest bucket. |
+| `loadgen` | `tenant_sent` | counter | tenant | count | sum | Requests written to a connection, by tenant. |
 | `obs` | `adapter_failing` | gauge | reason (open: no row until a value exists) | count | sum | 1 while the adapter's latest export failed, else 0; reason is the adapter name. |
 | `obs` | `adapters` | gauge | — | count | sum | Adapters attached to the collector. |
 | `obs` | `csv_bytes_written` | gauge | — | bytes | sum | Bytes written to the CSV run directory. |
@@ -513,6 +524,14 @@ Every metric a component may export. Kind `histogram` rows go to `histograms.csv
 | `pool` | `suspect` | gauge | — | count | sum | Connections that must pass a check before their next lend. |
 | `pool` | `suspect_peak` | gauge | — | count | max | Most suspect connections at once. |
 | `pool` | `tenant_switches` | counter | — | count | sum | Resets started at checkout because the connection was last held by another tenant (on-switch). |
+| `process` | `fd_limit` | gauge | — | count | sum | The soft limit on open file descriptors, RLIMIT_NOFILE (0 when fd_supported is 0). |
+| `process` | `fd_supported` | gauge | — | count | sum | 1 when this process reads its open file descriptors and their limit (Linux), 0 on other platforms. |
+| `process` | `goroutines` | gauge | — | count | sum | Goroutines in this process, read at each publish. |
+| `process` | `goroutines_peak` | gauge | — | count | max | The highest goroutines value read at a publish since the instance started. |
+| `process` | `heap_inuse_bytes` | gauge | — | bytes | sum | Bytes in heap spans in use: live and not yet swept objects plus free slots in those spans, read at each publish. |
+| `process` | `heap_inuse_peak_bytes` | gauge | — | bytes | max | The highest heap_inuse_bytes value read at a publish since the instance started. |
+| `process` | `open_fds` | gauge | — | count | sum | Open file descriptors of this process, read at each publish (0 when fd_supported is 0). |
+| `process` | `open_fds_peak` | gauge | — | count | max | The highest open_fds value read at a publish since the instance started. |
 | `retry` | `attempts` | counter | — | count | sum | First attempts forwarded to the database; each deposits a tenth of a token. |
 | `retry` | `budget_cap` | gauge | — | count | sum | The retry budget's cap, in tenths of a token (retry.bucket_cap). |
 | `retry` | `budget_floor` | gauge | — | count | sum | The retry budget's starting level, in tenths of a token (retry.floor divided by fleet.instances). |

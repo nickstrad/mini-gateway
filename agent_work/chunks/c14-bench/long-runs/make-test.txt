@@ -1,0 +1,16 @@
+gate: chunk=ci sha=888a554a475c75eee38d1eff98c2bf5df4425c35 stage=build dirty_tree=false only=G0,G1,G3
+G0  tools        pass               2s 
+G0  gofmt        pass               1s 
+G0  build        pass               5s 
+G0  vet          pass              11s 
+G0  tools-vet    pass               0s 
+G0  tools-test   pass               4s 
+G0  tidy         pass               0s 
+G1  detlint      pass               3s 33 package patterns
+G1  importlint   pass               0s 
+G1  boundlint    pass               4s 
+G1  paniccheck   pass               0s 
+G3  unit         pass             263s short run (go test -short); does not count for landing
+G3  counted      pass               6s -tags clscount -run Linearly: 5 tests passed
+G3  race         pass              60s 10 package patterns under the race detector
+gate: overall=pass counts_for_landing=false -> agent_work/ci/gate/result.json

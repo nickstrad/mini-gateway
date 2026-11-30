@@ -42,13 +42,13 @@ from pathlib import Path
 #           the list, move LANDED on past it and empty the list: chunk 10 landed with 11 and 12
 #           already in, so LANDED is 12 and the list is empty.
 #           The device first served chunk 8, which landed before chunk 7.
-LANDED = 13
+LANDED = 14
 LANDED_LETTER = ""
 ALSO_LANDED = []
 
 BUILT = {
     # chunk 1 — simulator kernel (diagram 11)
-    "developer": 1,   # can run mgsim, the sweep and the fuzz scripts (chunk 6a added make run-up / load / run-down and make report)
+    "developer": 1,   # can run mgsim, the sweep and the fuzz scripts (chunk 6a added make run-up / load / run-down and make report; chunk 14 make bench, scripts/soak.sh and scripts/race-long.sh)
     "s-loop": 1,      # internal/sim: sim.go, queue.go, errors.go
     "s-clock": 1,     # internal/sim: time.go, Timer in sim.go
     "s-streams": 1,   # internal/sim: stream.go
@@ -66,7 +66,7 @@ BUILT = {
     "s-simtls": 4,    # internal/sim/simtls
     # chunk 2 — simulated world (diagram 11)
     "s-world": 2,     # internal/sim/world; tier R tests in tierr_test.go, run by scripts/tier-r.sh
-    "s-randdist": 2,  # internal/randdist
+    "s-randdist": 2,  # internal/randdist (chunk 14: ZipfWeights)
     "pgproto3": 2,    # in go.mod (github.com/jackc/pgx/v5); imported by fakepg/proto.go and testclient/msg.go
     # chunk 1 — measurement half of internal/obs (diagram 12)
     "o-hist": 1,      # internal/obs: histogram.go
@@ -74,7 +74,7 @@ BUILT = {
     "o-obstest": 1,   # internal/obs/obstest (chunk 3 added conformance.go and golden.go)
     # chunk 3 — observability spine (diagram 12)
     "o-contract": 3,  # internal/obs: Snapshotter in snapshot.go (chunk 1); the import rules of chunk 3 in tools/lint-rules/imports.txt
-    "o-registry": 3,  # internal/obs: metric.go
+    "o-registry": 3,  # internal/obs: metric.go (chunk 14: ComponentProcess)
     "o-instance": 3,  # internal/obs: instance.go
     "o-detail": 3,    # internal/obs: detail.go, Config.Detail and the emitter in collector.go
     "o-collector": 3, # internal/obs: collector.go, self.go
@@ -85,13 +85,13 @@ BUILT = {
     "o-csv": 3,       # internal/obs/csvflush (schema.go, writer.go, reader.go)
     "o-log": 3,       # internal/obs/logline
     "o-simsrc": 3,    # internal/obs/simsrc (chunk 4 added the fake's authentication counters and the clients' startup counters)
-    "o-catalog": 3,   # internal/obs/catalog; scripts/gen-docs.sh, scripts/gen-docs.d/c03-csv-schema.sh; docs/csv-schema.md (chunk 5 added the classifier source, chunk 6 the engine and shell metrics, chunk 6a the load generator's metrics, chunk 7 the pool metrics, chunk 8 the admission metrics, chunk 9 the fairness metrics of component admission, chunk 12 component retry and the engine's retry metrics, chunk 11 component coalescer and the engine's coalesce metrics, chunk 10 the limit and gate metrics of component admission, chunk 13 component fleet, the engine's drain metrics and the pool's draining gauge)
+    "o-catalog": 3,   # internal/obs/catalog; scripts/gen-docs.sh, scripts/gen-docs.d/c03-csv-schema.sh; docs/csv-schema.md (chunk 5 added the classifier source, chunk 6 the engine and shell metrics, chunk 6a the load generator's metrics, chunk 7 the pool metrics, chunk 8 the admission metrics, chunk 9 the fairness metrics of component admission, chunk 12 component retry and the engine's retry metrics, chunk 11 component coalescer and the engine's coalesce metrics, chunk 10 the limit and gate metrics of component admission, chunk 13 component fleet, the engine's drain metrics and the pool's draining gauge, chunk 14 component process and the load generator's cycle and per-tenant metrics)
     "o-simrun": 6,    # internal/obs/simrun (chunk 3); chunk 4 added wire.go (the wire scenarios), chunk 5 classifier.go (the classifier scenarios), chunk 6 custom.go (a run handed its sources); chunk 7: its tests run the scenarios and their SQL on 4 workers and skip the four heavy pool scenarios under -short; chunk 8: its baseline test also runs the admission scenarios (e2e.AdmissionBaseline in engine_test.go); chunk 9: and the fairness scenarios (e2e.FairBaseline), skipped under -short; chunk 12: and the retry scenarios (e2e.RetryBaselineJobs), skipped under -short; chunk 11: and coalesce-caps-strict, with coalesce-hot-key-strict and its ablation arm outside -short; chunk 10: and the limit scenarios (e2e.LimitBaseline), skipped under -short; chunk 13: fleet.go (Fleet: N collectors, one run directory), Options.Instance, Instances and StopFlushing
-    "o-assert": 6,    # scripts/csv-assert.sh, test/analysis (views.sql, guard.sql, 314 assertion files: 5 of chunk 3, 57 of chunk 4, 3 of chunk 5, 130 of chunk 6, 27 of chunk 7, 15 of chunk 8, 8 of chunk 9, 8 of chunk 12, 27 of chunk 11, 8 of chunk 10, 26 of chunk 13 under fleet-*); make csv-assert; scripts/chaos.sh (chunk 6a: one line per scenario, a failure's rows and REPLAY line under it)
+    "o-assert": 6,    # scripts/csv-assert.sh, test/analysis (views.sql, guard.sql, 317 assertion files: 5 of chunk 3, 57 of chunk 4, 3 of chunk 5, 130 of chunk 6, 27 of chunk 7, 15 of chunk 8, 8 of chunk 9, 8 of chunk 12, 27 of chunk 11, 8 of chunk 10, 26 of chunk 13 under fleet-*, 3 of chunk 14 under tierr-obs-acceptance, tierr-obs-degraded and tierr-overload); make csv-assert; scripts/chaos.sh (chunk 6a: one line per scenario, a failure's rows and REPLAY line under it; chunk 14: tier S runs every simulator scenario test)
     "o-wiresrc": 4,   # internal/obs/wiresrc
     "o-clssrc": 5,    # internal/obs/clssrc
     "csvfiles": 3,    # written by internal/obs/csvflush; described in docs/csv-schema.md
-    "duckdb": 3,      # the command-line tool, pinned to 1.5.x in scripts/csv-assert.sh
+    "duckdb": 3,      # the command-line tool, pinned to 1.5.x in scripts/csv-assert.sh (chunk 14: and in scripts/bench.sh)
     # chunk 4 — wire sessions (diagram 6)
     "w-framer": 4,    # internal/pgwire: frame.go
     "w-msgs": 4,      # internal/pgwire: frame_encode.go, params.go
@@ -116,11 +116,11 @@ BUILT = {
     "app": 6,         # a client connects, logs in and runs statements through cmd/mini-gateway (test/e2e tier R: psql, pgbench-style runs)
     "operator": 6,    # the config file (internal/config), /healthz, /stats and /metrics (internal/shell/admin.go), SIGTERM (cmd/mini-gateway/main.go); chunk 6a added cmd/mgctl; chunk 13: the first SIGTERM or SIGINT drains, a second stops (signalContext in main.go, internal/shell/drain.go)
     "pg": 6,          # the proxy now stands in front of it: tier R of test/e2e runs the binary against Postgres 17
-    "c-shell": 6,     # cmd/mini-gateway (main.go); internal/shell (shell.go, engine.go, conn.go, io.go, admin.go, stats.go); chunk 7: cancel.go, keepAliveDialer in shell.go, the write deadline in conn.abort; chunk 13: drain.go (Drain, RunDrain, beginDrain, flushClients, listenerCheck), signalContext and the fleet source in main.go
+    "c-shell": 6,     # cmd/mini-gateway (main.go); internal/shell (shell.go, engine.go, conn.go, io.go, admin.go, stats.go); chunk 7: cancel.go, keepAliveDialer in shell.go, the write deadline in conn.abort; chunk 13: drain.go (Drain, RunDrain, beginDrain, flushClients, listenerCheck), signalContext and the fleet source in main.go; chunk 14: wireObs in admin.go registers the process source, main.go adds its health rule
     "e-transport": 6, # internal/proxy: api.go (events, actions, the read constants; chunk 7 added ActDBCancel and EvDBCancelDone)
     "e-sessions": 6,  # internal/proxy: client.go (chunk 7: the key map e.keys, the timer tClientIdleTx; chunk 11: the phase cpCoalesced, the flight fields of client and request, request.tenant and request.arrived; chunk 10: request.paused and request.errored, limitClientGone in activeGone; chunk 13: request.drain and request.late, countCut in closeClient)
     "e-backends": 6,  # internal/proxy: dbconn.go (chunk 7: the phases dpChecking and dpCleaning, the core path; chunk 10: pausedAt; chunk 13: the close reason drain, no dial once closing down)
-    "e-pipeline": 6,  # internal/proxy: startRequest, gates, enqueue, dispatch, lend, forward in lease.go (chunk 7: the breaker seam now refuses with 53M03, one checkout per enqueue; chunk 8: the queueTouched calls, Expire and Unpop; chunk 9: lend reports the lease start, fairRedispatch at the top of finish in engine.go; chunk 12: forward reports each first attempt, the retry clamps in enqueue and forward, the breaker re-check at the top of dispatch; chunk 11: coalJoin in startRequest, coalSent in forward, the queue push, checkout and lease start under request.tenant; chunk 10: the rate gate's core behind the rate stage of gates, limitSent in forward, which also clears the per-attempt paused and errored; chunk 13: the draining stage counts its refusals for the drain, closingDown stops dispatch, lend and forward)
+    "e-pipeline": 6,  # internal/proxy: startRequest, gates, enqueue, dispatch, lend, forward in lease.go (chunk 7: the breaker seam now refuses with 53M03, one checkout per enqueue; chunk 8: the queueTouched calls, Expire and Unpop; chunk 9: lend reports the lease start, fairRedispatch at the top of finish in engine.go; chunk 12: forward reports each first attempt, the retry clamps in enqueue and forward, the breaker re-check at the top of dispatch; chunk 11: coalJoin in startRequest, coalSent in forward, the queue push, checkout and lease start under request.tenant; chunk 10: the rate gate's core behind the rate stage of gates, limitSent in forward, which also clears the per-attempt paused and errored; chunk 13: the draining stage counts its refusals for the drain, closingDown stops dispatch, lend and forward; chunk 14: enqueue counts a request as queued after the queue push, so the queued peak never passes the queue's capacity)
     "e-seams": 6,     # internal/proxy: seams.go (chunk 8 added ShedQueue, chunk 7's join its Refuse; chunk 12 the fields Attempt, BreakerOpen, Draining and Deadline of Failure; chunk 11: the extension FlightTable is in coalesce.go; chunk 10: CoreRate in limit.go implements RateGate)
     "e-reset": 6,     # internal/proxy: replyDone, release, startReset, resetJudge, judgeReset in lease.go (chunk 7: coreRelease in corepool.go, the re-seed in the judge; chunk 9: release reports the lease end; chunk 11: every lease end is reported for d.lastTenant; chunk 10: replyDone reports the round trip, limitReplied)
     "e-fail": 6,      # internal/proxy: leaseFailed, statementLost, reachedFor, lostRow in lease.go; reply in client.go (chunk 7: the row for a loss mid-statement inside a transaction; chunk 12: statementLost offers the failure before counting it, matrix.go and docs/fault-matrix.md; chunk 11: flightGone, coalRetried and coalFailed in statementLost, the flight rows of matrix.go; chunk 10: leaseFailed calls limitLost before statementLost)
@@ -192,7 +192,7 @@ BUILT = {
     "e-fleetsim": 13, # internal/proxy/proxysim: fleet.go (BuildFleet, the invariant proxysim.fleet, Kill, Restart, Finish); Engine.DBInUse, CancelsOpen and PoolDials in internal/proxy/fleet.go
     "c-config": 13,   # internal/config (chunks 6 to 12); chunk 13: fleet.go (deriveFleetBudget, validateDrainNesting, the two fleet warnings, FleetSnapshot), the cap on fleet.instances in validate.go
     "p-drain": 13,    # internal/pool: drain.go (Drain, Undrain, Queued, drainIdle, drainCheck); CloseDrain and the drainQuiet test in maybeDial in pool.go
-    "o-health": 13,   # internal/obs: health.go (chunk 3); the rules of chunks 6, 7, 8, 10 and 11; chunk 13: DrainRule in internal/obs/enginesrc/drain.go, listenerCheck in internal/shell/drain.go
+    "o-health": 13,   # internal/obs: health.go (chunk 3); the rules of chunks 6, 7, 8, 10 and 11; chunk 13: DrainRule in internal/obs/enginesrc/drain.go, listenerCheck in internal/shell/drain.go; chunk 14: the rule process in internal/shell/procsrc (HealthRules, checkFDs)
     "o-fleetsrc": 13, # internal/obs/fleetsrc; obs.ComponentFleet in internal/obs/metric.go; registered in cmd/mini-gateway/main.go and test/e2e/c13_fleet.go
     "d-clients": 13,  # the spreading test clients: test/e2e/c13_client.go (tier S), FleetDial in c13_real.go (tier R)
     "i-spread": 13,   # test/e2e/c13_client.go: SpreadInstance (client i to instance i mod N, the next instance after a refusal or a loss)
@@ -202,6 +202,10 @@ BUILT = {
     "i-gw3": 13,
     "d-db": 13,       # internal/config/validate.go: fleet.backend_connections + 3 must fit fleet.backend_max_connections; the cancel warning in fleet.go
     "i-pg": 13,       # TestTierRFleetStormStaysWithinTheFleetBudget counts the backends of a real Postgres 17; in tier S the invariant proxysim.fleet
+    # chunk 14 — benchmarks and their evidence (diagrams 3, 11 and 12)
+    "c-e2e": 14,      # test/e2e (chunks 6 to 14: 38 tier R tests); cmd/loadgen, internal/loadgen and internal/loadgen/live (chunk 6a; chunk 14: shape.go, tenants.go, calibrate.go, live/storm.go, live/calibrate.go); test/bench/benchrun, test/bench/gwarm, scripts/bench.sh, soak.sh, race-long.sh
+    "h-procsrc": 14,  # internal/shell/procsrc (procsrc.go, fds.go); registered in internal/shell/admin.go (wireObs); the rule added in cmd/mini-gateway/main.go and test/bench/gwarm
+    "o-bench": 14,    # the report half of scripts/bench.sh; scripts/bench-archive.sh, scripts/bench-provenance.sh; test/analysis/bench (sql/views.sql and 16 SQL files, margins.csv, bench_test.go)
 }
 
 PARTIAL = {
@@ -222,28 +226,9 @@ PARTIAL = {
           "fleet's budgets are divided by fleet.instances at load; a file whose budget does not fit the "
           "database's limit, or whose waits do not end inside the drain bound, is refused; the first SIGTERM or "
           "SIGINT drains an instance (new work refused with 53M05, accepted work finished within the statement "
-          "deadline plus one second, then exit); three instances are measured in docs/fleet-guarantees.md. Not "
-          "built: the OTLP push.",
-    "c-e2e": "Built in chunk 6 (test/e2e): the scenario harness — a scenario is written once and runs in both "
-             "tiers; 21 tier S scenarios, 14 tier R tests, the canaries and ablations, the operation fuzz target "
-             "FuzzEngineOps, and make chaos. Chunk 6a: the load generator (cmd/loadgen, internal/loadgen); the "
-             "seeded mgctl model test in both tiers; a tier R test of the run targets. Chunk 8: the admission "
-             "world with the head-to-head scenarios (four arms, three loads), anti-bufferbloat with recovery, the "
-             "first burst after idle. Chunk 7: the 22 pool scenarios (among them the hard cap under 1,000 clients, "
-             "the reconnection storm, the database restart, cancel) and a relay that injects the path faults. "
-             "Chunk 9: the fairness scenarios — a noisy neighbour at 10× capacity, 41 tenants with one flooder, a "
-             "tenant holding transactions open. Chunk 12: the retry storm and a kill sweep, each with the policy "
-             "off, on and the retry-everything ablation. Chunk 11: the 27 coalescer scenarios, each with a replay "
-             "and an ablation arm that must fail, among them the hot key with 1,000 identical reads in both join "
-             "modes. Chunk 10: the limit scenarios — a noisy neighbour through a 200 ms database stall under both "
-             "queue rules with its static-limit ablation, the stall under the binary's defaults, the rate gate on "
-             "and off. Chunk 13: the three-instance scenarios on one simulator with one fake Postgres and clients "
-             "that spread their connections — the reconnection storm, the cold start, the hot key, a tenant pinned "
-             "to one instance, the rate gate, the retry storm, the database stall, one instance killed at 80% "
-             "load, the rolling restart with drain, results equal to the direct run — the steady-state run with "
-             "tenant churn, the generator of docs/fleet-guarantees.md, and three tier R fleet tests with three "
-             "real processes. Each chunk added canaries, ablation arms and tier R tests: 36 tier R tests in all. "
-             "Not built: make bench (scripts/bench.sh answers \"not built yet\"; chunk 14).",
+          "deadline plus one second, then exit); three instances are measured in docs/fleet-guarantees.md. Chunk 14: "
+          "the process metrics (goroutines, heap, open file descriptors) with a health rule, and make "
+          "bench. Not built: the OTLP push.",
     "c-sim": "Built in chunks 1, 2 and 4: every component drawn here — the kernel (internal/sim), simnet, simtest, the toy "
              "protocol (simtoy), cmd/mgsim, the fake Postgres, the simulated clients, the test client, the simulated TLS "
              "handshake (simtls), the scenario world with its five direct baselines (clients straight at the fake, no "
@@ -252,7 +237,7 @@ PARTIAL = {
              "(the four cores built so far, the pool, admission, the retry policy and the coalescer, are driven by their own "
              "reference-model tests and through the engine). Chunk 13 changed no package here: the "
              "three-instance world is the engine's test package proxysim (the simulator fleet on the engine "
-             "diagram).",
+             "diagram). Chunk 14 added the Zipf weight table to internal/randdist.",
     "c-pgwire": "Built in chunks 4 and 5 (internal/pgwire): every component drawn here except the codec boundary. Chunk 4: "
                 "the framer, the hand-written message coding, both session machines, the SCRAM-SHA-256 functions, the "
                 "two trackers, the startup FATAL replies, the wire snapshot, and the test packages pgwiretest and "
@@ -274,7 +259,9 @@ PARTIAL = {
              "which is always ok. Chunk 10: the limit and gate metrics in the admission source, gate "
              "arrivals, allows and refusals per tenant, and the health rule limit. Chunk 13: the fleet "
              "settings source, the engine's drain metrics and the health rule draining, the fleet run of the "
-             "scenario flush harness, the fleet assertions, and the fleet section of the story report.",
+             "scenario flush harness, the fleet assertions, and the fleet section of the story report. Chunk 14: "
+             "the benchmark report, the health rule process, and the process and load generator metrics in "
+             "the catalog.",
     "prom": "Built in chunk 6a (deploy/dev): the dev stack starts a Prometheus v3.9.1 that scrapes the gateway's "
             "/metrics directly, every second. Not built: the production path through the Collector (chunk 15).",
     "d-ops": "The merge happens after a run, over files: the fleet scenarios of chunk 13 merge the "
@@ -523,7 +510,8 @@ system("csvfiles", "Flushed CSV files",
        "is written last, so a run without it did not finish. Nothing has to be running to read them.",
        tech="CSV files", tags=("external",))
 system("duckdb", "DuckDB (analysis tool)",
-       "The DuckDB command-line tool (version family 1.5.x), run after a run by scripts/csv-assert.sh and by hand. "
+       "The DuckDB command-line tool (version family 1.5.x), run after a run by scripts/csv-assert.sh, "
+       "scripts/report.sh and scripts/bench.sh, and by hand. "
        "Reads the flushed files with read_csv and runs SQL over them. Never imported, linked or started by the proxy.",
        tech="DuckDB CLI, SQL", tags=("external",))
 system("otelcol", "OpenTelemetry Collector",
@@ -546,7 +534,7 @@ container("c-shell", "Shell and binary",
           "engine says so and buffers nothing across the upgrade), TCP keepalive on the database sockets by config, "
           "each cancel request sent on a database connection of its own, a short write deadline before every "
           "close so no close can wait, the admin listener on its own port, the collector "
-          "with its JSON, Prometheus and CSV adapters, and signal handling. The first SIGTERM or SIGINT drains: the "
+          "with its JSON, Prometheus and CSV adapters, the process source (internal/shell/procsrc), and signal handling. The first SIGTERM or SIGINT drains: the "
           "shell tells the engine, publishes at once and closes the client listener only, so health stays 200 "
           "and reads degraded. It exits when the engine reports the drain ended, after the last replies are "
           "written, or at the drain bound on its own clock. A second signal stops at once. "
@@ -629,14 +617,24 @@ container("c-sim", "Simulator harness",
           "replay. Its fake Postgres is checked against a real Postgres 17. Test code; built before any proxy code.",
           tech="Go test harness", tags=("test",))
 container("c-e2e", "End-to-end suite and load generator",
-          "test/e2e; cmd/loadgen with internal/loadgen. Each scenario is written once and runs on the simulator "
+          "test/e2e; cmd/loadgen with internal/loadgen; test/bench with scripts/bench.sh. Each scenario is written once and runs on the simulator "
           "(tier S) and on the real binary against a real Postgres (tier R), with the CSV flush on and SQL assertions "
           "over the files. Holds the engine's operation fuzz target and the canaries. The load generator is open-loop "
           "at a constant rate: every request has an intended send time that depends only on the rate, the duration "
           "and the seed, and it never waits for a reply before the next send. Operations, keys and payloads are drawn "
-          "from the printed seed; two profiles, simple and errors. Latency is measured from the intended send time. "
+          "from the printed seed. Five open-loop profiles: simple, errors, fan-in (reads over many connections), "
+          "zipf (reads with Zipf keys) and noisy (a rate and a statement time per tenant). A sixth, storm, is "
+          "closed-loop: every connection reconnects together once per cycle and sends one statement. Latency is "
+          "measured from the intended send time. "
           "Late and could-not-send requests are counted, and a SHORTFALL line with exit status 3 says when the "
-          "achieved rate is below the target. Its own snapshot goes through a collector and the CSV flush.",
+          "achieved rate is below the target. A calibration mode steps the rate up until a step is invalid or its "
+          "p99 passes a bound, and writes the highest rate that held to a file. Its own snapshot, with counts and latency per tenant, goes through a "
+          "collector and the CSV flush. The benchmark driver (test/bench/benchrun, run by make bench under a "
+          "machine-wide lock) calibrates, then runs the arms of each benchmark interleaved, with an A/A copy of "
+          "the baseline arm: a fresh gateway process and a re-seeded Postgres 17 per run, the host's CPU sampled "
+          "beside it. A second test binary, gwarm, is the gateway's shell and engine with the admission queues "
+          "and the adaptive limit removed, for the FIFO comparison arm. The driver also runs the soak (scripts/soak.sh). scripts/race-long.sh repeats the "
+          "tests under the race detector.",
           tech="Go test code, Go CLI", tags=("test",))
 container("c-mgctl", "Operator client (mgctl)",
           "cmd/mgctl and internal/mgctl. A read-only client for a running gateway. Subcommands: health, stats (with "
@@ -696,8 +694,8 @@ rel("s6", "c-coal", "c-work", "Written against these types only: it reads a work
 rel("s8", "c-retry", "c-work", "Written against these types only: so far it uses the three-valued reached-the-database fact", "Go types")
 rel("s9", "c-sim", "pgproto3", "The fake Postgres and the test client encode and decode real wire messages, in one file each", "Go import, test code")
 rel("s10", "c-e2e", "c-sim", "Tier S: runs each scenario on the simulator", "Go test")
-rel("s11", "c-e2e", "c-shell", "Tier R: runs the real binary and drives it with test clients; the fleet tests run three processes of it. The load generator logs in as its tenants and sends open-loop load", "Process, Postgres wire protocol")
-rel("s12", "c-e2e", "pg", "Tier R: starts a real Postgres 17 container and checks its state", "Docker, Postgres wire protocol")
+rel("s11", "c-e2e", "c-shell", "Tier R: runs the real binary and drives it with test clients; the fleet tests run three processes of it. The load generator logs in as its tenants and sends its load. The benchmark driver starts a new process of it for every run", "Process, Postgres wire protocol")
+rel("s12", "c-e2e", "pg", "Tier R: starts a real Postgres 17 container and checks its state. The benchmark driver starts its own, re-seeds it before every run and samples its backends and statement counts", "Docker, Postgres wire protocol")
 rel("s13", "developer", "c-sim", "Runs a scenario from a seed; replays a failure", "cmd/mgsim, go test")
 rel("s14", "developer", "c-e2e", "make test, make chaos, make bench", "make")
 rel("s16", "c-sim", "pg", "Tier R of the simulated world: the fidelity script and three direct baselines run against a real Postgres 17, to show the fake is faithful", "scripts/tier-r.sh, Docker, TCP")
@@ -710,7 +708,7 @@ rel("g2", "c-mgctl", "c-shell", "Reads /healthz, /stats and /metrics (GET only);
 rel("g3", "c-mgctl", "c-pgwire", "Names an error reply by its error-contract row; uses the SCRAM client and the verifier functions", "Go import")
 rel("g4", "c-mgctl", "c-config", "config check and config show load a file with the gateway's own validation and fingerprint", "Go import")
 rel("g5", "c-mgctl", "c-sim", "Its session frames and decodes messages with the test client (internal/testclient)", "Go import")
-rel("g6", "c-e2e", "c-mgctl", "The load generator logs in with mgctl's session and TLS settings and tells a proxy-made reply by its lookup", "Go import")
+rel("g6", "c-e2e", "c-mgctl", "The load generator logs in with mgctl's session and TLS settings and tells a proxy-made reply by its lookup; the benchmark driver's own database connection uses the same session", "Go import")
 rel("g7", "c-mgctl", "c-work", "Prints whether an error-contract row says the statement reached the database (the three-valued type)", "Go types")
 rel("d1", "developer", "c-dev", "make run-up, make load, make run-down", "make")
 rel("d2", "c-dev", "c-shell", "Builds the binary and starts it on the host with a generated config", "Process")
@@ -1480,8 +1478,8 @@ comp(P, "s-simtls", "Simulated TLS handshake",
      "a bad one) and a 16-byte server reply that says completed with a TLS version, bad certificate, or alert. "
      "Models the outcome and the duration only.")
 comp(P, "s-randdist", "Float generators",
-     "internal/randdist. The only two functions that use floating point: exponential gaps for Poisson arrivals, "
-     "and a Zipf generator. Kept outside internal/sim, where float syntax is forbidden.")
+     "internal/randdist. The only three functions that use floating point: exponential gaps for Poisson arrivals, "
+     "a Zipf generator, and a table of Zipf weights as integers. Kept outside internal/sim, where float syntax is forbidden.")
 comp(P, "s-world", "Scenario world",
      "internal/sim/world. The scenario type; the driver interface (start, connect, inject, run, observe, stop) and "
      "its simulator implementation; five direct baselines with no proxy (500 connections, reconnect burst, 1,000 "
@@ -1561,6 +1559,7 @@ rel("m47", "n-engine", "s-fakepg", "The simulator driver's World starts the fake
 rel("m48", "n-e2e", "s-world", "Implements the driver interface with the proxy between the clients and the fake, and runs a direct baseline through it", "Go test")
 rel("m49", "n-e2e", "s-fakepg", "Tier S checks read the fake's statement and write logs: transaction integrity, session state, what ran after a fault", "Go test")
 rel("m50", "n-e2e", "s-faults", "Scenario fault schedules; the operation fuzz target decodes its input into a timed operation list in the schedule's form", "Go test")
+rel("m52", "n-e2e", "s-randdist", "The load generator and the benchmark driver build the zipf profile's key table from its integer weights", "Go")
 rel("m51", "n-e2e", "s-testclient", "The scripted clients of both tiers frame, decode and track their session with it; the load generator encodes its statements with it", "Go test")
 
 # --------------------------------------------------------------------------- observability components
@@ -1607,7 +1606,8 @@ comp(P, "o-merge", "Fleet merge",
 comp(P, "o-health", "Health",
      "Three states, the worst over a table of named rules, with a reason per rule and a JSON body. The collector "
      "rule: degraded before the first publish, and while the latest publish had metric errors or an adapter's export "
-     "failed. Other rules: degraded while shedding, while the breaker is open, at the limit's floor, or draining; "
+     "failed. Other rules: degraded while shedding, while the breaker is open, at the limit's floor, draining, or "
+     "with open file descriptors at 90% of their limit; "
      "failed only when this instance cannot work (its client listener is down). A database outage is degraded. "
      "A listener closed for a drain is degraded, not failed, so /healthz answers 200 while the instance drains. "
      "The coalescer rule is always ok: a refusal at one of its caps is per request.")
@@ -1702,6 +1702,26 @@ comp(P, "o-h2h", "Admission head-to-head table",
      "flushed runs of the head-to-head scenarios prints the table: both rules and the two comparison arms at 1.2×, "
      "2× and 10× load, with served-wait percentiles, depth, served, shed, shed by the rule, and idle share. "
      "--check reruns the scenarios and requires the output to equal the committed table.",
+     tech="Bash, SQL", tags=("test",))
+comp("c-shell", "h-procsrc", "Process source",
+     "internal/shell/procsrc. Part of the shell, which registers it with the collector in every real process. "
+     "The metric declarations of component process and the mapping from one plain struct, read at each "
+     "publish: goroutines, heap bytes in use, open file descriptors and their soft limit. Each level has a "
+     "peak that merges by max; a spike between two publishes is missed. File descriptors are read from "
+     "/proc/self, so off Linux they are 0 and fd_supported is 0. Holds the health rule process: degraded at "
+     "90% of the limit. Gauges with no label. No decision reads them. It is not under internal/obs because "
+     "no file there may import os or runtime.",
+     tags=("external",))  # c4-sdk 0.1.0: a component of another container in a component view must be tagged external
+comp(P, "o-bench", "Benchmark report",
+     "scripts/bench.sh, scripts/bench-archive.sh, scripts/bench-provenance.sh and test/analysis/bench. SQL "
+     "run by DuckDB over a campaign: the benchmark driver's manifest and samples, and each run's flushed "
+     "files from the gateway and the load generator, which bench-archive.sh reduces to the rows the SQL reads. Checks: the "
+     "inputs, the validity of each run, interleaving, the load generator's sent against the gateway's "
+     "received, comparison arms that must differ, and level gauges at three points of the overload and soak "
+     "runs. Tables: medians and spread per arm, the A/A noise floor, three headline tables, TLS on against "
+     "off, and one verdict per row of a margins file committed before the campaign: in our favour, against, no "
+     "difference, inconclusive or invalid. Also Go benchmark text and the evidence table. Fails closed: a "
+     "missing input is a failed check. Ends in one VERDICT line; exits 1 on any failed check.",
      tech="Bash, SQL", tags=("test",))
 comp(P, "o-catalog", "Metric catalog and schema document",
      "internal/obs/catalog. The registry of every source the product registers, with the load generator's "
@@ -1842,6 +1862,12 @@ rel("o95", "o-catalog", "o-fleetsrc", "Lists every metric it declares", "Go")
 rel("o96", "n-config", "o-fleetsrc", "Fills its struct from the loaded file: the fleet block and this instance's shares", "Go")
 rel("o97", "n-shell", "o-fleetsrc", "The binary registers the source with the settings of the file it loaded", "Go")
 rel("o98", "n-e2e", "o-fleetsrc", "The fleet scenarios register it for each instance", "Go test")
+rel("o99", "h-procsrc", "o-collector", "Gives it one source for component process, with its metric declarations; the shell registers it after the configured sources", "Go")
+rel("o100", "o-catalog", "h-procsrc", "Lists every metric it declares", "Go")
+rel("o101", "h-procsrc", "o-health", "Supplies the rule process, which the binary adds to its rule table", "Go")
+rel("o102", "o-bench", "duckdb", "Runs the views with each check and table file, under a memory limit", "DuckDB CLI")
+rel("o103", "o-bench", "csvfiles", "Reads the flushed files of every run of a campaign, the gateway's and the load generator's", "read_csv")
+rel("o104", "o-bench", "n-e2e", "make bench builds the gateway, the load generator and the benchmark driver, and runs the driver to write the campaign", "Bash, go build, Process")
 rel("o80", "o-h2h", "duckdb", "Runs its one query", "DuckDB CLI")
 rel("o81", "o-h2h", "csvfiles", "Reads the flushed runs of every arm and load", "read_csv")
 rel("o82", "o-h2h", "n-e2e", "--run and --check run the head-to-head scenarios into a run directory", "go test")
@@ -1916,7 +1942,9 @@ diagram("container-seams", "container", "Containers: drivers and seams", "03-con
               "only product package allowed to import pgproto3. The third is the work vocabulary, the only thing the "
               "cores see. A second protocol would be a sibling of the wire layer producing the same vocabulary. "
               "Chunk 6a added the tools that drive the running binary from outside: the client mgctl, the load "
-              "generator, and the dev stack, whose run targets start a gateway, a Postgres and a Prometheus.",
+              "generator, and the dev stack, whose run targets start a gateway, a Postgres and a Prometheus. "
+              "Chunk 14 completed the load generator and added the benchmark driver; both are test code "
+              "and are drawn inside the end-to-end suite.",
         nodes=["developer", "operator", "c-sim", "c-e2e", "c-mgctl", "c-dev", "c-shell", "c-engine", "c-pgwire", "c-work",
                "c-adm", "c-pool", "c-coal", "c-retry", "c-config", "pgproto3", "pg", "prom"],
         rels=["c3", "s1", "c4", "s2", "s3", "s18", "s4", "s5", "s6", "s8", "s9", "s10", "s17", "s11", "s12", "s13", "s14", "s15", "c10", "s16",
@@ -2041,9 +2069,9 @@ component_diagram("component-simulator", "Components: simulator harness", "11-co
                   "the fake. Chunk 4 added SCRAM login, plus the TLS request, answer, and simulated handshake, to both "
                   "the fake and the clients. Chunk 6 placed the engine between the clients and the fake without "
                   "changing the simulator packages themselves. The direct baselines serve as the control arms.",
-                  ["developer", "n-engine", "n-e2e", "n-pgwire", "pgproto3", "pg"], ["m%d" % i for i in range(1, 52) if i != 31])
+                  ["developer", "n-engine", "n-e2e", "n-pgwire", "pgproto3", "pg"], ["m%d" % i for i in range(1, 53) if i != 31])
 component_diagram("component-observability", "Components: observability", "12-component-observability", "c-obs",
-                  "internal/obs: the one raw export (snapshots), the metric registry, the collector, the adapter interface and its five adapters, and where each output goes: the CSV flush read by tests, DuckDB and the story report, and OTLP to a Collector to Prometheus",
+                  "internal/obs: the one raw export (snapshots), the metric registry, the collector, the adapter interface and its five adapters, and where each output goes: the CSV flush read by tests, DuckDB, the story report and the benchmark report, and OTLP to a Collector to Prometheus",
                   "The hard rule is one common raw export, then the collector interface, then adapters. Components "
                   "fill plain structs, the collector assembles them, and every output form is an adapter that reads "
                   "only what the collector publishes. No component knows about CSV, DuckDB, OTel, or Prometheus, and "
@@ -2066,10 +2094,12 @@ component_diagram("component-observability", "Components: observability", "12-co
                   "the limit at its floor. Chunk 13 added the fleet settings source, the engine's drain "
                   "metrics, and the health rule for draining. It also gave the scenario flush harness a "
                   "fleet run: one collector per instance, one run directory, and SQL sums over the "
-                  "instance column checked against the fleet merge.",
-                  ["n-engine", "n-shell", "n-config", "n-e2e", "n-mgctl", "n-sim", "n-pgwire", "n-adm", "n-pool", "n-retry", "n-coal", "csvfiles", "duckdb", "otelcol", "prom"],
+                  "instance column checked against the fleet merge. Chunk 14 added the process source, "
+                  "which is a package of the shell and is drawn here beside it, its health rule for file "
+                  "descriptors, and the benchmark report over the flushed files of a campaign.",
+                  ["h-procsrc", "n-engine", "n-shell", "n-config", "n-e2e", "n-mgctl", "n-sim", "n-pgwire", "n-adm", "n-pool", "n-retry", "n-coal", "csvfiles", "duckdb", "otelcol", "prom"],
                   ["o%d" % i for i in (1, 2, 25, 26, 27, 3, 24, 28, 29, 4, 15, 8, 9, 10, 11, 12, 31, 32, 5, 6, 7, 16, 18, 17, 19,
-                                         13, 20, 21, 14, 33, 22, 23, 50, 51, 34, 35, 52, 53, 57, 58, 61, 62, 63, 64, 65, 66, 68, 37, 54, 59, 67, 38, 39, 40, 41, 42, 55, 56, 60, 69, 43, 44, 45, 46, 47, 48, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 80, 81, 82)])
+                                         13, 20, 21, 14, 33, 22, 23, 50, 51, 34, 35, 52, 53, 57, 58, 61, 62, 63, 64, 65, 66, 68, 37, 54, 59, 67, 38, 39, 40, 41, 42, 55, 56, 60, 69, 43, 44, 45, 46, 47, 48, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 80, 81, 82)])
 
 
 # --------------------------------------------------------------------------- output
@@ -2223,7 +2253,7 @@ def mnode(n):
         return '%s(["%s"])%s' % (mid(n), lab, cls)
     if n == "pg" or n == "i-pg":
         return '%s[("%s")]%s' % (mid(n), lab, cls)
-    if "external" in e["tags"] and "neighbour" not in e["tags"]:
+    if "external" in e["tags"] and "neighbour" not in e["tags"] and e["kind"] != "component":
         return '%s[["%s"]]%s' % (mid(n), lab, cls)
     return '%s["%s"]%s' % (mid(n), lab, cls)
 
@@ -2303,7 +2333,9 @@ def page(d, n):
             desc = E["c-" + nid[2:]]["description"]
         else:
             desc = e["description"]
-            if "external" in e["tags"]:
+            if "external" in e["tags"] and kind == "component":
+                kind += " of the neighbouring container " + E[e["parentId"]]["name"]
+            elif "external" in e["tags"]:
                 kind += ", external"
             if "test" in e["tags"]:
                 kind += ", test code"

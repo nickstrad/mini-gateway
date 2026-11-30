@@ -1,8 +1,9 @@
 flowchart TB
+  H_PROCSRC["Process source"]:::built
   N_ENGINE["Engine"]:::built
   N_SHELL["Shell and binary"]:::built
   N_CONFIG["Configuration"]:::built
-  N_E2E["End-to-end suite and load generator"]:::planned
+  N_E2E["End-to-end suite and load generator"]:::built
   N_MGCTL["Operator client (mgctl)"]:::built
   N_SIM["Simulator harness"]:::planned
   N_PGWIRE["Wire layer"]:::planned
@@ -41,6 +42,7 @@ flowchart TB
     O_COALSRC["Coalescer source mapping"]:::built
     O_ADMSRC["Admission source mapping"]:::built
     O_H2H["Admission head-to-head table"]:::built
+    O_BENCH["Benchmark report"]:::built
     O_CATALOG["Metric catalog and schema document"]:::built
     O_SIMRUN["Scenario flush harness"]:::built
     O_ASSERT["SQL assertions and their runner"]:::built
@@ -137,10 +139,16 @@ flowchart TB
   O_CATALOG -->|89| O_FLEETSRC
   N_CONFIG -->|90| O_FLEETSRC
   N_SHELL -->|91| O_FLEETSRC
-  N_E2E -.->|92| O_FLEETSRC
-  O_H2H -->|93| DUCKDB
-  O_H2H -->|94| CSVFILES
-  O_H2H -->|95| N_E2E
+  N_E2E -->|92| O_FLEETSRC
+  H_PROCSRC -->|93| O_COLLECTOR
+  O_CATALOG -->|94| H_PROCSRC
+  H_PROCSRC -->|95| O_HEALTH
+  O_BENCH -->|96| DUCKDB
+  O_BENCH -->|97| CSVFILES
+  O_BENCH -->|98| N_E2E
+  O_H2H -->|99| DUCKDB
+  O_H2H -->|100| CSVFILES
+  O_H2H -->|101| N_E2E
   subgraph KEY["Key"]
     KEY_BUILT["Built"]:::built
     KEY_PLANNED["Planned"]:::planned

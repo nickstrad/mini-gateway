@@ -1,0 +1,10 @@
+BenchmarkB1/proxy 1 7 backends-peak 500 connected 279 goodput-per-s 279 goodput-per-s 1957888 p50-ns 13991936 p99-ns 0 refused-at-connect
+BenchmarkB1/proxy-aa 1 7 backends-peak 500 connected 279 goodput-per-s 279 goodput-per-s 1974272 p50-ns 13697024 p99-ns 0 refused-at-connect
+BenchmarkB2z/strict 1 16 backends-peak 100 connected 557 goodput-per-s 557 goodput-per-s 12795904 p50-ns 35389440 p99-ns 0 refused-at-connect 7360 zipf-reads
+BenchmarkB2z/strict-aa 1 16 backends-peak 100 connected 557 goodput-per-s 557 goodput-per-s 12681216 p50-ns 33914880 p99-ns 0 refused-at-connect 7375 zipf-reads
+BenchmarkB3/full-timeout 1 8 backends-peak 64 connected 1000000 flooder-shed-share-ppm 356 goodput-per-s 356 goodput-per-s 261095424 p50-ns 1040187392 p99-ns 300 quiet-ok 37486592 quiet-p99-ns 0 refused-at-connect
+BenchmarkB3/full-timeout-aa 1 8 backends-peak 64 connected 1000000 flooder-shed-share-ppm 365 goodput-per-s 365 goodput-per-s 289406976 p50-ns 993001472 p99-ns 300 quiet-ok 41025536 quiet-p99-ns 0 refused-at-connect
+BenchmarkB4/tls-off 1 16 backends-peak 32 connected 1161 goodput-per-s 1161 goodput-per-s 1208320 p50-ns 24969216 p99-ns 0 refused-at-connect
+BenchmarkB4/tls-off-aa 1 16 backends-peak 32 connected 1161 goodput-per-s 1161 goodput-per-s 1392640 p50-ns 26017792 p99-ns 0 refused-at-connect
+BenchmarkB4s/tls-off 1 5 backends-peak 100 connected 67 goodput-per-s 166199296 reconnect-p50-ns 228589568 reconnect-p99-ns 0 refused-at-connect 23527424 statement-p50-ns
+BenchmarkB4s/tls-off-aa 1 5 backends-peak 100 connected 67 goodput-per-s 171442176 reconnect-p50-ns 228589568 reconnect-p99-ns 0 refused-at-connect 24707072 statement-p50-ns

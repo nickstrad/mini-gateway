@@ -17,6 +17,7 @@ import (
 
 const stubGoLog = `#!/bin/bash
 [ "$1" = test ] || { echo "stub go: unexpected arguments $*" >&2; exit 9; }
+[ -z "${STUB_ARGS:-}" ] || printf '%s\n' "DST_SEEDS=${DST_SEEDS:-} RUN_DIR=${RUN_DIR:-} $*" >>"$STUB_ARGS"
 if [ -n "${STUB_RUNS:-}" ] && [ -n "${RUN_DIR:-}" ]; then mkdir -p "$RUN_DIR" && cp -r "$STUB_RUNS"/. "$RUN_DIR"/; fi
 cat "$STUB_LOG"
 exit "${STUB_RC:-0}"
@@ -115,6 +116,11 @@ type scriptRun struct {
 
 func runScript(t *testing.T, script, log string, rc int, env ...string) scriptRun {
 	t.Helper()
+	return runScriptArgs(t, script, nil, log, rc, env...)
+}
+
+func runScriptArgs(t *testing.T, script string, args []string, log string, rc int, env ...string) scriptRun {
+	t.Helper()
 	root, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)
@@ -128,14 +134,14 @@ func runScript(t *testing.T, script, log string, rc int, env ...string) scriptRu
 	if err := os.WriteFile(logf, []byte(log), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("bash", filepath.Join(root, "scripts", script))
+	cmd := exec.Command("bash", append([]string{filepath.Join(root, "scripts", script)}, args...)...)
 	var base []string
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "VERBOSE=") && !strings.HasPrefix(kv, "RUN_DIR=") {
 			base = append(base, kv)
 		}
 	}
-	cmd.Env = append(base, append([]string{"SWEEP_GO=" + stub, "CHAOS_GO=" + stub, "CHAOS_TIER_R=0",
+	cmd.Env = append(base, append([]string{"SWEEP_GO=" + stub, "CHAOS_GO=" + stub, "RACE_GO=" + stub, "TIER_R_GO=" + stub, "CHAOS_TIER_R=0",
 		"STUB_LOG=" + logf, "STUB_RC=" + strconv.Itoa(rc), "RUN_DIR=" + filepath.Join(tmp, "runs")}, env...)...)
 	var buf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &buf, &buf
