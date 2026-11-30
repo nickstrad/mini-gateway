@@ -70,7 +70,7 @@ The verdict view in [`test/analysis/bench/sql/views.sql`](../../test/analysis/be
   END AS verdict
 ```
 
-Notice the order of checks: too few valid runs yields `invalid` (failing the script); a margin at or below twice the A/A floor yields `inconclusive`; a difference smaller than the declared margin yields `no difference`; only a difference beyond the margin resolves to `in our favour` or `against`. In the main campaign (264 runs across `b1`–`b5`, 12 reps per arm, 79 minutes of runs, host load 2.2 at setup, mean foreign CPU 60 mc, worst 10 s window 336 mc), **263 runs were valid** and **1 was invalid** (`b2h/strict` rep 4: 44 late sends, achieved 1,706.6/s of 2,000/s). Because 11 of 12 runs remained valid (above the declared minimum of 10), every benchmark arm produced a verdict.
+Notice the order of checks: too few valid runs yields `invalid` (failing the script); a margin at or below twice the A/A floor yields `inconclusive`; a difference smaller than the declared margin yields `no difference`; only a difference beyond the margin resolves to `in our favour` or `against`. In the main campaign (264 runs across `b1`–`b5`, 12 reps per arm, 79 minutes of runs, one-minute host load 2.59 at setup, mean foreign CPU 60 mc, worst 10 s window 336 mc), **263 runs were valid** and **1 was invalid** (`b2h/strict` rep 4: 44 late sends, achieved 1,706.6/s of 2,000/s). Because 11 of 12 runs remained valid (above the declared minimum of 10), every benchmark arm produced a verdict.
 
 ---
 
