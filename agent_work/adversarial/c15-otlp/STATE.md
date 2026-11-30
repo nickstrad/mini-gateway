@@ -1,6 +1,6 @@
 Goal: execute /root/briefs/zgateway-p2-c15-adversarial.md against c84d9bd0e8983cd3089cb9a9faa323b4bcfefdbd.
 Status: COMPLETE. HELD: 82  BROKEN: 8; three F6 entries explicitly skipped because containers/chain/other checkouts are prohibited.
-Done: harness committed as c1a7a26; RESULTS.md, raw JSON logs, run metadata and summarize.py are the final evidence checkpoint. Default, ADV_LONG=1 and race runs have identical verdicts. No DATA RACE diagnostics. Default 5.965s; long 7.379s; race 27.744s including command startup/build.
+Done: harness committed as c1a7a26; RESULTS.md, raw JSON logs and run metadata committed as 21610ec. The report regenerator syntax was repaired and rerun successfully in the final follow-up checkpoint. Default, ADV_LONG=1 and race runs have identical verdicts. No DATA RACE diagnostics. Default 5.965s; long 7.379s; race 27.744s including command startup/build.
 In progress: nothing; all invoked processes finished. No detached runs.
 Next: builder/reviewer reads RESULTS.md, reproduces the eight failures, and decides product repairs versus explicit claim/input-range restrictions. No product edits were made here.
 Open decisions: builder/orchestrator owns stale-input/Encoded ordering preconditions, integer exactness range and overflow handling; comparator and garbage-count findings are described separately.

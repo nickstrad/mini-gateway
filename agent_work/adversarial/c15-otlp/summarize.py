@@ -30,7 +30,8 @@ lines = [f"HELD: {counts['pass']}  BROKEN: {counts['fail']}", '',
          'or whole-tier R runs were performed.', '',
          '| Claim | Attack | Result |', '| --- | --- | --- |']
 for test, verdict in sorted(verdicts.items()):
-    lines.append(f"| {test.split('_')[1]} | `{test}` | {{'pass':'held','fail':'BROKEN','skip':'not attacked (F6 restriction)'}[verdict]} |")
+    label = {"pass": "held", "fail": "BROKEN", "skip": "not attacked (F6 restriction)"}[verdict]
+    lines.append(f"| {test.split('_')[1]} | `{test}` | {label} |")
 lines += ['', '## Reproduction and validation', '',
           'Run from the repository root with `/usr/local/go/bin` on `PATH`. '
           'All random streams use seed **151137**, except the three simulator workloads, '

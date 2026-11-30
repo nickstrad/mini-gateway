@@ -119,7 +119,7 @@ PATH=/usr/local/go/bin:$PATH go test -race -count=1 -timeout 150s ./agent_work/a
 | long | 1 | 7.379 | 82 / 8 / 3 |
 | race | 1 | 27.744 | 82 / 8 / 3 |
 
-Every run exits 1 because the eight claim-breaking tests intentionally fail. The race run must also be inspected for race diagnostics; these are not treated as expected failures. Full machine-readable output is in `default.jsonl`, `long.jsonl`, `race.jsonl`; commands, exit status and elapsed time are in the corresponding `.run.json` files.
+Every run exits 1 because the eight claim-breaking tests intentionally fail. The race output contains no DATA RACE diagnostics. Full machine-readable output is in `default.jsonl`, `long.jsonl`, `race.jsonl`; commands, exit status and elapsed time are in the corresponding `.run.json` files.
 
 ## Broken attacks
 
