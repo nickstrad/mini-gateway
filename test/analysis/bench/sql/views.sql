@@ -248,7 +248,7 @@ CREATE OR REPLACE TABLE required_metrics AS SELECT * FROM (VALUES
 CREATE OR REPLACE VIEW required_metric_gaps AS
 WITH expected AS (
  SELECT r.dir, q.component, q.metric, q.outcome,
-   CASE WHEN q.tenant = '*' THEN 'tenant' || n.i ELSE q.tenant END AS tenant,
+   CASE WHEN q.tenant = '*' THEN n.tenant ELSE q.tenant END AS tenant,
    CASE WHEN q.component = 'loadgen' THEN r.alg ELSE r.agw END AS rdir
  FROM r JOIN required_metrics q ON q.scope = 'loadgen'
    OR q.scope = 'tenant' OR (q.scope = 'open' AND NOT r.closed_loop)
@@ -256,13 +256,18 @@ WITH expected AS (
    OR (q.scope = 'gateway' AND r.kind <> 'direct')
    OR (q.scope = 'adaptive' AND r.kind <> 'direct' AND coalesce(r.edit, '') <> 'fifo')
    OR q.scope = r.bench
- CROSS JOIN LATERAL range(CASE WHEN q.tenant = '*' THEN coalesce(r.tenants, 0) ELSE 1 END) n(i)),
+ LEFT JOIN (SELECT DISTINCT rdir, tenant FROM allm WHERE component = 'loadgen' AND tenant <> '') n
+ ON q.tenant = '*' AND n.rdir = r.alg
+ WHERE q.tenant <> '*' OR n.tenant IS NOT NULL),
 finals AS (SELECT a.rdir, a.component, a.metric, a.tenant, a.outcome, a.value FROM allm a
  JOIN (SELECT rdir, max(flush_seq) AS last FROM allm GROUP BY rdir) f ON f.rdir = a.rdir AND f.last = a.flush_seq)
 SELECT e.dir, e.component || '.' || e.metric || '{' || e.tenant || ',' || e.outcome || '}' AS detail
 FROM expected e WHERE NOT EXISTS (
  SELECT 1 FROM finals f WHERE f.rdir = e.rdir AND f.component = e.component AND f.metric = e.metric
- AND f.tenant = e.tenant AND f.outcome = e.outcome AND f.value IS NOT NULL AND f.value >= 0);
+ AND f.tenant = e.tenant AND f.outcome = e.outcome AND f.value IS NOT NULL AND f.value >= 0)
+UNION ALL
+SELECT r.dir, 'tenant count ' || coalesce(u.tenants, 0) || ' differs from declared ' || r.tenants
+FROM r LEFT JOIN lg_tenant_sums u USING (dir) WHERE coalesce(u.tenants, 0) IS DISTINCT FROM r.tenants;
 
 CREATE OR REPLACE TABLE required_db AS SELECT * FROM (VALUES
  ('b1', 'backends_peak'), ('b1', 'max_connections'), ('b2h', 'calls_bench_hot'), ('b2z', 'calls_bench_kv')
@@ -282,7 +287,7 @@ WITH seen AS (SELECT rdir, metric FROM allh WHERE component = 'loadgen' AND tena
 SELECT r.dir, 'no histogram ' || h.metric AS detail
 FROM r CROSS JOIN (VALUES ('latency'), ('latency_from_send')) h(metric)
 LEFT JOIN seen s ON s.rdir = r.alg AND s.metric = h.metric
-WHERE (h.metric = 'latency' OR r.closed_loop) AND s.rdir IS NULL;
+WHERE r.bench <> 'soak' AND (h.metric = 'latency' OR r.closed_loop) AND s.rdir IS NULL;
 
 CREATE OR REPLACE VIEW checks AS
 SELECT r.bench, r.arm, r.rep, r.dir, 'required-input' AS reason, g.detail FROM r JOIN raw_input_gaps g ON g.rdir = r.alg OR g.rdir = r.agw OR g.rdir = r.adir

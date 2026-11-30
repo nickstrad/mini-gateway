@@ -955,6 +955,7 @@ func TestArbitrationMissingInputs(t *testing.T) {
 		{"invalid verdict", "DELETE FROM allh WHERE rdir IN (SELECT alg FROM r WHERE bench='b4' AND arm='tls-require');", "00-inputs.sql", "invalid-verdict"},
 		{"TLS off counter", "DELETE FROM allm WHERE component='wire' AND metric='client_tls_completed' AND rdir IN (SELECT agw FROM r WHERE client_tls='off');", "01-validity.sql", "required-input"},
 		{"unknown TLS", "UPDATE manifest SET client_tls='prefer' WHERE bench='b4';", "01-validity.sql", "manifest-domain"},
+		{"whole tenant in one run", "DELETE FROM allm WHERE component='loadgen' AND tenant='tenant0' AND rdir IN (SELECT alg FROM r WHERE bench='b4' AND arm='tls-off' AND rep=0);", "00-inputs.sql", "missing-input"},
 		{"tenant clamps", "DELETE FROM allm WHERE metric LIKE 'tenant_latency%clamped%';", "01-validity.sql", "required-input"},
 		{"adaptive limits", "DELETE FROM allm WHERE component='admission' AND metric IN ('limit_lowest','limit_ceiling','limit_decreases','limit_time_at_floor');", "01-validity.sql", "required-input"},
 		{"boolean", "UPDATE manifest SET closed_loop='yes';", "01-validity.sql", "manifest"},

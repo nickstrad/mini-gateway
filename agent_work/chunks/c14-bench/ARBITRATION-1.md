@@ -91,3 +91,16 @@ comparisons restricted to valid runs. Exact input diagnostics likewise survive a
 exclusion. `TestTheRecordedCampaignPassesEveryCheckAndMatchesItsGolden` (45.44 s) and
 `TestMissingHeadlineAndOverloadEvidenceFailsItsGate` (52.86 s) both pass with these
 changes (`gate-diagnostics.jsonl`).
+
+The full package run found two false rejections in the soak fixture. The reducer's
+`scripts/bench-archive.sh:32` explicitly omits soak histograms, since its claim is about
+levels; soak also rotates tenant names between segments. Required tenant metrics now
+use observed tenant names, with an independent declared-count check so deleting an
+entire tenant is still an input problem. The histogram requirement follows the reduced
+format and excludes soak. No archive was modified. A single-run whole-tenant deletion
+is retained as another regression (enough other runs remain to meet the minimum).
+
+The one complete main-archive report passes all checks over 264 runs; exported
+EVIDENCE.csv is byte-identical to the committed file (`final report exit 0`, `evidence
+cmp exit 0`). The soak-scope correction does not change those main-campaign inputs;
+the final export will also be compared after that correction.
