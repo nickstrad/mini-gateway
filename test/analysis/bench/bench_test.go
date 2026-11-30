@@ -967,6 +967,7 @@ func TestArbitrationMissingInputs(t *testing.T) {
 func TestArbitrationInputDomains(t *testing.T) {
 	c := recorded(t)
 	c.failClosed([]mutation{
+		{"one first-flush config missing", "DELETE FROM allm WHERE component='coalescer' AND metric='mode' AND rdir IN " + b4r0GW + " AND flush_seq=0;", "00-inputs.sql", "missing-input"},
 		{"CPU file rows", "DELETE FROM cpu;", "01-validity.sql", "required-input"},
 		{"NULL metric", "UPDATE allm SET value=NULL WHERE metric='tenant_latency_clamped_low';", "01-validity.sql", "required-input"},
 		{"NULL histogram", "UPDATE allh SET count=NULL WHERE metric='latency';", "01-validity.sql", "required-input"},

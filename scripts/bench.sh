@@ -167,6 +167,10 @@ else
   printf '%s\n' "$prov" | head -n 10 | sed 's/^/  /'
   fail=1
 fi
+if [ "$fail" -ne 0 ]; then
+  echo "VERDICT: FAIL"
+  exit 1
+fi
 gate "interleaving (10-interleave.sql)" "$sqldir/10-interleave.sql"
 gate "generator against proxy (11-generator-proxy.sql)" "$sqldir/11-generator-proxy.sql"
 gate "comparison arms (12-exact.sql)" "$sqldir/12-exact.sql"

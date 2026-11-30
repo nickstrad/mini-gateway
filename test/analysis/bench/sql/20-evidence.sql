@@ -3,6 +3,52 @@
 -- Columns: id, claim, number, unit, kind, conditions, arms, runs_valid, runs_total, spread, aa_floor, margin, verdict, run_dirs,
 -- confidence, source. Every column is filled ('n/a' where it does not apply).
 WITH
+invalid AS MATERIALIZED (SELECT * FROM main.invalid),
+valid AS MATERIALIZED (SELECT r.* FROM r WHERE NOT EXISTS (SELECT 1 FROM invalid i WHERE i.dir = r.dir)),
+arm_stats AS MATERIALIZED (
+SELECT v.bench, v.arm, rv.metric, count(*) AS runs_valid, median(rv.value) AS med, min(rv.value) AS lo, max(rv.value) AS hi,
+       quantile_cont(rv.value, 0.25) AS q25, quantile_cont(rv.value, 0.75) AS q75, max(rv.worst) AS worst_window
+FROM valid v JOIN run_values rv USING (dir) GROUP BY v.bench, v.arm, rv.metric
+),
+arm_runs AS MATERIALIZED (
+SELECT r.bench, r.arm, count(*) AS runs_total, count(*) FILTER (WHERE r.dir IN (SELECT dir FROM valid)) AS runs_valid
+FROM r GROUP BY r.bench, r.arm
+),
+floor AS MATERIALIZED (
+WITH stats AS MATERIALIZED (SELECT * FROM arm_stats)
+SELECT m.bench, m.metric, m.baseline_arm, m.aa_arm, x.med AS x, a.med AS x_aa, abs(a.med - x.med) AS floor,
+       abs(a.med - x.med) / nullif(x.med, 0) AS floor_ratio, x.runs_valid AS x_runs, a.runs_valid AS aa_runs,
+       x.lo AS x_lo, x.hi AS x_hi, a.lo AS aa_lo, a.hi AS aa_hi
+FROM (SELECT DISTINCT bench, metric, baseline_arm, aa_arm FROM margins WHERE direction <> 'none' AND bench IN (SELECT bench FROM r)) m
+LEFT JOIN stats x ON x.bench = m.bench AND x.arm = m.baseline_arm AND x.metric = m.metric
+LEFT JOIN stats a ON a.bench = m.bench AND a.arm = m.aa_arm AND a.metric = m.metric
+),
+verdicts AS MATERIALIZED (
+WITH stats AS MATERIALIZED (SELECT * FROM arm_stats)
+SELECT m.bench, m.metric, m.baseline_arm, m.aa_arm, m.candidate_arm, m.direction, m.margin_ratio, m.min_valid_runs, m.claim,
+  x.med AS x, a.med AS x_aa, y.med AS y, abs(a.med - x.med) AS floor, m.margin_ratio * x.med AS margin,
+  coalesce(x.runs_valid, 0) AS x_runs, coalesce(a.runs_valid, 0) AS aa_runs, coalesce(y.runs_valid, 0) AS y_runs,
+  y.med / nullif(x.med, 0) AS ratio, y.med - x.med AS diff,
+  x.lo AS x_lo, x.hi AS x_hi, y.lo AS y_lo, y.hi AS y_hi, a.lo AS aa_lo, a.hi AS aa_hi, x.worst_window AS x_worst, y.worst_window AS y_worst,
+  CASE
+    WHEN coalesce(x.runs_valid, 0) < m.min_valid_runs OR coalesce(y.runs_valid, 0) < m.min_valid_runs OR coalesce(a.runs_valid, 0) < m.min_valid_runs
+      THEN 'invalid'
+    WHEN NOT plant_on('ignore-floor') AND m.margin_ratio * x.med <= 2 * abs(a.med - x.med) THEN 'inconclusive'
+    WHEN abs(y.med - x.med) < m.margin_ratio * x.med THEN 'no difference'
+    WHEN m.direction = 'higher' AND y.med > x.med THEN 'in our favour'
+    WHEN m.direction = 'lower' AND y.med < x.med THEN 'in our favour'
+    WHEN m.direction = 'not-higher' AND y.med < x.med THEN 'in our favour'
+    ELSE 'against'
+  END AS verdict
+FROM (SELECT * FROM margins WHERE direction <> 'none' AND bench IN (SELECT bench FROM r)) m
+LEFT JOIN stats x ON x.bench = m.bench AND x.arm = m.baseline_arm AND x.metric = m.metric
+LEFT JOIN stats a ON a.bench = m.bench AND a.arm = m.aa_arm AND a.metric = m.metric
+LEFT JOIN stats y ON y.bench = m.bench AND y.arm = m.candidate_arm AND y.metric = m.metric
+),
+exact_stats AS MATERIALIZED (
+SELECT v.bench, v.arm, e.metric, count(*) AS runs_valid, min(e.value) AS lo, max(e.value) AS hi, median(e.value) AS med, max(e.value) - min(e.value) AS spread
+FROM valid v JOIN exact_values e USING (dir) GROUP BY v.bench, v.arm, e.metric
+),
 statement AS (SELECT * FROM (VALUES
   ('b1', 'kv point read, about 0.1 ms, below limit.threshold'), ('b2h', 'view over pg_sleep(0.2), above the default limit.threshold (raised to 2500ms)'),
   ('b2z', 'view over pg_sleep(0.01), below limit.threshold'), ('b3', 'flooder pg_sleep(0.02), quiet pg_sleep(0.01), below limit.threshold'),
@@ -131,7 +177,7 @@ validity_rows AS (
     (SELECT campaign FROM commit) || ':bench.csv' AS run_dirs, 'a count of rejected runs; high' AS confidence, '01-validity.sql' AS source
   FROM r LEFT JOIN invalid i USING (dir) GROUP BY r.bench, i.reason),
 calib AS (
-  SELECT regexp_extract(filename, '([^/]+)\.json$', 1) AS name, capacity::BIGINT AS capacity, calibration_id, stopped_by,
+  SELECT schema, regexp_extract(filename, '([^/]+)\.json$', 1) AS name, capacity::BIGINT AS capacity, calibration_id, stopped_by,
     len(steps) AS steps, conditions['extra.when'] AS when_, conditions['extra.target'] AS target
   FROM read_json(getvariable('root') || '/calibration/*.json', filename = true, format = 'auto',
     columns = {'schema': 'VARCHAR', 'calibration_id': 'VARCHAR', 'conditions': 'MAP(VARCHAR, VARCHAR)', 'steps': 'JSON[]', 'capacity': 'BIGINT', 'stopped_by': 'VARCHAR'})),
@@ -160,10 +206,20 @@ export_gaps AS (
  WHERE EXISTS (SELECT 1 FROM r WHERE phase = 'main') AND NOT EXISTS
    (SELECT 1 FROM calib c WHERE c.target = q.target AND c.when_ = q.when_ AND c.capacity > 0
      AND coalesce(c.calibration_id, '') <> '' AND coalesce(c.stopped_by, '') <> '' AND c.steps > 0)
+ UNION ALL SELECT 'malformed calibration ' || coalesce(name, '?') FROM calib
+ WHERE coalesce(schema, '') <> 'mini-gateway-calibration/1' OR coalesce(target, '') NOT IN ('calib', 'calib-slow')
+   OR coalesce(when_, '') NOT IN ('start', 'end') OR coalesce(capacity, 0) <= 0 OR coalesce(steps, 0) <= 0
+   OR NOT coalesce(regexp_full_match(calibration_id, 'sha256:[0-9a-f]{64}'), false)
+   OR coalesce(stopped_by, '') NOT IN ('max-rate','max-steps','rate','late','errors','p99','no-reply','conservation')
+ UNION ALL SELECT 'duplicate calibration pair ' || target || '/' || when_ FROM calib GROUP BY target, when_ HAVING count(*) > 1
+ UNION ALL SELECT 'unknown carried category ' || coalesce(id, '?') FROM carried
+ WHERE coalesce(kind, '') NOT IN ('measured-real-exact','measured-real-timed','simulated','derived','model','not-measured')
+   OR coalesce(verdict, '') NOT IN ('in our favour','against','no difference','inconclusive','invalid','exact','not measured')
+ UNION ALL SELECT 'duplicate carried id ' || coalesce(id, '?') FROM carried GROUP BY id HAVING count(*) > 1
  UNION ALL SELECT 'empty carried evidence' WHERE NOT EXISTS (SELECT 1 FROM carried)
  UNION ALL SELECT 'incomplete carried row ' || coalesce(id, '?') FROM carried
  WHERE list_contains([id, claim, number, unit, kind, conditions, arms, runs_valid, runs_total, spread, aa_floor, margin, verdict, run_dirs, confidence, source], '')
-   OR len(list_filter([id, claim, number, unit, kind, conditions, arms, runs_valid, runs_total, spread, aa_floor, margin, verdict, run_dirs, confidence, source], x -> x IS NULL)) > 0
+   OR len(list_filter([id, claim, number, unit, kind, conditions, arms, runs_valid, runs_total, spread, aa_floor, margin, verdict, run_dirs, confidence, source], lambda x: x IS NULL)) > 0
 )
 SELECT id, claim, number, unit, kind, conditions, arms, runs_valid, runs_total, spread, aa_floor, margin, verdict, run_dirs, confidence, source FROM campaign_rows
 UNION ALL

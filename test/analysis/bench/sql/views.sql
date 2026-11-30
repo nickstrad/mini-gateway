@@ -632,16 +632,28 @@ FROM r GROUP BY bench
 HAVING count(*) FILTER (WHERE try_cast(order_seed AS BIGINT) IS NULL) > 0 OR (count(DISTINCT arm) > 1 AND count(DISTINCT order_seed) > 1);
 
 CREATE OR REPLACE VIEW problems AS
+WITH bad AS MATERIALIZED (SELECT * FROM invalid),
+good AS MATERIALIZED (SELECT r.* FROM r WHERE NOT EXISTS (SELECT 1 FROM bad WHERE bad.dir = r.dir)),
+counts AS MATERIALIZED (
+ SELECT r.bench, r.arm, count(*) AS runs_total, count(*) FILTER (WHERE g.dir IS NOT NULL) AS runs_valid
+ FROM r LEFT JOIN good g USING (dir) GROUP BY r.bench, r.arm),
+measured AS MATERIALIZED (SELECT rv.* FROM run_values rv JOIN good USING (dir)),
+missing_verdict AS (
+ SELECT DISTINCT m.bench, m.candidate_arm, m.metric FROM margins m
+ CROSS JOIN LATERAL (SELECT unnest([m.baseline_arm, m.aa_arm, m.candidate_arm]) AS arm) a
+ LEFT JOIN (SELECT bench, arm, metric, count(*) AS n FROM measured GROUP BY bench, arm, metric) c
+ ON c.bench = m.bench AND c.arm = a.arm AND c.metric = m.metric
+ WHERE m.direction <> 'none' AND m.bench IN (SELECT bench FROM r) AND coalesce(c.n, 0) < m.min_valid_runs)
 SELECT 'margins-domain' AS problem, coalesce(bench, '') AS bench, coalesce(candidate_arm, '') AS arm, 'missing or unknown margins value' AS detail
 FROM margins WHERE coalesce(bench,'') = '' OR coalesce(metric,'') = '' OR coalesce(baseline_arm,'') = '' OR coalesce(aa_arm,'') = ''
  OR coalesce(candidate_arm,'') = '' OR coalesce(direction,'') NOT IN ('none','higher','lower','not-higher')
  OR metric NOT IN ('levels','p50_ns','p99_ns','quiet_p99_ns','reconnect_p50_ns','reconnect_p99_ns','statement_p50_ns','goodput_per_s')
- OR margin_ratio IS NULL OR NOT isfinite(margin_ratio) OR margin_ratio < 0 OR min_valid_runs IS NULL OR min_valid_runs < 1
+ OR coalesce(claim, '') = '' OR margin_ratio IS NULL OR NOT isfinite(margin_ratio) OR margin_ratio < 0 OR min_valid_runs IS NULL OR min_valid_runs < 1
  OR window_ns IS NULL OR window_ns <= 0 OR foreign_avg_mc IS NULL OR foreign_window_mc IS NULL
 UNION ALL
-SELECT 'missing-input' AS problem, bench, arm, reason || ': ' || coalesce(detail, 'missing') AS detail FROM invalid WHERE reason IN ('required-input', 'manifest-domain', 'manifest')
+SELECT 'missing-input' AS problem, bench, arm, reason || ': ' || coalesce(detail, 'missing') AS detail FROM bad WHERE reason IN ('required-input', 'manifest-domain', 'manifest', 'loadgen-metrics-missing', 'gateway-metrics-missing', 'loadgen-run-missing', 'gateway-run-missing', 'gateway-config-missing', 'gateway-config', 'tls')
 UNION ALL
-SELECT 'invalid-verdict' AS problem, bench, candidate_arm AS arm, 'insufficient measured runs for ' || metric AS detail FROM verdicts WHERE verdict = 'invalid'
+SELECT 'invalid-verdict' AS problem, bench, candidate_arm AS arm, 'insufficient measured runs for ' || metric AS detail FROM missing_verdict
 UNION ALL
 SELECT 'missing-arm' AS problem, m.bench, a.arm, 'margins row ' || m.metric || ' names arm ' || a.arm || ' and the manifest has no run of it' AS detail
 FROM margins m CROSS JOIN LATERAL (SELECT unnest([m.baseline_arm, m.aa_arm, m.candidate_arm]) AS arm) a
@@ -651,7 +663,7 @@ SELECT 'too-few-valid', m.bench, a.arm, a.arm || ' has ' || coalesce(n.runs_vali
        || m.min_valid_runs
 FROM (SELECT bench, max(min_valid_runs) AS min_valid_runs, list_distinct(flatten(list([baseline_arm, aa_arm, candidate_arm]))) AS arms FROM margins GROUP BY bench) m
 CROSS JOIN LATERAL (SELECT unnest(m.arms) AS arm) a
-LEFT JOIN arm_runs n ON n.bench = m.bench AND n.arm = a.arm
+LEFT JOIN counts n ON n.bench = m.bench AND n.arm = a.arm
 WHERE m.bench IN (SELECT bench FROM r) AND EXISTS (SELECT 1 FROM r WHERE r.bench = m.bench AND r.arm = a.arm) AND coalesce(n.runs_valid, 0) < m.min_valid_runs
 UNION ALL
 SELECT 'run-dir-missing', r.bench, r.arm, r.dir || ' is named in the manifest and has no files'
@@ -659,7 +671,7 @@ FROM r WHERE r.adir NOT IN (SELECT adir FROM cpu) AND r.adir NOT IN (SELECT adir
 UNION ALL
 SELECT 'no-metric-rows', m.bench, m.baseline_arm, 'no valid run of ' || m.bench || ' has a value for ' || m.metric
 FROM (SELECT DISTINCT bench, metric, baseline_arm FROM margins WHERE direction <> 'none') m
-WHERE m.bench IN (SELECT bench FROM r) AND NOT EXISTS (SELECT 1 FROM run_values v JOIN valid USING (dir) WHERE v.bench = m.bench AND v.metric = m.metric)
+WHERE m.bench IN (SELECT bench FROM r) AND NOT EXISTS (SELECT 1 FROM measured v WHERE v.bench = m.bench AND v.metric = m.metric)
 UNION ALL
 SELECT 'margins-not-declared', r.bench, r.arm, r.dir || ' (main campaign) records ' || CASE WHEN r.margins_commit = '' THEN 'no margins commit'
        ELSE 'margins commit ' || r.margins_commit || ', not a 40-digit hexadecimal commit id' END
@@ -681,7 +693,7 @@ FROM r WHERE bench IN (SELECT bench FROM r WHERE client_tls = 'require') GROUP B
 HAVING count(DISTINCT key_type) FILTER (WHERE key_type <> '') <> 1 OR count(*) FILTER (WHERE key_type = '') > 0
 UNION ALL
 SELECT 'exact-value-missing', v.bench, v.arm, v.dir || ' has no value for ' || q.metric
-FROM valid v JOIN required_exact q ON q.bench = v.bench AND (q.kind = '' OR q.kind = v.kind OR (q.kind = 'gateway' AND v.kind <> 'direct')
+FROM good v JOIN required_exact q ON q.bench = v.bench AND (q.kind = '' OR q.kind = v.kind OR (q.kind = 'gateway' AND v.kind <> 'direct')
   OR (q.kind = 'refused' AND coalesce((SELECT refused FROM lg_totals t WHERE t.dir = v.dir), 0) > 0))
 WHERE NOT EXISTS (SELECT 1 FROM exact_values e WHERE e.dir = v.dir AND e.metric = q.metric)
 UNION ALL

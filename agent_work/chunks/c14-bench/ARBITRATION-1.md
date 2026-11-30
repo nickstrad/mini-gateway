@@ -63,3 +63,24 @@ The main archive check also completes successfully: `check-main2.log` contains
 `late,1`, `rate,1`, and the problems header with no rows (exit 0). Recorded data was
 not modified. A later simplification replaces the last-flush window scan with a
 max-flush join, preserving the same final-row requirement.
+
+## Planning and diagnostic follow-up
+
+The broader end-to-end run exposed further DuckDB expansion failures: the damaged
+report returned nonzero but `00-inputs.sql` crashed instead of returning its diagnostic,
+and the missing-calibration export exhausted its 1 GB test cap. The first full package
+run was therefore interrupted (only this run's recorded process tree was stopped).
+`problems` now shares materialized invalid/valid/measured relations and checks the same
+per-arm sample-count condition that makes a verdict invalid. The evidence export shares
+validity and statistics within its query. Both focused regression tests pass after this
+change (`plan-repair2.log`, 57.879 s). No cap was raised.
+
+The report now stops before rendering/exporting tables if input or provenance validation
+fails. Missing first-flush configuration is also a problem even if enough other runs
+remain valid. Calibration schema/categories/duplicates and carried categories/duplicates
+are checked as export inputs.
+
+The corrected independent MINOR reproduction uses the old `09-overload.sql` from
+08bd13b over the fixture after deleting process.goroutines observations: it returns
+three `goroutines-after-load` rows with NULL detail (`minor-before.log`: 3). The retained
+regression checks the repaired rows contain `missing`.
