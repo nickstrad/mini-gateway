@@ -332,11 +332,40 @@ Tier R arms (`test/e2e/c15_tierr_test.go`): 4 clients × 50 statements per arm, 
 failed in every arm, equal to the control; pushes = delivered + failures + in flight in the final
 flush; graceful stop bound `DrainBound` (31 s) + `FinalPushBound` (2 s) + 5 s margin
 (`tierRDrainMargin`), measured 0.05–2.06 s before the one-attempt change; second signal exits
-within 1 s (measured 6 ms).
+within 1 s (measured 6 ms). The 503 arm first asserted exactly `pushes + 1` requests at the
+receiver; under load one regular push can start between the final collect and the final export, so
+the derived range is `pushes + 1 … pushes + 2` (fixed in `64b8822`).
 
 ## Gate
 
-GATE-PENDING
+`scripts/gate.sh c15-otlp`, build stage, clean tree at `5010653`, nothing else running:
+**overall pass, counts_for_landing true**, 10:01–12:34 UTC (about 2 h 33 min).
+
+| Stage | Result | Time |
+| --- | --- | --- |
+| G0 (tools, gofmt, build, vet, tools-vet, tools-test, tidy) | pass | 9 s |
+| G1 (detlint 34 patterns, importlint, boundlint, paniccheck) | pass | 9 s |
+| G2 comments | pass | 1 s |
+| G3 unit / counted / race | pass | 892 s / 1 s / 114 s |
+| G4 markers / sweep (200 seeds) | pass | 1 s / 1,781 s |
+| G5 fuzz (24 targets) | pass | 553 s |
+| G6 tier R | pass | 482 s |
+| G7 csv (5,891 run directories, 140 scenarios with SQL) | pass | 5,563 s |
+| G8 gen-docs | pass | 45 s |
+| G9 site | pass | 4 s |
+| G10 extra | pass | 26 s |
+
+Chunk 15's share: G3 adds the core (about 20–100 s under load, mostly the catalog equality
+test; 4 rounds under `-short`), the runner, shell and tier S tests (about 5 s), the comparator and
+script tests (about 2 s); G6 adds `TestTierROTLP…` (about 25 s); G10 26 s.
+
+An earlier full run (at `37ab2d7`, stopped by me before its end) was red: in G3, chunk 1's
+promoted determinism tests (fixed by Deviations 6); in G6, my 503 arm's exact request count (fixed;
+see the tier R paragraph); and in G6/G7, chunk 6's `TestTierRDatabaseKilled` once ("a reply cut
+mid-way must end in a closed connection without an end marker: … last [E:ERROR:08007 ZI]") with
+its `tierr-db-killed/faults.sql`. That run had chunk 14's landing gate and my chain run running
+beside it. I touched nothing on that path, and the test passed in my whole tier R run and in this
+green gate. Load-sensitive, recorded for the orchestrator.
 
 ## Shared files touched
 
