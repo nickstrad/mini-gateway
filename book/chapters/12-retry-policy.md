@@ -12,7 +12,7 @@ This chapter adds an explicit, budgeted retry policy behind the engine's `RetryP
 - [`internal/obs/retrysrc/retrysrc.go`](../../internal/obs/retrysrc/retrysrc.go) and [`internal/obs/enginesrc/enginesrc.go`](../../internal/obs/enginesrc/enginesrc.go): exports component `retry` budget counters and engine retry lifecycle metrics ([`docs/csv-schema.md`](../../docs/csv-schema.md)) without altering health rules.
 - [`test/e2e/c12_retry.go`](../../test/e2e/c12_retry.go), [`test/e2e/c12_relay.go`](../../test/e2e/c12_relay.go), [`test/e2e/c12_client.go`](../../test/e2e/c12_client.go), [`test/e2e/c12_retry_test.go`](../../test/e2e/c12_retry_test.go), [`test/e2e/c12_c09_join_test.go`](../../test/e2e/c12_c09_join_test.go), [`test/e2e/c12_tierr_test.go`](../../test/e2e/c12_tierr_test.go), and eight SQL assertions under `test/analysis/`: tier S storm, no-double-apply kill sweep, weighted-fairness storm, planted-bug canaries, and tier R storm against live Postgres 17.
 
-**What lives in its own chapter.** The adaptive concurrency limit and per-tenant rate gate, the sharing of identical in-flight reads, and three-instance fleet measurements are described in their own chapters.
+**What lives in its own chapter.** The adaptive concurrency limit and per-tenant rate gate ([Chapter 10](10-adaptive-limit.md)), the sharing of identical in-flight reads ([Chapter 11](11-coalescer.md)), and three-instance fleet measurements ([Chapter 13](13-fleet-and-drain.md)) are described in their own chapters.
 
 ---
 
