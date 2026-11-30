@@ -92,6 +92,8 @@ func (b *benchFlags) shape(f *flags, p *loadgen.Plan) error {
 			return err
 		}
 		p.Noisy = n
+		// Derive -tenants and -rate from -noisy unless the caller set them explicitly,
+		// so explicit mismatches still fail Plan.Validate instead of being silently overwritten.
 		if !b.set["tenants"] {
 			p.Tenants, f.tenants = len(loads), len(loads)
 		}

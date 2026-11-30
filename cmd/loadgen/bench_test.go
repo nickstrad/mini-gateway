@@ -11,6 +11,8 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/loadgen/loadgentest"
 )
 
+// TestThePlanOutputOfSimpleAndErrorsIsByteIdentical proves -plan output for
+// simple and errors profiles matches the pre-existing golden files byte for byte.
 func TestThePlanOutputOfSimpleAndErrorsIsByteIdentical(t *testing.T) {
 	for _, c := range []struct {
 		golden string
@@ -30,6 +32,8 @@ func TestThePlanOutputOfSimpleAndErrorsIsByteIdentical(t *testing.T) {
 	}
 }
 
+// TestTheBenchmarkProfilesPlanFromTheirFlags proves zipf, noisy, and storm plan
+// from CLI flags and reject invalid flag combinations with exitUsage.
 func TestTheBenchmarkProfilesPlanFromTheirFlags(t *testing.T) {
 	code, out, errs := runCmd(t, "-plan", "5", "-seed", "1", "-profile", "zipf", "-zipf-exponent", "1100", "-keys", "200", "-read-from", "bench_kv")
 	if code != exitOK || !strings.Contains(out, "zipf s=1.100 over 200 keys") || !strings.Contains(out, "SELECT v FROM bench_kv WHERE k = 'k") {
@@ -60,6 +64,8 @@ func TestTheBenchmarkProfilesPlanFromTheirFlags(t *testing.T) {
 	}
 }
 
+// TestTheSummaryJSONAndTheRunNamesAreWritten proves -summary-json emits one
+// JSON line with per-tenant counts and applies explicit -scenario/-arm/-run-id names.
 func TestTheSummaryJSONAndTheRunNamesAreWritten(t *testing.T) {
 	f := loadgentest.Start(t, loadgentest.Options{})
 	dir := t.TempDir()
@@ -85,6 +91,8 @@ func TestTheSummaryJSONAndTheRunNamesAreWritten(t *testing.T) {
 	}
 }
 
+// TestCalibrateWritesAFileWhoseIDMatchesItsContent proves -calibrate writes a
+// verifiable calibration file containing recorded extra conditions and capacity.
 func TestCalibrateWritesAFileWhoseIDMatchesItsContent(t *testing.T) {
 	if testing.Short() {
 		t.Skip("calibration steps take seconds")
