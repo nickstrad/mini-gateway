@@ -100,9 +100,9 @@ func (e *Engine) enqueue(c *client) {
 	}
 	c.phase = cpQueued
 	e.waiting[req.id] = c
-	e.snap.Queued.Add(1)
 	e.t.arm(&c.queueT, e.retryClamp(req, e.after(e.cfg.Timeouts.QueueWait)), tQueueWait, c, nil)
 	e.queueTouched()
+	e.snap.Queued.Add(1)
 	if !attempted {
 		e.dispatch()
 	}

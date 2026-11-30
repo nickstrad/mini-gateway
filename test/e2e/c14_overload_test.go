@@ -39,10 +39,7 @@ const (
 
 var overloadTolerance = LevelTolerance{Goroutines: overloadClients / 2, HeapInuse: 16 << 20, OpenFDs: 8}
 
-const (
-	overloadBaselineTolerance = 4
-	engineQueuedPushSlack     = 1
-)
+const overloadBaselineTolerance = 4
 
 func overloadCapacity() int64 { return overloadConns * 1_000_000 / overloadSleepUs }
 
@@ -227,8 +224,8 @@ func waitLoadStart(t *testing.T, admin string, before obs.InstanceSnapshot) time
 func checkQueueBound(s obs.InstanceSnapshot) []string {
 	none := obs.Labels{}
 	var out []string
-	if peak, capacity := s.Value(obs.ComponentEngine, "requests_queued_peak", none), s.Value(obs.ComponentEngine, "queue_capacity", none); peak > capacity+engineQueuedPushSlack || peak < 1 {
-		out = append(out, "engine requests_queued_peak "+itoa64(peak)+" against queue_capacity "+itoa64(capacity)+" + "+itoa64(engineQueuedPushSlack))
+	if peak, capacity := s.Value(obs.ComponentEngine, "requests_queued_peak", none), s.Value(obs.ComponentEngine, "queue_capacity", none); peak > capacity || peak < 1 {
+		out = append(out, "engine requests_queued_peak "+itoa64(peak)+" against queue_capacity "+itoa64(capacity))
 	}
 	if peak, capacity := s.Value(obs.ComponentAdmission, "queued_peak", none), s.Value(obs.ComponentAdmission, "capacity", none); peak > capacity || peak < capacity {
 		out = append(out, "admission queued_peak "+itoa64(peak)+" against capacity "+itoa64(capacity)+": above it, or the queue never filled")
