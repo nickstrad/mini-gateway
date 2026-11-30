@@ -15,6 +15,7 @@ allow ^scripts/obs-chain\.sh$
 allow ^scripts/\.not-built/obs-chain$
 allow ^scripts/c15_[^/]*_test\.go$
 allow ^test/e2e/c15_
+allow ^test/e2e/testdata/obs-chain/
 allow ^test/e2e/(realtier|realenv)\.go$
 allow ^test/analysis/obs-chain/
 allow ^tools/lint-rules/(imports|det-packages|race-packages|shell-packages)\.txt$

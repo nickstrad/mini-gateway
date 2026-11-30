@@ -82,3 +82,16 @@ load:
 
 run-down:
 	@deploy/dev/down.sh
+
+# The OTLP leg (deploy/obs-dev/, PLAN.md section 7.9): an OpenTelemetry Collector and a Prometheus
+# that scrapes it. `make run-up OTLP=1` starts the gateway with the push on and this pair instead of
+# deploy/dev's Prometheus; `make run-down` removes both.
+#   make obs-up      start the pair, wait until Prometheus scrapes the Collector, print the URLs
+#   make obs-down    remove the pair's containers, network and volumes
+# Settings (project, ports 4318 and 9090): deploy/obs-dev/env.sh. The chain check: scripts/obs-chain.sh.
+.PHONY: obs-up obs-down
+obs-up:
+	@deploy/obs-dev/up.sh
+
+obs-down:
+	@deploy/obs-dev/down.sh

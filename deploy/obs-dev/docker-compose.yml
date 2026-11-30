@@ -1,0 +1,28 @@
+# The Collector and Prometheus leg of the OTLP chain (make obs-up / make obs-down; scripts/obs-chain.sh
+# runs its own project). The gateway runs on the host and pushes to 127.0.0.1:${MG_OBS_OTLP_PORT}.
+# Every published port is on 127.0.0.1; Prometheus data is tmpfs, so `down -v` leaves nothing.
+# Images are pinned by version and digest (images.lock).
+name: ${MG_OBS_PROJECT:-mg-obs-dev}
+services:
+  otelcol:
+    image: otel/opentelemetry-collector-contrib:0.145.0@sha256:a7343f01869071ea3f4c5e1e97df1bb1b3c4d5c77247db80e053a80b9df530c4
+    container_name: ${MG_OBS_PROJECT:-mg-obs-dev}-otelcol
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./otelcol.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "127.0.0.1:${MG_OBS_OTLP_PORT:-4318}:4318"
+  prometheus:
+    image: prom/prometheus:v3.9.1@sha256:1f0f50f06acaceb0f5670d2c8a658a599affe7b0d8e78b898c1035653849a702
+    container_name: ${MG_OBS_PROJECT:-mg-obs-dev}-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=2h
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    tmpfs:
+      - /prometheus:uid=65534,gid=65534
+    ports:
+      - "127.0.0.1:${MG_OBS_PROM_PORT:-9090}:9090"
+    depends_on: [otelcol]

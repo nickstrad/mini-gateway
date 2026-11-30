@@ -105,30 +105,23 @@ var plant plants
 func (e *Exporter) Export(s obs.InstanceSnapshot) error {
 	e.mu.Lock()
 	err := e.core.Export(s)
-	e.mu.Unlock()
 	if plant.syncSend {
 		e.pushInline()
 	}
+	e.mu.Unlock()
 	e.signal()
 	return err
 }
 
 func (e *Exporter) pushInline() {
 	for {
-		e.mu.Lock()
 		act := e.core.Next(e.clock())
-		e.mu.Unlock()
 		switch act.Kind {
 		case otlp.ActEncode:
-			payload := act.Job.Encode()
-			e.mu.Lock()
-			e.core.Encoded(act.ID, payload)
-			e.mu.Unlock()
+			e.core.Encoded(act.ID, act.Job.Encode())
 		case otlp.ActSend:
 			r := e.push(act)
-			e.mu.Lock()
 			_ = e.core.Done(act.ID, e.clock(), r)
-			e.mu.Unlock()
 		default:
 			return
 		}

@@ -141,13 +141,20 @@ func TestExportReturnsAtOnceWhateverTheReceiverDoes(t *testing.T) {
 func TestTheSyncSendPlantBlocksExport(t *testing.T) {
 	defer setPlant("sync-send")()
 	synctest.Test(t, func(t *testing.T) {
-		r := newRig(t, hang, time.Second)
+		s, reg := obstest.FixtureSnapshot(t)
+		e, err := New(Config{Endpoint: "http://collector.test/v1/metrics", Interval: time.Second, Instance: "gw-1", Registry: reg,
+			Transport: &fakeRT{behave: hang}})
+		if err != nil {
+			t.Fatal(err)
+		}
 		start := time.Now()
-		_ = r.publish()
+		_ = e.Export(s)
 		if time.Since(start) == 0 {
 			t.Fatal("with a synchronous send Export still returned at once; the test could not fail")
 		}
-		r.close(context.Background())
+		if err := e.Close(context.Background()); err != nil {
+			t.Fatal(err)
+		}
 	})
 }
 
