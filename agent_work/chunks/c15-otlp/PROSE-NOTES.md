@@ -27,3 +27,31 @@
 - `go test -count=1 -timeout 2m ./cmd/mini-gateway/` (ok)
 - `go test -count=1 -timeout 2m -run '^TestObsChain' ./scripts/` (ok, stubbed)
 - `astdiff` (`tools/detlint/cmd/astdiff`) against pre-prose commit `83619e7` (clean: AST identical across all Go files)
+
+## Run B — chapter and pages
+
+### What was written
+
+1. `book/chapters/15-otlp-exporter.md`, `book/manifest.json`, `book/index.md` (`70847e8`): wrote Chapter 15 ("Adding an exporter without touching a component"), set chapter 15 to `live` in `book/manifest.json`, and added chapter 15 to the live-chapters summary in `book/index.md`. Covered the mechanical no-component-changed checks (`imports.txt`, `TestOnlyTheRunnerTheShellCmdAndTestsImportNetHTTP`, `allowed-paths.txt`, `TestEveryBaseDeclarationIsUnchangedAndAdditionsAreUnderObs`), design choices and alternatives turned down, configuration (`obs.otlp.*`, `omitzero`), off-engine export and bounds, supersession and retry policy, hand-written OTLP/HTTP JSON encoding, HTTP runner and bounded shutdown, 15 `obs` self-metrics, the `deploy/obs-dev/` walkthrough and recorded `scripts/obs-chain.sh` result (45 of 45 checks), non-Docker test suites with real run outputs, and all stated limits.
+2. `docs/knowledge/otlp-chain.md` and `README.md` (`19086cf`): rewrote `docs/knowledge/otlp-chain.md` in Clarity rewrite mode preserving every fact, constant, path, command, image version, and caveat; updated `README.md` with the Chunk 15 summary line, Chapter 15 in both live-chapter lists, `make obs-up` / `make obs-down` and `make run-up OTLP=1` under the local stack section, and `scripts/obs-chain.sh` under tests and tools.
+
+### Claims narrowed or left out
+
+- **Prometheus-vs-CSV equality narrowed to `|value| <= 2^53`:** stated as a software limit (Prometheus stores `float64` samples; `CompareChain` rejects any run with a larger magnitude on either side).
+- **Collector outage vs. health:** stated explicitly as a limit that a Collector outage of any length does not flip `obs.CollectorRule()` to `degraded` because `PushTimeout <= interval/2` causes supersession before `QueueCap` fills, and supersession is counted rather than returned as an `Export` error; outages surface in `obs.otlp_push_failures` and `obs.otlp_snapshots_dropped{reason=superseded}`.
+- **Histogram `_sum`:** stated precisely as exposed by the pinned Collector with value `0` beside each histogram's `_count` (the adapter sends no `sum`), checked by `CompareChain`.
+- **Container commands not re-run:** per brief instructions, `make obs-up`, `make obs-down`, `make run-up OTLP=1`, `make run-down`, and `scripts/obs-chain.sh` were not started in this run; timings and outputs are quoted directly from the recorded clean-clone run in `NOTES.md` and the recorded chain run in `agent_work/chunks/c15-otlp/obs-chain/summary.md`.
+- **No making-of prose:** review rounds, adversarial passes, repair rounds, and agent/seat history were omitted from the chapter and reader-facing pages.
+- **No `.go` files changed:** left all Go source and test files untouched from Run A.
+
+### Commands run
+
+- `go test -v -count=1 -timeout 60s -run '^(TestBothRoutesCarryTheSameSeriesOverTheWholeCatalog|TestExportAllocatesOnlyTheSlotUpdateAndOneCopy|TestTheOTLPTenantFoldSaturatesLikePromtext|TestCloseNeverRetriesNorWaitsOnABackoff|TestTheQueueByteCapDropsTheOldestEncoded|TestASequenceNotAboveTheLastDeliveredIsNeverSent|TestOnlyTheRunnerTheShellCmdAndTestsImportNetHTTP)$' ./internal/obs/otlp/` (pass, 20.022s)
+- `go test -v -count=1 -timeout 60s -run '^(TestAClientStatementAndThePublishesKeepTheirTimeWhileTheReceiverHangs|TestTheSyncSendPlantMakesTheStatementLateAndStallsPublishing)$' ./internal/shell/` (pass, 0.137s)
+- `go test -v -count=1 -timeout 60s -run '^TestEveryBaseDeclarationIsUnchangedAndAdditionsAreUnderObs$' ./internal/obs/catalog/` (pass, 0.012s)
+- `go test -v -count=1 -timeout 60s -run '^(TestEveryChainRuleFailsOnAMutation|TestOTLPLeavesTheSimulatedDataPathUntouched|TestChargingTheReceiverDelayToTheEngineChangesTheDigests)$' ./test/e2e/` (pass, 4.388s)
+- `go test -v -count=1 -timeout 60s -run '^(TestCloseDuringABackoffNeitherRetriesNorWaits|TestAReplyThatIsNotAJSONObjectIsGarbage|TestAClosedStopStartsNoRequest|TestACancelledStopStartsNoRequestBehindAHangingOne)$' ./internal/shell/otlphttp/` (pass, 0.026s)
+- `scripts/site.sh /tmp/opencode/c15-site` (built 34 pages; `book/15-otlp-exporter.html` built and listed in `pages.txt` and `book/index.html`)
+- `gofmt -l internal test cmd scripts` (empty)
+- `go build ./...` (exit 0)
+- `go vet ./internal/... ./cmd/... ./test/...` (exit 0)
