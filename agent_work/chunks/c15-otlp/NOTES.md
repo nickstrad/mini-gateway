@@ -275,11 +275,57 @@ missing result exit 1, TERM cleanup). The CSV side counts a bucket at bound B wh
 
 ## The chain check
 
-RESULT-PENDING
+Run once on the final code, detached, clean tree, commit `cf7e68f`:
+`RUN_DIR=/tmp/zgw-c15/runs/chain RESULT=/tmp/zgw-c15/runs/chain-result.json scripts/obs-chain.sh`
+→ exit 0, `VERDICT: PASS (45 checks, 61 s)`. Started 06:44:07Z, ended 06:44:54Z (test 47 s). Load
+3.25/5.99/6.31 at start, 3.04/5.41/6.09 at end. Images: contrib
+`0.145.0@sha256:a7343f01…df530c4`, Prometheus `v3.9.1@sha256:1f0f50f0…849a702` (equal to
+`deploy/obs-dev/images.lock`). Recorded: `agent_work/chunks/c15-otlp/obs-chain/result.json` and
+`summary.md` (every check with observed and expected values).
+
+| F | Check | Observed (expected) |
+| --- | --- | --- |
+| F1 | one instance: untenanted counters / labelled-tenant counters / `other` / gauges | 608 / 512 / 16 / 585 series equal (all); 32 labelled tenants (32) |
+| F2 | histograms per bound, `le` numeric | 720 series equal (720) |
+| F3 | three instances, each equal; fleet merge by rule vs `obs.Merge` | per instance 1,567 / 1,521 / 1,521 series equal; fleet 608 + 640 + 669 + 846 series equal, 40 labelled tenants |
+| F4 | Collector stopped 6 s then paused 4 s | 2,600 of 2,600 served, 0 errors, 0 late beyond 2 s; failures+drops 0 → 18 across the stop, failures 15 → 20 across the pause; health ok in 102 of 102 samples |
+| F5 | after the Collector returns | final push in Prometheus 6 ms after the stop with `obs.publishes` 131 (131); all F1–F3 comparisons at the end |
+| req. 7 | config took effect | adapters 4, `export_errors{reason=otlp}` row present, `otlp_interval` 1 s, 26 offered over 25 s (24–28) |
+| join | both directions, fail closed | 2,441 Prometheus series = 2,441 from the CSV; differences listed: 40 `_sum` series (0) |
+
+The probe before it (the fork's own runs, not recorded) and a second run from the clean clone
+(below) also passed.
 
 ## One command from a clean checkout (F6)
 
-F6-PENDING
+`git clone` of the branch into `/tmp/zgw-c15/clean`, each command once:
+
+| Command | Exit | Time |
+| --- | --- | --- |
+| `make obs-up` | 0 | 7.4 s |
+| `make obs-down` | 0 | 1.9 s |
+| `make run-up OTLP=1` (default ports) | 2 | 11.7 s: `127.0.0.1:55432` was taken at that moment by another process on vm-1; `run-up` took its stack down itself |
+| `make run-down` after that failed `run-up` | 0 | 0.6 s |
+| `make run-up OTLP=1` with the documented overrides (`MG_DEV_PROJECT=mg-c15f6`, `MG_DEV_*_PORT`, `MG_OBS_*_PORT`, `MG_DEV_DIR`) | 0 | 14.3 s; printed the URLs, Prometheus fed by the push |
+| `make run-down` | 0 | 3.2 s |
+| `scripts/obs-chain.sh` | 0 | 70 s, PASS 45 checks |
+
+Afterwards `docker ps -a`, `docker network ls`, `docker volume ls` filtered by `mg-dev`,
+`mg-obs`, `mg-c15f6`, `mg-obs-chain`: empty. `TestTierRRunTargetsUpLoadDown` (OTLP unset) passed
+in the whole tier R run.
+
+## Tier R whole
+
+`RUN_DIR=/tmp/zgw-c15/runs/tier-r scripts/tier-r.sh` once, detached, on `cf7e68f`'s code: exit 0
+(chunk 15's two `TestTierROTLP…` tests about 25 s of it). `scripts/csv-assert.sh` over that
+directory alone: every tier R scenario's SQL green; its 123 failures are all "scenario has SQL
+files but no run" for the sweep's scenarios, which the gate supplies as a second root.
+
+Tier R arms (`test/e2e/c15_tierr_test.go`): 4 clients × 50 statements per arm, served 200 with 0
+failed in every arm, equal to the control; pushes = delivered + failures + in flight in the final
+flush; graceful stop bound `DrainBound` (31 s) + `FinalPushBound` (2 s) + 5 s margin
+(`tierRDrainMargin`), measured 0.05–2.06 s before the one-attempt change; second signal exits
+within 1 s (measured 6 ms).
 
 ## Gate
 
