@@ -1,0 +1,6 @@
+{
+  "command": "go test -json -count=1 -timeout 150s ./agent_work/adversarial/c15-otlp/...",
+  "ADV_LONG": "0",
+  "exit": 1,
+  "seconds": 5.965
+}
