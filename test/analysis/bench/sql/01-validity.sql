@@ -4,4 +4,7 @@
 --   run.csv of both run directories; cpu.csv
 -- The invalid runs and why: each row is one run and one failed rule (a run can fail several). Invalid runs are dropped from every
 -- median and counted per arm in 02-arms.sql.
-SELECT bench, arm, rep, reason, detail, dir FROM invalid ORDER BY bench, arm, rep, reason;
+SELECT bench, arm, rep, reason, detail, dir FROM invalid
+UNION ALL
+SELECT '', '', -1, 'empty-manifest', 'bench.csv names no run', '' WHERE NOT EXISTS (SELECT 1 FROM r)
+ORDER BY bench, arm, rep, reason;

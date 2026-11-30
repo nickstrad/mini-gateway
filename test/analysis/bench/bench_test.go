@@ -119,6 +119,17 @@ b4,p99_ns,tls-off,tls-off-aa,tls-require,not-higher,2.0,2,1000000000,2500,3000,c
 b5,levels,overload,overload,overload,none,0,2,1000000000,2500,3000,levels only
 `
 
+func withMargin(bench, metric, candidate, row string) string {
+	var out []string
+	for _, l := range strings.SplitAfter(baseMargins, "\n") {
+		if strings.HasPrefix(l, bench+","+metric+",") && strings.Split(l, ",")[4] == candidate {
+			continue
+		}
+		out = append(out, l)
+	}
+	return strings.Join(out, "") + row + "\n"
+}
+
 func (c *campaign) setMargins(rows string) {
 	c.t.Helper()
 	p := filepath.Join(c.t.TempDir(), "margins.csv")
@@ -139,6 +150,81 @@ const markerPrefix = "=== "
 
 func (c *campaign) queries(files ...string) map[string][][]string {
 	c.t.Helper()
+	var body strings.Builder
+	for _, f := range files {
+		fmt.Fprintf(&body, "\nSELECT '%s%s' AS marker;\n%s", markerPrefix, f, c.file(f))
+	}
+	return c.script(body.String())
+}
+
+func (c *campaign) file(name string) string {
+	c.t.Helper()
+	b, err := os.ReadFile(sqlFile(name))
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return string(b)
+}
+
+type mutation struct {
+	name, sql, file, want string
+}
+
+func (c *campaign) check(m mutation) string {
+	if strings.HasPrefix(m.file, "SELECT") {
+		return m.file
+	}
+	return c.file(m.file)
+}
+
+func (c *campaign) mutated(cases []mutation) map[string][][]string {
+	c.t.Helper()
+	var body strings.Builder
+	for _, m := range cases {
+		fmt.Fprintf(&body, "\nBEGIN TRANSACTION;\n%s\nSELECT '%s%s' AS marker;\n%s\nROLLBACK;\n", m.sql, markerPrefix, m.name, c.check(m))
+	}
+	return c.script(body.String())
+}
+
+func (c *campaign) failClosed(cases []mutation) {
+	c.t.Helper()
+	var baseline []mutation
+	for _, m := range cases {
+		if !slices.ContainsFunc(baseline, func(b mutation) bool { return b.file == m.file }) {
+			baseline = append(baseline, mutation{name: "baseline " + strconv.Itoa(len(baseline)), file: m.file})
+		}
+	}
+	got := c.mutated(append(baseline, cases...))
+	for _, b := range baseline {
+		for _, m := range cases {
+			if m.file == b.file && containsCell(got[b.name], m.want) {
+				c.t.Fatalf("%s already holds %q before any mutation: %v", b.file, m.want, got[b.name])
+			}
+		}
+	}
+	for _, m := range cases {
+		if !containsCell(got[m.name], m.want) {
+			c.t.Errorf("%s: %s returned no row holding %q (fails open): %v", m.name, m.file, m.want, got[m.name])
+		}
+	}
+}
+
+func containsCell(rows [][]string, want string) bool {
+	for i, r := range rows {
+		if i == 0 {
+			continue
+		}
+		for _, v := range r {
+			if strings.Contains(v, want) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (c *campaign) script(body string) map[string][][]string {
+	c.t.Helper()
 	views, err := os.ReadFile(sqlFile("views.sql"))
 	if err != nil {
 		c.t.Fatal(err)
@@ -154,25 +240,18 @@ func (c *campaign) queries(files ...string) map[string][][]string {
 		fmt.Fprintf(&in, "SET VARIABLE plant = '%s';\n", c.plant)
 	}
 	in.Write(views)
-	for _, f := range files {
-		body, err := os.ReadFile(sqlFile(f))
-		if err != nil {
-			c.t.Fatal(err)
-		}
-		fmt.Fprintf(&in, "\nSELECT '%s%s' AS marker;\n", markerPrefix, f)
-		in.Write(body)
-	}
+	in.WriteString(body)
 	cmd := exec.Command(duckdbPath(), "-batch", "-bail", "-csv", ":memory:")
 	cmd.Stdin = strings.NewReader(in.String())
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		c.t.Fatalf("%v: duckdb: %v\n%s", files, err, out)
+		c.t.Fatalf("duckdb: %v\n%s", err, out)
 	}
 	r := csv.NewReader(bytes.NewReader(out))
 	r.FieldsPerRecord = -1
 	recs, err := r.ReadAll()
 	if err != nil {
-		c.t.Fatalf("%v: %v\n%s", files, err, out)
+		c.t.Fatalf("%v\n%s", err, out)
 	}
 	res := map[string][][]string{}
 	cur := ""
@@ -391,7 +470,7 @@ func TestAPlantedDifferenceAboveTheMarginIsFound(t *testing.T) {
 	if v := c.verdict("b4", "p50_ns", "tls-require"); v["verdict"] != "against" {
 		t.Fatalf("a 4x planted latency with a 0.5 margin: %v", v)
 	}
-	c.setMargins(baseMargins + "b4,p50_ns,tls-off,tls-off-aa,tls-require,higher,0.5,2,1000000000,2500,3000,planted higher\n")
+	c.setMargins(withMargin("b4", "p50_ns", "tls-require", "b4,p50_ns,tls-off,tls-off-aa,tls-require,higher,0.5,2,1000000000,2500,3000,planted higher"))
 	if v := c.verdict("b4", "p50_ns", "tls-require"); v["verdict"] != "in our favour" {
 		t.Fatalf("the same difference declared higher: %v", v)
 	}
@@ -402,7 +481,7 @@ func TestADifferenceBelowTheFloorIsInconclusiveAndTheFloorCanaryMissesIt(t *test
 	c := recorded(t)
 	c.scaleLatency("b4", "tls-off-aa", 1500)
 	c.scaleLatency("b4", "tls-require", 1100)
-	c.setMargins(baseMargins + "b4,p50_ns,tls-off,tls-off-aa,tls-require,higher,0.2,2,1000000000,2500,3000,below the floor\n")
+	c.setMargins(withMargin("b4", "p50_ns", "tls-require", "b4,p50_ns,tls-off,tls-off-aa,tls-require,higher,0.2,2,1000000000,2500,3000,below the floor"))
 	if v := c.verdict("b4", "p50_ns", "tls-require"); v["verdict"] != "inconclusive" {
 		t.Fatalf("a 10%% difference against a 50%% floor and a 20%% margin: %v", v)
 	}
@@ -567,13 +646,13 @@ func TestTheWarmUpIsExcludedAndItsCanaryChangesTheWindows(t *testing.T) {
 func TestComparisonArmsMustFailWithTheMechanismRemoved(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
-	c.editCSV(filepath.Join(c.run("b1", "direct", 0)["dir"], "db.csv"), func(h, r []string) []string {
+	c.editCSV(filepath.Join(c.run("b1", "direct", 1)["dir"], "db.csv"), func(h, r []string) []string {
 		if r[0] == "backends_peak" {
 			r[1] = "16"
 		}
 		return r
 	})
-	if rows := c.query("12-exact.sql"); len(rows) < 2 || rows[1][0] != "direct-within-pool" {
+	if rows := c.query("12-exact.sql"); !containsCell(rows, "direct-within-pool") {
 		t.Fatalf("a direct arm within the pool passed: %v", rows)
 	}
 	d := recorded(t)
@@ -583,7 +662,7 @@ func TestComparisonArmsMustFailWithTheMechanismRemoved(t *testing.T) {
 		}
 		return r
 	})
-	if rows := d.query("12-exact.sql"); len(rows) < 2 || rows[1][0] != "proxy-above-pool" {
+	if rows := d.query("12-exact.sql"); !containsCell(rows, "proxy-above-pool") {
 		t.Fatalf("a proxy arm above its pool passed: %v", rows)
 	}
 	e := recorded(t)
@@ -593,7 +672,7 @@ func TestComparisonArmsMustFailWithTheMechanismRemoved(t *testing.T) {
 		}
 		return r
 	})
-	if rows := e.query("12-exact.sql"); len(rows) < 2 || rows[1][0] != "off-not-one-read-per-request" {
+	if rows := e.query("12-exact.sql"); !containsCell(rows, "off-not-one-read-per-request") {
 		t.Fatalf("a coalescer-off arm that shared reads passed: %v", rows)
 	}
 }
@@ -601,10 +680,23 @@ func TestComparisonArmsMustFailWithTheMechanismRemoved(t *testing.T) {
 func TestTheGeneratorAgainstProxyJoinCanFail(t *testing.T) {
 	t.Parallel()
 	c := recorded(t)
-	c.finalLG(c.run("b4", "tls-off", 0), "sent", func(v int64) int64 { return v + 5 })
-	c.finalLG(c.run("b4", "tls-off", 0), "completed", func(v int64) int64 { return v })
-	if rows := c.query("11-generator-proxy.sql"); len(rows) < 2 && len(c.invalidReasons(c.run("b4", "tls-off", 0)["dir"])) == 0 {
-		t.Fatal("five sends the gateway never received passed both the join and the validity rules")
+	run := "(SELECT agw FROM r WHERE bench = 'b4' AND arm = 'tls-off' AND rep = 0)"
+	lose := "UPDATE allm SET value = value - 5 WHERE rdir = " + run + " AND component = 'engine' AND tenant = '' " +
+		"AND metric IN ('requests_received', 'requests_accepted', 'requests_completed') " +
+		"AND flush_seq = (SELECT max(flush_seq) FROM allm WHERE rdir = " + run + ");"
+	got := c.mutated([]mutation{
+		{name: "validity", sql: lose, file: "SELECT reason FROM invalid WHERE dir = 'runs/b4/tls-off/r0';"},
+		{name: "join", sql: lose, file: "11-generator-proxy.sql"},
+		{name: "clean", file: "11-generator-proxy.sql"},
+	})
+	if rows := got["validity"]; len(rows) > 1 {
+		t.Fatalf("five requests the gateway never received broke a validity rule, so the join is not what catches them: %v", rows)
+	}
+	if !containsCell(got["join"], "unexplained-difference") {
+		t.Fatalf("five sends the gateway never received, with both sides conserving, passed the generator against proxy join: %v", got["join"])
+	}
+	if rows := got["clean"]; len(rows) > 1 {
+		t.Fatalf("the unmutated campaign fails the join: %v", rows)
 	}
 }
 
@@ -694,7 +786,7 @@ func TestTheEvidenceExportHasEveryColumnFilled(t *testing.T) {
 	if len(rows) < 2 || !slices.Equal(rows[0], want) {
 		t.Fatalf("evidence header %v", rows[0])
 	}
-	kinds := []string{"measured-real-exact", "measured-real-timed", "simulated", "derived", "model"}
+	kinds := []string{"measured-real-exact", "measured-real-timed", "simulated", "derived", "model", "not-measured"}
 	verdicts := []string{"in our favour", "against", "no difference", "inconclusive", "invalid", "exact", "not measured"}
 	ids := map[string]bool{}
 	for _, r := range rows[1:] {
@@ -710,5 +802,148 @@ func TestTheEvidenceExportHasEveryColumnFilled(t *testing.T) {
 		if !slices.Contains(kinds, r[4]) || !slices.Contains(verdicts, r[12]) {
 			t.Fatalf("row %s: kind %q verdict %q", r[0], r[4], r[12])
 		}
+	}
+}
+
+const (
+	b5r0LG    = "(SELECT alg FROM r WHERE bench = 'b5' AND rep = 0)"
+	b4r0GW    = "(SELECT agw FROM r WHERE dir = 'runs/b4/tls-off/r0')"
+	b4LG      = "(SELECT alg FROM r WHERE bench = 'b4')"
+	b5GW      = "(SELECT agw FROM r WHERE bench = 'b5')"
+	invalidQ  = "SELECT reason || ': ' || detail AS problem FROM invalid;"
+	lastFlush = "flush_seq = (SELECT max(flush_seq) FROM allm a WHERE a.rdir = allm.rdir)"
+)
+
+func TestEveryGateFailsClosedOnAnEmptyManifest(t *testing.T) {
+	t.Parallel()
+	c := recorded(t)
+	var cases []mutation
+	for _, f := range []string{"00-inputs.sql", "01-validity.sql", "09-overload.sql", "10-interleave.sql", "14-soak.sql"} {
+		cases = append(cases, mutation{name: "empty manifest " + f, sql: "DELETE FROM manifest;", file: f, want: "bench.csv names no run"})
+	}
+	for _, f := range []string{"11-generator-proxy.sql", "12-exact.sql"} {
+		cases = append(cases, mutation{name: "empty manifest " + f, sql: "DELETE FROM manifest;", file: f, want: "empty-manifest"})
+	}
+	c.failClosed(cases)
+}
+
+func TestMissingLoadToolAndGatewayEvidenceInvalidatesTheRun(t *testing.T) {
+	t.Parallel()
+	c := recorded(t)
+	c.failClosed([]mutation{
+		{name: "no load tool rows", sql: "DELETE FROM allm WHERE component = 'loadgen' AND rdir = " + b5r0LG + ";", file: invalidQ,
+			want: "loadgen-metrics-missing: no load tool metric rows"},
+		{name: "no load tool rows at all", sql: "DELETE FROM allm WHERE component = 'loadgen';", file: "SELECT bench, arm, rep FROM r WHERE dir NOT IN (SELECT dir FROM invalid) UNION ALL SELECT 'every run invalid', '', -1 WHERE NOT EXISTS (SELECT 1 FROM valid);",
+			want: "every run invalid"},
+		{name: "no target rate", sql: "DELETE FROM allm WHERE metric = 'target_rate';", file: invalidQ, want: "loadgen-config: target rate ?"},
+		{name: "no sent", sql: "DELETE FROM allm WHERE component = 'loadgen' AND metric = 'sent';", file: invalidQ, want: "no value for sent"},
+		{name: "an outcome row missing", sql: "DELETE FROM allm WHERE component = 'loadgen' AND metric = 'completed' AND outcome = 'lost' AND rdir IN " + b4LG + ";",
+			file: invalidQ, want: "completed{ok,refused,db-error,lost}"},
+		{name: "no clamp counters", sql: "DELETE FROM allm WHERE metric LIKE 'latency%clamped%' AND rdir IN " + b4LG + ";", file: invalidQ, want: "latency_clamped_*"},
+		{name: "a sample above the histogram", sql: "UPDATE allm SET value = 3 WHERE metric = 'latency_clamped_high' AND rdir IN " + b4LG + " AND " + lastFlush + ";",
+			file: invalidQ, want: "latency-out-of-range"},
+		{name: "the quiet tenant successes missing", sql: "DELETE FROM allm WHERE metric = 'tenant_completed' AND tenant = 'tenant1';", file: invalidQ,
+			want: "loadgen-conservation: tenants"},
+		{name: "tenant refusals above the total", sql: "UPDATE allm SET value = value + 99999 WHERE metric = 'tenant_completed' AND outcome = 'refused';",
+			file: invalidQ, want: "loadgen-conservation: tenants"},
+		{name: "the flooder refusals missing", sql: "DELETE FROM allm WHERE metric = 'tenant_completed' AND tenant = 'tenant0' AND outcome = 'refused';",
+			file: invalidQ, want: "loadgen-conservation: tenants"},
+		{name: "a gateway counter missing", sql: "DELETE FROM allm WHERE rdir = " + b4r0GW + " AND metric = 'requests_shed';", file: invalidQ,
+			want: "gateway-metrics-missing: no value for requests_shed"},
+		{name: "no gateway rows", sql: "DELETE FROM allm WHERE rdir = " + b4r0GW + ";", file: invalidQ, want: "gateway-metrics-missing: no gateway metric rows"},
+		{name: "an unknown 10 s foreign CPU", sql: "UPDATE manifest SET foreign_max10_mc = 'x' WHERE dir = 'runs/b4/tls-off/r0';", file: invalidQ, want: "foreign-cpu"},
+		{name: "a manifest value missing", sql: "UPDATE manifest SET pool = '' WHERE dir = 'runs/b4/tls-off/r1';", file: invalidQ, want: "manifest: no value for pool"},
+		{name: "a queue rule that did not take effect", sql: "UPDATE manifest SET queue_rule = 'control-law' WHERE dir = 'runs/b4/tls-off/r2';", file: invalidQ,
+			want: "gateway-config"},
+	})
+}
+
+func TestMissingHeadlineAndOverloadEvidenceFailsItsGate(t *testing.T) {
+	t.Parallel()
+	c := recorded(t)
+	direct := "(SELECT alg FROM r WHERE bench = 'b1' AND arm = 'direct')"
+	c.failClosed([]mutation{
+		{name: "no backends", sql: "DELETE FROM db WHERE key = 'backends_peak';", file: "12-exact.sql", want: "backends-missing"},
+		{name: "no hot reads", sql: "DELETE FROM db WHERE key = 'calls_bench_hot';", file: "12-exact.sql", want: "hot-reads-missing"},
+		{name: "no hot reads in the inputs", sql: "DELETE FROM db WHERE key = 'calls_bench_hot';", file: "00-inputs.sql", want: "has no value for hot_reads"},
+		{name: "the direct arm refuses nobody", sql: "UPDATE allm SET value = 0 WHERE metric = 'connect_failures' AND rdir IN " + direct +
+			"; UPDATE allm SET value = 500 WHERE metric = 'conns_open' AND rdir IN " + direct + ";", file: "12-exact.sql", want: "direct-refused-nobody"},
+		{name: "no max_connections", sql: "DELETE FROM db WHERE key = 'max_connections';", file: "12-exact.sql", want: "no-max-connections"},
+		{name: "no goroutine gauge", sql: "DELETE FROM allm WHERE component = 'process' AND metric = 'goroutines' AND rdir IN " + b5GW + ";",
+			file: "09-overload.sql", want: "missing-point"},
+		{name: "no process gauges", sql: "DELETE FROM allm WHERE component = 'process';", file: "09-overload.sql", want: "missing-point"},
+		{name: "no admission peak", sql: "DELETE FROM allm WHERE component = 'admission' AND metric = 'queued_peak';", file: "09-overload.sql",
+			want: "admission-above-capacity"},
+		{name: "no engine queue gauges", sql: "DELETE FROM allm WHERE component = 'engine' AND metric IN ('requests_queued_peak', 'queue_capacity');",
+			file: "09-overload.sql", want: "queue-above-capacity"},
+		{name: "a campaign measured after the fix", sql: "UPDATE manifest SET campaign = 'main-20261201T000000Z';", file: "09-overload.sql",
+			want: "257 > 256"},
+		{name: "two above the capacity before the fix", sql: "UPDATE allm SET value = 258 WHERE metric = 'requests_queued_peak' AND rdir IN " + b5GW + ";",
+			file: "09-overload.sql", want: "258 > 256"},
+		{name: "no requests received", sql: "DELETE FROM allm WHERE component = 'engine' AND metric = 'requests_received';", file: "11-generator-proxy.sql",
+			want: "missing-input"},
+		{name: "no sent", sql: "DELETE FROM allm WHERE component = 'loadgen' AND metric = 'sent';", file: "11-generator-proxy.sql", want: "missing-input"},
+		{name: "an unknown arm kind", sql: "UPDATE manifest SET kind = 'other' WHERE dir = 'runs/b4/tls-off/r0';", file: "11-generator-proxy.sql",
+			want: "unknown-kind"},
+	})
+}
+
+func TestHostileManifestAndMarginsValuesFailTheInputs(t *testing.T) {
+	t.Parallel()
+	c := recorded(t)
+	c.failClosed([]mutation{
+		{name: "not a commit", sql: "UPDATE manifest SET margins_commit = 'this-is-not-a-commit';", file: "00-inputs.sql", want: "not a 40-digit"},
+		{name: "the zero commit", sql: "UPDATE manifest SET margins_commit = repeat('0', 40) WHERE rep = '0';", file: "00-inputs.sql", want: "margins commits"},
+		{name: "no commit", sql: "UPDATE manifest SET margins_commit = NULL WHERE rep = '1';", file: "00-inputs.sql", want: "records no margins commit"},
+		{name: "no order seed", sql: "UPDATE manifest SET order_seed = '';", file: "00-inputs.sql", want: "order seed"},
+		{name: "no order seed in the interleaving", sql: "UPDATE manifest SET order_seed = 'x' WHERE dir = 'runs/b4/tls-off/r0';", file: "10-interleave.sql",
+			want: "order seed"},
+		{name: "two order seeds", sql: "UPDATE manifest SET order_seed = '7' WHERE dir = 'runs/b4/tls-off/r0';", file: "10-interleave.sql", want: "order seed"},
+		{name: "two key types", sql: "UPDATE manifest SET key_type = CASE WHEN rep = '0' THEN 'RSA-2048' ELSE key_type END WHERE bench = 'b4';",
+			file: "00-inputs.sql", want: "key-type"},
+		{name: "a duplicate margins row", sql: "INSERT INTO margins SELECT * FROM margins WHERE bench = 'b4' AND metric = 'p50_ns';", file: "00-inputs.sql",
+			want: "duplicate-margins"},
+		{name: "a row without a directory", sql: "UPDATE manifest SET dir = NULL WHERE dir = 'runs/b4/tls-off/r0';", file: "00-inputs.sql", want: "no-dir"},
+	})
+}
+
+func TestTheSoakFailsClosedOnMissingGaugesAndRuns(t *testing.T) {
+	t.Parallel()
+	heavy(t)
+	c := &campaign{t: t, dir: extract(t, "soak.tar.gz")}
+	c.setMargins("soak,levels,segment,segment,segment,none,0,1,1000000000,2500,3000,levels only\n")
+	c.failClosed([]mutation{
+		{name: "no fd gauge", sql: "DELETE FROM allm WHERE component = 'process' AND metric = 'open_fds';", file: "14-soak.sql", want: "missing-point"},
+		{name: "no churn counter", sql: "DELETE FROM allm WHERE metric = 'tenants_removed';", file: "14-soak.sql", want: "no-churn"},
+		{name: "no soak run", sql: "UPDATE manifest SET bench = 'other';", file: "14-soak.sql", want: "no-soak-run"},
+		{name: "no valid segment", sql: "DELETE FROM allm WHERE component = 'loadgen';", file: "14-soak.sql", want: "no-valid-segment"},
+	})
+}
+
+func TestGoodputIsMeasuredWithoutAWarmUpAndItsWindowIsRequired(t *testing.T) {
+	t.Parallel()
+	c := recorded(t)
+	got := c.mutated([]mutation{
+		{name: "goodput", sql: "UPDATE manifest SET warmup_ns = '0' WHERE bench = 'b4';",
+			file: "SELECT 'b4 goodput runs ' || count(*) AS n FROM run_values WHERE metric = 'goodput_per_s' AND bench = 'b4';"},
+		{name: "windowed", file: "SELECT bench FROM windowed_benches ORDER BY bench;"},
+	})
+	if !containsCell(got["goodput"], "b4 goodput runs 9") {
+		t.Fatalf("b4 run without a warm-up lost its goodput values: %v", got["goodput"])
+	}
+	if !containsCell(got["windowed"], "b1") {
+		t.Fatalf("b1's only margins metric is goodput and b1 is not checked for a window: %v", got["windowed"])
+	}
+	if reasons := c.invalidReasons("runs/b1/direct/r0"); !slices.Contains(reasons, "no-window") {
+		t.Fatalf("the fixture's b1 direct rep 0 has one flush after its warm-up and no window, and is valid: %v", reasons)
+	}
+}
+
+func TestADuplicateMarginsRowIsAnInputProblem(t *testing.T) {
+	t.Parallel()
+	c := recorded(t)
+	c.setMargins(baseMargins + "b4,p50_ns,tls-off,tls-off-aa,tls-require,higher,0.5,2,1000000000,2500,3000,the same comparison twice\n")
+	if p := c.problems(); !slices.Contains(p, "duplicate-margins:tls-require") {
+		t.Fatalf("two margins rows for one comparison: %v", p)
 	}
 }

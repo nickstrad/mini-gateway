@@ -1,5 +1,6 @@
 == 01-validity.sql
 bench,arm,rep,reason,detail,dir
+b1,direct,0,no-window,no flush between the warm-up and the end of the run,runs/b1/direct/r0
 == 02-arms.sql
 bench,arm,metric,runs_valid,runs_total,median,min,max,q25,q75,worst_window
 b1,direct,goodput_per_s,2,3,222,222,223,222,223,223
@@ -35,21 +36,21 @@ b4,p50_ns,tls-off,tls-require,not-higher,no difference,1425408,1818624,1.276,393
 b4,p99_ns,tls-off,tls-require,not-higher,no difference,16121856,22282240,1.382,6160384,32243712,917504,3,3,3,15138816,20185088,16646144,442499072,20185088,442499072,client TLS adds less than twice the p99
 == 05-h1.sql
 arm,metric,runs_valid,median,min,max,spread
-direct,backends_peak,3,196,196,196,0
+direct,backends_peak,2,196,196,196,0
 proxy,backends_peak,3,4,3,4,1
 proxy-aa,backends_peak,3,3,3,3,0
-direct,connected,3,196,196,196,0
+direct,connected,2,196,196,196,0
 proxy,connected,3,500,500,500,0
 proxy-aa,connected,3,500,500,500,0
 direct,goodput_per_s,2,222,222,223,1
 proxy,goodput_per_s,3,222,222,223,1
 proxy-aa,goodput_per_s,3,222,222,222,0
-direct,ok,3,669,669,669,0
+direct,ok,2,669,669,669,0
 proxy,ok,3,669,669,669,0
 proxy-aa,ok,3,669,669,669,0
 proxy,pool_peak,3,4,3,4,1
 proxy-aa,pool_peak,3,3,3,3,0
-direct,refused_at_connect,3,304,304,304,0
+direct,refused_at_connect,2,304,304,304,0
 proxy,refused_at_connect,3,0,0,0,0
 proxy-aa,refused_at_connect,3,0,0,0,0
 == 06-h2.sql
