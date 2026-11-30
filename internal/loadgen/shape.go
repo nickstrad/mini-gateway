@@ -2,6 +2,7 @@ package loadgen
 
 import (
 	"fmt"
+	"hash/fnv"
 	"slices"
 	"sort"
 	"strconv"
@@ -46,6 +47,9 @@ func NewZipfTable(milli int64, weights []uint64) (*ZipfTable, error) {
 		if w == 0 || (k > 0 && w > weights[k-1]) {
 			return nil, fmt.Errorf("%w: zipf weight %d of key %d is zero or above the key before it", ErrPlan, w, k+1)
 		}
+		if total+w < total {
+			return nil, fmt.Errorf("%w: zipf weights overflow: their cumulative sum passes the uint64 limit %d at key %d", ErrPlan, ^uint64(0), k+1)
+		}
 		total += w
 		cum[k] = total
 	}
@@ -66,6 +70,17 @@ func (z *ZipfTable) Weight(k int64) uint64 {
 		return z.cum[0]
 	}
 	return z.cum[k-1] - z.cum[k-2]
+}
+
+func (z *ZipfTable) weightsDigest() string {
+	h := fnv.New64a()
+	var buf []byte
+	for _, c := range z.cum {
+		buf = strconv.AppendUint(buf[:0], c, 10)
+		buf = append(buf, ',')
+		_, _ = h.Write(buf)
+	}
+	return strconv.FormatUint(h.Sum64(), 16)
 }
 
 func (z *ZipfTable) draw(u uint64) int64 {
@@ -296,7 +311,7 @@ func (p Plan) shapeFingerprint() string {
 		b.WriteString(" read_from=" + p.ReadFrom)
 	}
 	if p.Zipf != nil {
-		b.WriteString(" zipf=" + strconv.FormatInt(p.Zipf.milli, 10))
+		b.WriteString(" zipf=" + strconv.FormatInt(p.Zipf.milli, 10) + " zipf_weights=" + p.Zipf.weightsDigest())
 	}
 	if p.Noisy != nil {
 		b.WriteString(" noisy=" + p.Noisy.String())

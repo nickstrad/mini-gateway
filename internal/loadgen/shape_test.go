@@ -503,3 +503,40 @@ func TestTheStormIsClosedLoopAndMeasuresFromTheCycleStart(t *testing.T) {
 		t.Fatalf("latency from cycle start %+v, from send %+v (want about 42 ms and 2 ms)", l, fs)
 	}
 }
+
+func TestZipfTableRefusesWeightsWhoseSumOverflows(t *testing.T) {
+	for _, w := range [][]uint64{{1 << 63, 1 << 63}, {math.MaxUint64, 1}, {math.MaxUint64, math.MaxUint64, 2}} {
+		z, err := loadgen.NewZipfTable(1100, w)
+		if !errors.Is(err, loadgen.ErrPlan) || !strings.Contains(err.Error(), "overflow") {
+			t.Fatalf("weights %v: table %v error %v, want an ErrPlan naming the overflow", w, z, err)
+		}
+	}
+	for _, w := range [][]uint64{{math.MaxUint64}, {1 << 63, 1<<63 - 1}} {
+		z, err := loadgen.NewZipfTable(1100, w)
+		if err != nil || z.Total() != math.MaxUint64 {
+			t.Fatalf("weights %v summing to exactly the largest uint64: %v %v", w, z, err)
+		}
+	}
+}
+
+func TestZipfFingerprintCoversTheTableWeights(t *testing.T) {
+	table := func(w ...uint64) *loadgen.ZipfTable {
+		z, err := loadgen.NewZipfTable(1100, w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return z
+	}
+	a := loadgen.Plan{Seed: 5, Rate: 37, DurationNs: sec, Tenants: 1, Keys: 2, Profile: loadgen.ProfileZipf, Zipf: table(100, 1)}
+	b, same := a, a
+	b.Zipf, same.Zipf = table(100, 99), table(100, 1)
+	if a.Fingerprint() == b.Fingerprint() {
+		t.Fatalf("tables [100 1] and [100 99] share the fingerprint %s", a.Fingerprint())
+	}
+	if a.Fingerprint() != same.Fingerprint() {
+		t.Fatalf("two builds of one table fingerprint %s and %s", a.Fingerprint(), same.Fingerprint())
+	}
+	if strings.Contains(a.Fingerprint(), " ") {
+		t.Fatalf("fingerprint %q", a.Fingerprint())
+	}
+}
