@@ -471,7 +471,7 @@ func (q *Queues) fairAccount(now Time) {
 // database lease. It returns false if no Fair dispatcher is attached or
 // MaxLeases would be exceeded.
 func (q *Queues) LeaseStart(now Time, tenant string) bool {
-	q.advance(now)
+	q.stepDue(now)
 	if q.fair == nil {
 		return false
 	}
@@ -481,7 +481,7 @@ func (q *Queues) LeaseStart(now Time, tenant string) bool {
 // LeaseEnd advances time to now and records that one lease held by tenant ended,
 // removing tenant's dispatcher state when its in-flight count reaches zero.
 func (q *Queues) LeaseEnd(now Time, tenant string) bool {
-	q.advance(now)
+	q.stepDue(now)
 	if q.fair == nil {
 		return false
 	}

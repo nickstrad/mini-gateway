@@ -203,6 +203,11 @@ func (q *Queues) Sweep(now Time) { q.advance(now) }
 // instant ("time passes before the event") so rule state transitions and drop
 // timestamps match waking on each timer individually.
 func (q *Queues) advance(now Time) {
+	q.stepDue(now)
+	q.step(now)
+}
+
+func (q *Queues) stepDue(now Time) {
 	q.lastPop.ok = false
 	// Account time at floor on queue sweeps even when no statement signals arrive.
 	q.LimitAccount(now)
@@ -211,7 +216,6 @@ func (q *Queues) advance(now Time) {
 		if at == 0 || at > now {
 			// Account fairness durations before any sweep or eviction changes who is active.
 			q.fairAccount(now)
-			q.step(now)
 			return
 		}
 		q.fairAccount(at)
@@ -219,7 +223,6 @@ func (q *Queues) advance(now Time) {
 	}
 	q.c.capped++
 	q.fairAccount(now)
-	q.step(now)
 }
 
 func (q *Queues) step(now Time) {
