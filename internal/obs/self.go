@@ -115,8 +115,8 @@ func otlpMetrics() []MetricDesc {
 		GaugeDesc(MetricOTLPQueueDepth, 0, "Snapshots waiting in the OTLP push queue, the one in flight not counted."),
 		GaugeDesc(MetricOTLPInFlight, 0, "OTLP push requests in flight: 0 or 1."),
 		GaugeDesc(MetricOTLPQueueBytes, 0, "Encoded bytes held by the OTLP push queue, the push in flight included.").WithUnit(UnitBytes),
-		GaugeDesc(MetricOTLPLastLatency, 0, "Duration of the latest finished OTLP push attempt.").WithUnit(UnitNs),
-		GaugeDesc(MetricOTLPInterval, 0, "The configured OTLP push interval; 0 when no OTLP adapter is attached.").WithUnit(UnitNs),
+		HighWaterDesc(MetricOTLPLastLatency, 0, "Duration of the latest finished OTLP push attempt.").WithUnit(UnitNs),
+		HighWaterDesc(MetricOTLPInterval, 0, "The configured OTLP push interval; 0 when no OTLP adapter is attached.").WithUnit(UnitNs),
 		GaugeDesc(MetricOTLPTenantsTracked, 0, "Tenants that hold a tenant label value in the OTLP adapter."),
 	}
 }
