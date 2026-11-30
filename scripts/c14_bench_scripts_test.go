@@ -247,6 +247,7 @@ func TestBenchProvenanceChecksTheMarginsCommitAgainstGit(t *testing.T) {
 // TestArbitrationExternalMargins proves bench-provenance.sh rejects an external
 // margins file whose contents differ from the committed margins_commit.
 func TestArbitrationExternalMargins(t *testing.T) {
+	needsGitAndDuckDB(t)
 	m := filepath.Join(t.TempDir(), "margins.csv")
 	b, err := os.ReadFile(filepath.Join(repo(t), "test", "analysis", "bench", "margins.csv"))
 	if err != nil {
@@ -266,6 +267,7 @@ func TestArbitrationExternalMargins(t *testing.T) {
 // TestArbitrationExternalDeclaredMarginsPass proves bench-provenance.sh accepts
 // an external copy whose contents match the committed margins_commit byte for byte.
 func TestArbitrationExternalDeclaredMarginsPass(t *testing.T) {
+	needsGitAndDuckDB(t)
 	m := filepath.Join(t.TempDir(), "margins.csv")
 	b, err := os.ReadFile(filepath.Join(repo(t), "test", "analysis", "bench", "margins.csv"))
 	if err != nil {
@@ -277,5 +279,19 @@ func TestArbitrationExternalDeclaredMarginsPass(t *testing.T) {
 	r := runBenchArgs(t, "bench-provenance.sh", []string{provenanceCampaign(t, "main,b4,"+declaredMargins+",1795979603000000000"), m})
 	if r.code != 0 {
 		t.Fatalf("unchanged external copy rejected: %s", r.out)
+	}
+}
+
+// needsGitAndDuckDB skips a test of bench-provenance.sh on a machine without git or
+// DuckDB (GitHub's runner has no DuckDB); the landing gate on vm-1 has both and runs it.
+func needsGitAndDuckDB(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	if _, err := exec.LookPath("duckdb"); err != nil {
+		if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), ".local", "bin", "duckdb")); err != nil {
+			t.Skip("duckdb not installed")
+		}
 	}
 }
