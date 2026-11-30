@@ -2,7 +2,7 @@
   "schema": "mini-gateway/obs-chain-result",
   "version": 1,
   "status": "pass",
-  "commit": "cf7e68fbc82f9093ad53e8e0b12fe1342a2903c3",
+  "commit": "49e0140d1ac5a1ebafd54ed78e4c24f19c7fec85",
   "tree_clean": true,
   "images": {
     "refs": [
@@ -14,11 +14,11 @@
       "prom/prometheus@sha256:1f0f50f06acaceb0f5670d2c8a658a599affe7b0d8e78b898c1035653849a702"
     ]
   },
-  "started": "2026-11-30T06:44:07Z",
-  "ended": "2026-11-30T06:44:54Z",
-  "duration_s": 47,
-  "load_start": "3.25 5.99 6.31",
-  "load_end": "3.04 5.41 6.09",
+  "started": "2026-11-30T07:34:36Z",
+  "ended": "2026-11-30T07:35:35Z",
+  "duration_s": 59,
+  "load_start": "12.70 11.18 10.12",
+  "load_end": "19.10 13.43 11.00",
   "scenario": {
     "fleet_instances": 3,
     "fleet_load": "8s",
@@ -50,18 +50,18 @@
     "zero histogram series in Prometheus for histograms with no samples (the CSV flush has no rows for them)"
   ],
   "timings": {
-    "fleet_stop": "121ms",
-    "single_outage": "2026-11-30T06:44:20.586750314Z to 2026-11-30T06:44:27.687699424Z",
-    "single_pause": "2026-11-30T06:44:33.687840607Z to 2026-11-30T06:44:37.846872275Z",
-    "single_stop": "110ms"
+    "fleet_stop": "268ms",
+    "single_outage": "2026-11-30T07:34:52.177831943Z to 2026-11-30T07:34:59.648809167Z",
+    "single_pause": "2026-11-30T07:35:05.650681258Z to 2026-11-30T07:35:10.249845321Z",
+    "single_stop": "366ms"
   },
   "checks": [
     {
       "name": "gw-c15-solo/final-push",
       "claim": "E4",
       "compared": 1,
-      "observed": "131 in Prometheus after 6ms",
-      "expected": "131 (final CSV flush)",
+      "observed": "132 in Prometheus after 30ms",
+      "expected": "132 (final CSV flush)",
       "verdict": "pass"
     },
     {
@@ -132,7 +132,7 @@
       "name": "gw-c15-solo/outage-counters",
       "claim": "F4",
       "compared": 2,
-      "observed": "push failures + drops 0 before the stop, 18 at the restart",
+      "observed": "push failures + drops 0 before the stop, 20 at the restart",
       "expected": "moved during the stop",
       "verdict": "pass"
     },
@@ -140,7 +140,7 @@
       "name": "gw-c15-solo/pause-counters",
       "claim": "F4",
       "compared": 2,
-      "observed": "push failures 15 before the pause, 20 after it",
+      "observed": "push failures 15 before the pause, 21 after it",
       "expected": "moved during the pause (pushes end at the deadline)",
       "verdict": "pass"
     },
@@ -172,8 +172,8 @@
       "name": "gw-c15-1/final-push",
       "claim": "E4",
       "compared": 1,
-      "observed": "41 in Prometheus after 3ms",
-      "expected": "41 (final CSV flush)",
+      "observed": "42 in Prometheus after 4ms",
+      "expected": "42 (final CSV flush)",
       "verdict": "pass"
     },
     {
@@ -236,8 +236,8 @@
       "name": "gw-c15-2/final-push",
       "claim": "E4",
       "compared": 1,
-      "observed": "41 in Prometheus after 2ms",
-      "expected": "41 (final CSV flush)",
+      "observed": "42 in Prometheus after 2ms",
+      "expected": "42 (final CSV flush)",
       "verdict": "pass"
     },
     {

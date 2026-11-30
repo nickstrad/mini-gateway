@@ -293,8 +293,13 @@ Run once on the final code, detached, clean tree, commit `cf7e68f`:
 | req. 7 | config took effect | adapters 4, `export_errors{reason=otlp}` row present, `otlp_interval` 1 s, 26 offered over 25 s (24–28) |
 | join | both directions, fail closed | 2,441 Prometheus series = 2,441 from the CSV; differences listed: 40 `_sum` series (0) |
 
-The probe before it (the fork's own runs, not recorded) and a second run from the clean clone
-(below) also passed.
+The probe before it (the fork's own runs, not recorded) and a run from the clean clone (below)
+also passed. **Re-run after the fix of Deviations 6** (the runner moved, so the chain's paths
+changed): commit `49e0140`, exit 0, PASS 45 of 45 in 87 s (test 59 s), started 07:34:36Z;
+load 12.7 rising to 19.1 because chunk 14's landing gate was running on vm-1 at the same time (I
+had not seen it start; the counts and equalities do not depend on load). Outage counters 0 → 20,
+pause 15 → 21, health ok in 102 of 102 samples, final push 131 = 131. This second run is the
+recorded `result.json`.
 
 ## One command from a clean checkout (F6)
 
