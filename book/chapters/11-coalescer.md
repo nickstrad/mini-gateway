@@ -335,3 +335,14 @@ The 27 scenarios cover every core property and its ablation:
 8. **Strict latency cost versus relaxed staleness.** Relaxed mode can return data from a read started before the caller's own acknowledged write; strict mode eliminates that window at the cost of up to one extra read time.
 9. **Flights are per instance.** Flights are not coordinated across a fleet of `N` proxy instances, so one read per hot key weakens to at most `N` reads per burst (measured in the fleet chapter).
 10. **Opt-in hot-key metrics export rank counts only.** Enabling `coalesce.hot_keys` (up to `64`) records statement text in the in-process snapshot but exports only `hot_key_hits{mode="<rank>"}` so arbitrary SQL text never enters Prometheus or CSV labels.
+
+---
+
+## The C4 diagrams this chapter adds
+
+This chapter builds the coalescer container in full, plugs it into the engine's coalesce stage and reply relay, and adds its observability source:
+
+- [Diagram 9: Components: coalescer](../../docs/c4/09-component-coalescer.md) — builds all eight components of `internal/coalesce`: Join rule, Flight table, Waiter set, Flight deadline, Shared reply accounting, Do-not-share list, Notice queue, and Coalescer snapshot, along with their internal relationships and links to Engine, Work vocabulary, and Observability.
+- [Diagram 2: Containers: the request path](../../docs/c4/02-container-request-path.md) and [Diagram 3: Containers: drivers and seams](../../docs/c4/03-container-drivers-and-seams.md) — moves the Coalescer container (`internal/coalesce`) from planned to built and makes real its relationships with Engine, Work vocabulary, and Observability.
+- [Diagram 5: Components: engine](../../docs/c4/05-component-engine.md) — builds Coalescer adapter (`internal/proxy/coalesce.go`) behind the coalescer seam, completes Reply relay (which now buffers shared replies up to the cap before delivering them to waiters), and adds the adapter's relationships across Request pipeline, Reply relay, Client session table, Failure classifier, Admission queue adapter, Pool core adapter, and Deadline table.
+- [Diagram 12: Components: observability](../../docs/c4/12-component-observability.md) — builds Coalescer source mapping (`internal/obs/coalsrc`), adds the engine's coalesce counters to Engine source mapping, and connects Coalescer source mapping to Health (the `coalescer` rule, which stays `ok` and reports waiting count).

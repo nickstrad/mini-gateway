@@ -313,3 +313,13 @@ Change Request CR-2 ([`CHANGE-REQUEST.md`](../../agent_work/chunks/cr02-fuzz-dea
 Real failures stay fatal because the check whitelists only Go's exact progress, warning, and deadline-block lines. Crashes, panics, `fuzz: minimizing`, subtest failures, `Failing input written to`, and `t.Fatal("context deadline exceeded")` (which carries `file:line:`) all fall outside the whitelist and fail at once; independently, any added, removed, or rewritten corpus file blocks the retry.
 
 Four limits apply. `FUZZ_MAX_RETRIES` defaults to `2` (`0` disables retries); standalone runs may raise it, so the two-target cap holds by default and on any run that counts for landing (`counts_for_landing` turns `false` above `2`). If a parent of `testdata/fuzz/<target>/` is unsearchable both before and after, the snapshot marks it absent rather than failing closed (`go test`, as the same user, cannot write there either, and the log check still applies). The parser assumes `gawk`; under `mawk`, a NUL byte ends a line early and can admit forged logs. Finally, unfamiliar output in a later Go version fails closed until whitelisted, and an unreadable rate never retries.
+
+---
+
+## The C4 diagrams this chapter adds
+
+This chapter builds the kernel half of the simulator harness and the measurement primitives inside observability:
+
+- [Diagram 11: Components: simulator harness](../../docs/c4/11-component-simulator.md) — moves ten kernel components from planned to built: Event loop, Virtual clock and timers, Named random streams, Simulated byte streams (`internal/sim/simnet`), Fault schedule and shrinker, Decision trace and digests, Invariants and quiesce check, Seeds, replay, sweep (`internal/sim/simtest`), `cmd/mgsim`, and Toy echo protocol (`internal/sim/simtoy`), along with Developer or reader and the relationships connecting them.
+- [Diagram 12: Components: observability](../../docs/c4/12-component-observability.md) — builds the measurement half of `internal/obs`: Integer histogram, Conservation check and gauge, and Snapshot and adapter test helpers (`internal/obs/obstest`).
+- [Diagram 3: Containers: drivers and seams](../../docs/c4/03-container-drivers-and-seams.md) and [Diagram 1: System context](../../docs/c4/01-system-context.md) — builds Developer or reader and, on Diagram 3, the relationship from Developer or reader to Simulator harness (running scenarios from a seed and replaying failures). Simulator harness itself remains dashed while the fake Postgres, simulated clients, and scenario world are still planned.

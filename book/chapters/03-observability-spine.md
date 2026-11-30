@@ -284,3 +284,9 @@ Chunk 3 adds 4,170 lines of non-test Go (before prose comments; about 3,100 excl
 - **Health evaluation on `Last()`.** `Collector.Health` evaluates a live `selfView()` with zero lag; a rule applied manually to `Collector.Last()` sees `obs` self-metrics from before that publish.
 - **Scenario discovery and panics.** `scripts/csv-assert.sh` matches scenarios in root mode from the directory path (`<root>/<scenario>/...`), not from `run.csv`. Neither `Collector.Publish` nor any adapter recovers from a panic inside another adapter.
 - **Not built yet.** Only the collector's own health rule exists so far (component rules arrive with each proxy component), and the OTLP/HTTP push exporter lands in Chunk 15.
+
+---
+
+## The C4 diagrams this chapter adds
+
+This chapter builds the core of [Diagram 12: Components: observability](../../docs/c4/12-component-observability.md): Snapshot conventions, Metric registry, Instance snapshot, Detail gate, Collector, Adapter interface, Fleet merge, the four initial adapters (Prometheus text exporter, JSON stats exporter, CSV flush adapter, and Log-line exporter), Simulator source mappings (`internal/obs/simsrc`), Metric catalog and schema document (`internal/obs/catalog`), Flushed CSV files, and DuckDB (analysis tool), plus the initial Health table (collector rule), Scenario flush harness (`internal/obs/simrun`), and SQL assertions and their runner (`scripts/csv-assert.sh`, `test/analysis`). It also wires the relationships from Collector to Health and from Simulator source mappings and Scenario flush harness to Simulator harness. On [Diagram 2: Containers: the request path](../../docs/c4/02-container-request-path.md), the Observability container stays dashed while later component sources, health rules, and the OTLP/HTTP push exporter remain planned.

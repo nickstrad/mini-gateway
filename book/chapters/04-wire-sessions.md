@@ -233,3 +233,13 @@ The test suite spans six layers:
 - **Simulated TLS is not cryptography:** `simtls` models outcomes, TLS version reporting, and virtual duration with 16-byte tokens, not TLS record framing or handshake CPU cost. Real `crypto/tls` handshakes run in Chunk 6 (and in tier R tests here).
 - **Sequential process IDs within one issuer:** `KeyIssuer` increments process IDs sequentially from a random base; unpredictability of the cancel credential rests on the 32-bit random secret (as in Postgres).
 - **No SQL classification or pooling yet:** `pgwiretest.Proxy` opens one backend connection per client and forwards simple `Query` messages verbatim. Statement classification (Chunk 5) is paused while its scope is reviewed, and the real engine, socket shell, and connection pool arrive in Chunks 6 and 7.
+
+---
+
+## The C4 diagrams this chapter adds
+
+This chapter builds the session half of the wire layer, finishes the simulated world's authentication and TLS support, and exports the first product metrics:
+
+- [Diagram 6: Components: wire layer](../../docs/c4/06-component-wire-layer.md) — builds Framer, Message coding, Client session machine, Database session machine, SCRAM-SHA-256 functions, Query-cycle tracker, Client query-phase tracker, Startup FATAL replies, Wire snapshot, Startup-only test proxy and startup fidelity runner (`pgwiretest`), and Wire scenarios (`wireworld`), along with their internal relationships and links to Simulator harness. Codec boundary remains dashed because `internal/pgwire` codes its messages by hand rather than importing `pgproto3`.
+- [Diagram 11: Components: simulator harness](../../docs/c4/11-component-simulator.md) — builds Simulated TLS handshake (`internal/sim/simtls`), completes Fake Postgres, Clients and tenants, and Test client with SCRAM-SHA-256 and TLS handling, and adds the relationships from Fake Postgres and Clients and tenants to Wire layer and Simulated TLS handshake.
+- [Diagram 12: Components: observability](../../docs/c4/12-component-observability.md) — builds Wire source mapping (`internal/obs/wiresrc`) and connects it to Wire layer, Collector, Metric catalog and schema document, and Scenario flush harness.

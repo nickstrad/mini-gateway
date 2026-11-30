@@ -274,3 +274,13 @@ Three claims from the builder brief were broader than what any reader of query t
 - **Safe shape trusts named objects.** Beyond row-level security policies, the recogniser cannot see the database catalog. Side effects or per-call results can still hide behind a view (including volatile system views like `pg_stat_activity`), a user-defined operator behind `=`, `<`, `>`, or `*`, a user function shadowing an allow-listed name in `search_path`, a foreign table, or a table with rules. Values that depend on session settings (`TimeZone`, `DateStyle`, `lc_*`) rely on every connection being reset to the pool's defaults after each lease (Chunk 6). Qualified names (`kv.v`), casts (`::`), comments, multi-line queries, `$1` parameters, window functions, and `JOIN (...)` do not fit and require `coalesce: hinted`.
 - **Courtesy list is best effort.** Functions, procedures, `DO` blocks, views, rules, triggers, defaults, and unmodelled spellings are forwarded and rely on Chunk 6's `DISCARD ALL` reset. One known courtesy gap is a `UESCAPE` literal continued across a newline in a Unicode-escaped advisory-lock call (`SELECT U&"pg_advisory_!006cock" UESCAPE '!'\n'' (1)`). The lexer assumes `standard_conforming_strings = on`, folds ASCII case, and truncates identifiers at 63 bytes.
 - **No reset or proxy binary yet.** Both session reset (`DISCARD ALL`) and the runnable proxy binary land in Chunk 6. That reset leaves four known Postgres residue items: the random seed unless `lease.reseed` is on, the existence of custom placeholder names, loaded extension/PL memory state, and privileged replication origins.
+
+---
+
+## The C4 diagrams this chapter adds
+
+This chapter finishes the classifier and contract side of the wire layer and introduces the protocol-free work vocabulary:
+
+- [Diagram 3: Containers: drivers and seams](../../docs/c4/03-container-drivers-and-seams.md) — moves the Work vocabulary container (`internal/work`) from planned to built, establishing the type seam the pure cores depend on.
+- [Diagram 6: Components: wire layer](../../docs/c4/06-component-wire-layer.md) — builds SQL lexer, Reject list, Statement classifier, Safe-shape recogniser, Error contract and reply builders, and Classifier scenarios (`clsworld`), linking them to Work vocabulary, Simulator harness, and Postgres (for the tier R safe-shape check). Only Codec boundary and the outcome arrow from Query-cycle tracker to Work vocabulary remain dashed.
+- [Diagram 12: Components: observability](../../docs/c4/12-component-observability.md) — builds Classifier source mapping (`internal/obs/clssrc`) and connects it to Wire layer, Collector, Metric catalog and schema document, and Scenario flush harness.

@@ -308,3 +308,12 @@ The report fails closed on every structural defect: missing or wrong-version Duc
 6. **Stdin password cap.** `-password -` refuses any first line longer than 1,024 bytes (after stripping trailing `\r`) rather than silently cutting it. Passwords supplied directly as flag values have no such limit.
 7. **Dev stack defaults and single-host saturation.** Default ports (`55432`, `59090`, `56432`, `56433`) and project name (`mg-dev`) can collide with a second stack unless overridden via `deploy/dev/env.sh`. With 8 pooled connections and unconditional `DISCARD ALL` resets, the dev stack sustains roughly 150 statements/s on a loaded 4-vCPU host; higher rates such as `RATE=200` report `SHORTFALL` from real proxy back pressure.
 8. **Report and script boundaries.** `scripts/report.sh` requires DuckDB `1.5.x` and checks that `metrics.csv` holds the exact number of distinct flushes declared by `run.csv`. The 3-seed vs 300-seed scale test uses synthetic copies of recorded runs, and a full 4,000-run gate sweep report has not been timed. `scripts/chaos.sh` reads SQL failure snippets from `csv-assert.sh`'s `.sql.log` (which caps output at 20 rows per file), whereas `scripts/report.sh` prints every violating row. `scripts/sweep.sh`'s `files <dir>` hint matches by the scenario's last path component under `RUN_DIR`.
+
+---
+
+## The C4 diagrams this chapter adds
+
+This chapter adds the external operator tools and reporting layer without altering the engine or wire cores:
+
+- [Diagram 3: Containers: drivers and seams](../../docs/c4/03-container-drivers-and-seams.md) — builds Operator client (`mgctl`) and Dev stack and run targets (`deploy/dev` and `make run-up` / `load` / `run-down`), adds the load generator inside End-to-end suite and load generator, and makes real their relationships to Operator, Developer or reader, Shell and binary, Wire layer, Configuration, Work vocabulary, Simulator harness, Postgres, and Prometheus (the dev stack's direct `/metrics` scrape; Prometheus stays dashed until the OpenTelemetry Collector path is built).
+- [Diagram 12: Components: observability](../../docs/c4/12-component-observability.md) — builds Story report (`scripts/report.sh`, `test/analysis/report`) and adds the relationships for `mgctl` decoding `/stats` through JSON stats exporter, the load generator publishing its own source through Collector into Metric catalog and schema document, and Prometheus scraping `/metrics` on Shell and binary.

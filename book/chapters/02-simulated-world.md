@@ -276,3 +276,13 @@ Chunk 2 adds 6,347 lines of product code (excluding Chunk 1's `cmd/mgsim/main.go
 - **Write-log replay visibility.** Replaying `WriteLog` compares only the final table, so a hypothetical phantom write overwritten later on the same key would be masked in table replay (though the statement-to-write bijection still catches missing or extra committed writes). Exact checks refuse logs that dropped entries.
 - **Tier R scope.** In Chunk 2, `scripts/tier-r.sh` drives its three baseline tests directly with goroutines and `internal/testclient` rather than through a real-Postgres `world.Driver`, which waits for the proxy binary in Chunk 6. It also runs 100 connections × 10 identical reads rather than 1,000 connections to stay within the 7.7 GB VM's memory budget.
 - **Code size.** Product code reached 6,347 lines (excluding Chunk 1's `cmd/mgsim/main.go`), above the plan's ~1,800 × 2 budget, driven by the 24-fault database catalog and the full client actor state machine.
+
+---
+
+## The C4 diagrams this chapter adds
+
+This chapter fills in the simulated world on top of the kernel and brings in the repository's single external dependency:
+
+- [Diagram 11: Components: simulator harness](../../docs/c4/11-component-simulator.md) — builds Float generators (`internal/randdist`), Scenario world (`internal/sim/world`), and the external `pgproto3 (from pgx/v5)` dependency, and adds the initial Fake Postgres (`internal/sim/fakepg`), Clients and tenants (`internal/sim/workload`), and Test client (`internal/testclient`) along with their relationships to Simulated byte streams, Named random streams, Fault schedule and shrinker, Decision trace and digests, Invariants and quiesce check, `cmd/mgsim`, and Postgres (via `scripts/tier-r.sh`). Fake Postgres, Clients and tenants, and Test client stay partial until Chapter 4 adds SCRAM and simulated TLS.
+- [Diagram 3: Containers: drivers and seams](../../docs/c4/03-container-drivers-and-seams.md) and [Diagram 1: System context](../../docs/c4/01-system-context.md) — builds `pgproto3 (from pgx/v5)` and, on Diagram 3, adds the relationships from Simulator harness to `pgproto3 (from pgx/v5)` and to Postgres (the tier R fidelity script and direct baselines).
+- [Diagram 12: Components: observability](../../docs/c4/12-component-observability.md) — adds the relationships from Simulator harness to Integer histogram, Conservation check and gauge, and Snapshot and adapter test helpers.

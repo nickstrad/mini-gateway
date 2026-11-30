@@ -335,3 +335,14 @@ Both arms leave **0** duplicate `(client, round)` rows in `marks`, pass [`test/a
 9. **No coordination with rate limiting or read sharing.** A retry re-enters directly at `enqueue`, bypassing the rate gate (its token bucket is its governor) and the read-sharing stage, which are described in their own chapters.
 10. **Classifier errors cannot cause unsafe retries.** Because `PreForwardOnce` reads `Failure.Reached` from the driver's write report and never inspects `SafeRead`, a statement misclassified as a safe read is still never retried once any byte was handed to the database.
 11. **Tier S exhaustion construction needs fewer than ten clients.** The storm's guaranteed budget exhaustion relies on `10 - clients` tenths of margin during the 20 ms spend phase (8 clients give a 2-tenth margin with the fault window kept out of the spend phase). `retry-no-double-apply` uses a 20-token cap and does not exhaust.
+
+---
+
+## The C4 diagrams this chapter adds
+
+This chapter builds the retry policy container in full, wires it behind the engine's retry seam, and adds retry metrics:
+
+- [Diagram 10: Components: retry policy](../../docs/c4/10-component-retry.md) — builds all six components of `internal/retry` and `internal/retry/retrytest`: Policy, Off, PreForwardOnce, Retry budget, Retry snapshot, and Retry-everything policy and plants, together with their relationships to Engine, Work vocabulary, Observability, and End-to-end suite and load generator.
+- [Diagram 2: Containers: the request path](../../docs/c4/02-container-request-path.md) and [Diagram 3: Containers: drivers and seams](../../docs/c4/03-container-drivers-and-seams.md) — moves the Retry policy container (`internal/retry`) from planned to built and makes real its relationships with Engine, Work vocabulary, and Observability.
+- [Diagram 5: Components: engine](../../docs/c4/05-component-engine.md) — builds Retry adapter (`internal/proxy/retry.go`) implementing the retry seam and connects it to Retry policy, Failure classifier, Request pipeline, Pool core adapter, and Admission queue adapter.
+- [Diagram 12: Components: observability](../../docs/c4/12-component-observability.md) — builds Retry source mapping (`internal/obs/retrysrc`) and adds the engine's retry lifecycle metrics to Engine source mapping (no new health rule).

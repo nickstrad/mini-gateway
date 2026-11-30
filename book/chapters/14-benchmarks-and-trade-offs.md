@@ -247,3 +247,13 @@ The scripts ship in the repository so you can move any `medium` or `low` row upw
 5. **Pre-fix recorded queue gauge.** The committed main campaign archive (`b5`) keeps `requests_queued_peak = 257` of 256 as measured before the `internal/proxy/lease.go` ordering fix; post-fix equality (`32/32`) rests on the single tier R overload run (`tierr.overload.engine_queued_peak_after_fix`) and the unit regression in `internal/proxy/queued_peak_test.go`.
 6. **Unmeasured arms.** Database-leg TLS (`backend_tls`), a three-instance benchmark arm, and `docker pause` time-to-degraded were not measured.
 7. **Margin provenance outside git.** `scripts/bench-provenance.sh` verifies that the margins commit exists in this repository's git history, predates the first run, and matches the margins file byte for byte; a campaign read outside this repository's git history cannot be authenticated that way.
+
+---
+
+## The C4 diagrams this chapter adds
+
+This chapter completes the end-to-end and benchmarking container, adds process metrics to the shell, and adds the benchmark report:
+
+- [Diagram 3: Containers: drivers and seams](../../docs/c4/03-container-drivers-and-seams.md) — completes End-to-end suite and load generator (`test/e2e`, `cmd/loadgen`, `test/bench/benchrun`, `test/bench/gwarm`, `scripts/bench.sh`, `soak.sh`, `race-long.sh`), moving the container from planned to built along with the relationship from Developer or reader (`make test`, `make chaos`, `make bench`) and its links to Shell and binary, Postgres, and `mgctl`.
+- [Diagram 12: Components: observability](../../docs/c4/12-component-observability.md) — builds Process source (`internal/shell/procsrc`, a shell component drawn beside observability that exports goroutines, heap, and open file descriptors and adds the `process` health rule) and Benchmark report (`scripts/bench.sh`, `bench-archive.sh`, `bench-provenance.sh`, `test/analysis/bench`), wiring them into Collector, Metric catalog and schema document, Health, DuckDB, Flushed CSV files, and End-to-end suite and load generator.
+- [Diagram 11: Components: simulator harness](../../docs/c4/11-component-simulator.md) — extends Float generators (`internal/randdist`) with `ZipfWeights` and adds the relationship from End-to-end suite and load generator to Float generators for the load generator's Zipf profile.

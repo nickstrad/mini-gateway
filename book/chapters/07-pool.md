@@ -267,3 +267,14 @@ ok  	github.com/nickstrad/mini-gateway/test/e2e	3.950s
 7. **Cancel connections sit outside the pool cap.** Up to `pool.max_cancels` (default 16) short-lived plaintext cancel connections may open concurrently against Postgres's reserved connection slots.
 8. **Pool-admission interaction limits.** A half-open trial or cold-start dial that takes longer than the admission rule's allowed wait causes waiting requests to be shed with `53M01` while the dial still decides the pool or breaker. When a popped request cannot be lent immediately (because idle connections need a check or the breaker is half-open), `AdmissionQueue.Unpop` restores the queue slot and rule state while leaving the pop's served-wait sample recorded.
 9. **Tier R coverage scope.** Database restart and synchronized lifetimes are verified in tier S rather than tier R (restarting the shared Postgres container would disrupt other tier R tests); heavy tier S scenarios run 3 seeds in sweeps, and other pool scenarios cap sweeps at 20 seeds.
+
+---
+
+## The C4 diagrams this chapter adds
+
+This chapter builds the connection pool core, wires it behind the engine's pool, breaker, and release seams, and exports its metrics:
+
+- [Diagram 8: Components: pool](../../docs/c4/08-component-pool.md) — builds nine of the ten components in `internal/pool`: Connection accounting, Creation limiter, Lease table, Check before reuse, Database-down breaker, Dirty-connection table, Idle and lifetime reaper, Cancel table, and Pool snapshot, together with their relationships to Engine, Work vocabulary, and Observability. Only Drain switch stays dashed until Chapter 13.
+- [Diagram 2: Containers: the request path](../../docs/c4/02-container-request-path.md) and [Diagram 3: Containers: drivers and seams](../../docs/c4/03-container-drivers-and-seams.md) — moves the Pool container (`internal/pool`) from planned to built and makes real its relationships with Engine, Work vocabulary, and Observability.
+- [Diagram 5: Components: engine](../../docs/c4/05-component-engine.md) — builds Pool core adapter (`internal/proxy/corepool.go`) implementing the pool, breaker, and release-policy seams, and wires it to Pool, Database connection table, Client session table, Deadline table, Failure classifier, and Admission queue adapter.
+- [Diagram 12: Components: observability](../../docs/c4/12-component-observability.md) — builds Pool source mapping (`internal/obs/poolsrc`) and links it to Pool, Engine source mapping, Metric catalog and schema document, and Health (adding the `breaker` health rule).

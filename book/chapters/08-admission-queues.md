@@ -201,3 +201,14 @@ ok  	github.com/nickstrad/mini-gateway/internal/admission	0.053s
 6. **Fixed pending-shed buffer.** The pending-shed slice is preallocated once at `2 × queue.capacity + 2` entries and compacted in place; if a caller leaves `queue.capacity + 1` sheds undrained, `Push` refuses new arrivals with reason `undrained`.
 7. **LIFO switch recording between operations.** If a queue crosses into standing state between operations and rule deadlines, the `lifo_switches` counter records the transition at the next operation (the pop order itself is always evaluated fresh at `Pop`).
 8. **Scenario seed scope and tier R threshold.** The heavy tier S overload scenarios run exact checks on seed 1 (first-burst sweeps multiple seeds), and tier R uses a 70% relative throughput floor against an overflow-only run on the same host to accommodate real-machine scheduling variance.
+
+---
+
+## The C4 diagrams this chapter adds
+
+This chapter builds the queueing half of the admission core, plugs it behind the engine's queue seam, and adds the head-to-head comparison report:
+
+- [Diagram 7: Components: admission](../../docs/c4/07-component-admission.md) — builds Per-tenant queues, `QueueRule`, Timeout rule, Control-law rule, and Comparison arms (`fifo` and `folly`), adds the initial Tenant table and Admission snapshot, and makes real the relationships from Engine to Per-tenant queues and Admission snapshot, from Per-tenant queues to `QueueRule`, Tenant table, and the `Dispatcher` seam, and from Admission snapshot to Observability. Rate gate (GCRA), Adaptive limit (AIMD), and the fair Dispatcher stay dashed until Chapters 9 and 10.
+- [Diagram 2: Containers: the request path](../../docs/c4/02-container-request-path.md) — adds the snapshot relationship from Admission to Observability (`Admission` itself stays dashed until Chapter 10 completes it).
+- [Diagram 5: Components: engine](../../docs/c4/05-component-engine.md) — introduces Admission queue adapter (`internal/proxy/admission.go`) behind the queue seam and wires it to Admission, Failure classifier (`53M01`), and Deadline table.
+- [Diagram 12: Components: observability](../../docs/c4/12-component-observability.md) — builds Admission head-to-head table (`scripts/admission-head-to-head.sh`, `test/analysis/admission-head-to-head`) and starts Admission source mapping (`internal/obs/admsrc`) with the `admission` health rule (degraded while shedding).
