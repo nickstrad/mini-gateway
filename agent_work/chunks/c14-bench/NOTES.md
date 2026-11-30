@@ -4,6 +4,207 @@ Branch `work/c14-bench`, worktree `/root/Software/mini-gateway-work/c14`, base `
 `/root/briefs/zgateway-p2-c14-bench.md`. No reader-facing prose was written (PLAN 19.4): the evidence pack under
 `evidence/` and this file are the hand-over to the prose seat.
 
+## Repair round (Opus, 2026-11-30)
+
+Brief `/root/briefs/zgateway-p2-c14-repair.md`. Inputs: `REVIEW-1.md` (FAIL: 3 major, 3 minor) and the adversary's
+`agent_work/adversarial/c14-bench/RESULTS.md` (25 BROKEN of 66). Per the binding instruction, no campaign, pilot, soak, sweep or
+whole `make bench` was re-run: the committed archive `campaign/main.tar.gz` stands, and the evidence pack was regenerated from it.
+
+### Orchestrator decisions as applied (each open to Nick's veto)
+
+- (a) Review findings 1-6: all fixed, each with a test that fails on the code before the fix (shown by running the new tests
+  against the pre-repair files through a scratch copy or `go test -overlay`). Fail closed is applied to every file under
+  `test/analysis/bench/sql/` (list below). Finding 3 is fixed in the load tool.
+- (b) The 25 BROKEN attacks: 18 fixed in code, 7 narrowed or disputed, each named below.
+- (c) The `requests_queued_peak` fault is fixed in the product (`a74be6b`), and `engineQueuedPushSlack` is gone. The SQL allowance
+  is **not** wholly removed, and Nick may veto this. Both recorded campaigns hold 257 of 256: the main archive
+  (`main-20261129T191124Z`) and the test fixture (`main-20261129T180704Z`). The data was not edited. Removing every allowance
+  would turn `09-overload.sql` red on both recordings forever. It would also break the baseline of three adversarial claim-17
+  attacks, whose expected result is "the fixture passes, the attack fails". So the +1 now applies only to those two named
+  campaigns (`views.sql` table `queue_gauge_measured_before_fix`). Every later campaign gets no allowance (test "a campaign measured
+  after the fix"), the allowance stays exactly 1 (test "two above the capacity before the fix"), and the admission gauge never had
+  one. The alternative is to drop the table, which leaves the gate red on the recorded data. The evidence rows keep 257 as
+  measured, verdict `against`. Their conditions and confidence now say "measured before the fix", and the tier R row is re-measured
+  after the fix (see "Tier R after the fix").
+- (d) Not measured, each now a row of its own in `EVIDENCE.csv` with kind `not-measured` and verdict `not measured`:
+  `tls.db_leg.not_measured` (claim 16) and `fleet.bench.three_instance_arm.not_measured` (claim 22).
+- (e) Nothing under `agent_work/adversarial/` was edited; the package result is listed at the end of this section.
+
+### Review findings
+
+| # | Sev. | Result | Commit | Regression test |
+| --- | --- | --- | --- | --- |
+| 1 | MAJOR | fixed: the mutation lowers the gateway's received, accepted and completed by 5, which keeps both sides conserving. The test asserts the run stays valid and that `11-generator-proxy.sql` returns `unexplained-difference`. | `4e37af8` | `bench_test.go: TestTheGeneratorAgainstProxyJoinCanFail` (fails on the pre-repair test-plus-SQL; the reviewer's empty-file mutation now fails it) |
+| 2 | MAJOR | fixed: empty manifest, missing load tool, gateway, gauge and admission rows, plus every other missing input listed under "Fail closed, per file" | `4e37af8` | `TestEveryGateFailsClosedOnAnEmptyManifest`, `TestMissingLoadToolAndGatewayEvidenceInvalidatesTheRun`, `TestMissingHeadlineAndOverloadEvidenceFailsItsGate`, `TestTheSoakFailsClosedOnMissingGaugesAndRuns`, `TestHostileManifestAndMarginsValuesFailTheInputs` (all fail on the pre-repair SQL) |
+| 3 | MAJOR | fixed: a storm op goes only to its own connection (`op.Index % conns`). If that connection is down or busy, the op counts as could-not-send. `storm.go` runs each connection's statements in one goroutine. | `710b7eb` | `internal/loadgen/shape_test.go: TestTheStormNeverGivesOneConnectionTwoStatementsInACycle`; `internal/loadgen/live/profiles_test.go: TestAStormWhoseDialsHalfFailNeverSharesAConnectionBetweenStatements` (`-race`; a TCP proxy closes every second connection; 8 conns, MaxOutstanding 4; before the fix: DATA RACE and `could not send 0 sent 24`) |
+| 4 | MINOR | fixed: the tests replace the `b4 p50_ns tls-require` row (`withMargin`), and `00-inputs.sql` now rejects duplicate `(bench, metric, baseline, candidate)` rows (`duplicate-margins`) | `4e37af8` | `TestADuplicateMarginsRowIsAnInputProblem`, case "a duplicate margins row" |
+| 5 | MINOR | fixed: `goodput` handles `s0 = -1` (no warm-up), and `windowed_benches` includes `goodput_per_s`. The fixture's `b1/direct/r0` has only one flush after its warm-up, so it is now invalid (`no-window`; golden updated: b1 direct 2 of 3 valid). The main archive is unaffected. | `4e37af8` | `TestGoodputIsMeasuredWithoutAWarmUpAndItsWindowIsRequired` |
+| 6a | MINOR | fixed in this file: "Open points decided" item 2 now states the range | — | — |
+| 6b | MINOR | fixed: `runBenchArgs` passes `x` as an argument and asserts exit 2 with the usage; `-h` exits 0 | `013222e` | `scripts/c14_bench_scripts_test.go: TestBenchUsageAndSetupErrorsExit2` |
+| 6c | MINOR | fixed: the `h2.hot.*.hot_reads` unit now states the shape (300 identical reads over 100 connections in three waves, not chunk 11's single burst) | `3b55043` | `EVIDENCE.csv` rows `h2.hot.*.hot_reads` |
+| review note | — | fixed: the queue-gauge ordering fault (decision (c)) | `a74be6b` | `internal/proxy/queued_peak_test.go: TestAdmissionOverflowNeverPeaksTheEngineQueuedGaugeAboveTheQueueCap` (before: `queued 2 peak 3 with a queue of 2`); tier R `TestTierROverloadTenTimesCapacityLevelsOff` now asserts peak <= capacity |
+
+Two more fail-open defects turned up and were fixed while going through every view:
+- `gateway-config` compared the queue rule and the limit threshold only when `r.edit <> 'fifo'`. `edit` is NULL for every
+  non-gwarm run, so the check never ran for them. It now runs (case "a queue rule that did not take effect"). The main archive
+  still passes.
+- `db.csv` was read with sniffed quoting. Once one file was rewritten without quotes, every other file's values parsed as `"3"`,
+  and the NULLs vanished from the checks (this is why `TestComparisonArmsMustFailWithTheMechanismRemoved` passed before). The
+  quoting is now explicit.
+
+### Fail closed, per file (the missing-input cases a test now holds; case names in quotes are `failClosed` cases)
+
+- `views.sql` `checks` / `01-validity.sql`:
+  - The manifest: an empty manifest, and a manifest value missing (`manifest_gaps`, 32 columns; "a manifest value missing").
+  - The load tool: no metric rows ("no load tool rows", "... at all"); a missing required counter (intended, sent, late,
+    could_not_send, queued, in_flight, planned, target_rate, connect_failures, cycles in the closed loop, conns_open in the open
+    loop; "no sent"); a missing outcome row ("an outcome row missing"); missing clamp counters ("no clamp counters"); missing
+    tenant rows.
+  - Tenants: conservation by tenant and against the totals ("the quiet tenant successes missing", "tenant refusals above the
+    total", "the flooder refusals missing").
+  - Samples outside the histogram range ("a sample above the histogram", `latency-out-of-range`).
+  - The gateway: no metric rows, or a missing counter including the pool peak ("no gateway rows", "a gateway counter missing").
+  - The configuration: a value that did not take effect, or is missing on either side ("a queue rule that did not take effect").
+  - Foreign CPU unknown, or a bound unknown ("an unknown 10 s foreign CPU").
+  - The plan fingerprint: empty, or different from the declared one.
+- `00-inputs.sql` (`problems`):
+  - An empty manifest, or a row without a directory ("a row without a directory").
+  - The margins commit: not a 40-digit commit id, the zero id, empty, or more than one in a main campaign ("not a commit", "the
+    zero commit", "no commit").
+  - The order seed: not recorded as an integer, or several in a benchmark of several arms ("no order seed").
+  - TLS key types: more than one, or none, in a benchmark with TLS runs ("two key types").
+  - A duplicate margins row.
+  - A valid run without a value its headline table needs (`required_exact`: b1, b2h, b2z, b3, b5; "no hot reads in the
+    inputs"). The flooder's share is required when the run had refusals.
+- `09-overload.sql`:
+  - An empty manifest.
+  - A level gauge with no value at a point, or no process gauges at all (`level_checks` now starts from every b5 run times every
+    gauge; "no goroutine gauge", "no process gauges").
+  - Missing engine queue gauges, or a missing admission peak (LEFT JOINs; "no engine queue gauges", "no admission peak").
+  - Missing shed counts or load tool rows.
+  - The queue allowance outside the two pre-fix campaigns.
+- `10-interleave.sql`: an empty manifest; an order seed missing, or two seeds in one benchmark ("no order seed in the
+  interleaving", "two order seeds").
+- `11-generator-proxy.sql`:
+  - An empty manifest.
+  - A gateway run of any validity without sent, in_flight, completed{lost} or requests_received ("no requests received", "no
+    sent").
+  - An unknown arm kind ("an unknown arm kind").
+  - Gateway runs with none valid.
+- `12-exact.sql`:
+  - An empty manifest.
+  - A valid b1 run without backends_peak, a proxy run without the pool peak, a direct run without refusals ("no backends").
+  - The direct arm with more clients than max_connections and no client refused ("the direct arm refuses nobody").
+  - No max_connections in db.csv ("no max_connections").
+  - A valid b2h run without calls_bench_hot or ok ("no hot reads").
+- `14-soak.sql`:
+  - An empty manifest.
+  - A gauge with no value at a point ("no fd gauge"); no `tenants_removed` ("no churn counter").
+  - A soak-phase manifest without soak runs ("no soak run"), or without valid segments ("no valid segment").
+- Report tables `02-arms.sql`, `03-floor.sql`, `04-verdict.sql`, `05-h1.sql`, `06-h2.sql`, `07-h3.sql`, `08-tls.sql`,
+  `13-gobench.sql`, `20-evidence.sql`: these print tables, not gates; they read only `valid` runs.
+  - A missing arm or too few valid runs gives `invalid` in `04-verdict.sql` and `too-few-valid`/`missing-arm` in `00-inputs.sql`.
+  - A margins metric without values gives `no-metric-rows`.
+  - A headline exact value missing gives `exact-value-missing` (`00-inputs.sql`).
+  - Mixed key types (what `08-tls.sql` prints as `max(key_type)`) give `key-type` (`00-inputs.sql`).
+  - `bench.sh` turns any of these gate rows into exit 1, so no table prints beside a passing verdict over evidence it could not
+    read.
+- Tier R SQL `test/analysis/tierr-obs-acceptance/culprit.sql`: a run without one of its seven engine counters at its first or
+  final flush, or with 50 or more requests and no statement_time or queue_wait samples, is a violation. The Go reader
+  (`c14_culprit.go`) now answers `unreadable` in the same cases. Tests: `test/analysis/bench/obs_sql_test.go:
+  TestTheObservabilitySQLFailsClosedOnMissingSignals`, `test/e2e/c14_obs_test.go: TestAcceptanceReaderFailsClosedWithoutItsSignals`.
+- `tierr-obs-degraded/health.sql`: a run with no engine metrics, or a flush without one of its three metrics, is a violation
+  (same test).
+
+### The 25 BROKEN attacks
+
+| Attack | Result | Commit | Test |
+| --- | --- | --- | --- |
+| `TestAdv_3_ZipfCumulativeOverflow` | fixed: `NewZipfTable` refuses an overflowing sum | `5fa6451` | `shape_test.go: TestZipfTableRefusesWeightsWhoseSumOverflows`; the attack passes |
+| `TestAdv_3_ZipfFingerprintCollision` | fixed: zipf fingerprints carry an FNV-64a digest of the cumulative weights (simple and errors are byte-identical; the recorded b2z fingerprints stay as recorded and are compared only with themselves) | `5fa6451` | `TestZipfFingerprintCoversTheTableWeights`; passes |
+| `TestAdv_4_IDUnknownContentTamper` | fixed: `DecodeCalibration` refuses unknown fields and trailing data; the 4 archived calibration files still decode | `5494176` | `live/calibrate_test.go: TestACalibrationFileWithContentOutsideItsIdentityIsRefused`; passes |
+| `TestAdv_5_SubMicrosecondSamples` | narrowed (claim 5), plus a gate | `4e37af8` | case "a sample above the histogram" |
+| `TestAdv_5_OverSixtySecondSamples` | narrowed (claim 5), plus a gate | `4e37af8` | same |
+| `TestAdv_6_MissingReceivedCounter` | fixed | `4e37af8` | case "no requests received"; passes |
+| `TestAdv_6_MissingSentCounter` | fixed | `4e37af8` | case "no sent" (11); passes |
+| `TestAdv_9_MissingRateMetric` | fixed (`loadgen-config` and `loadgen-metrics-missing`) | `4e37af8` | case "no target rate"; passes |
+| `TestAdv_9_NoLoadgenMetricRows` | fixed | `4e37af8` | case "no load tool rows at all"; passes |
+| `TestAdv_9_NullForeignWindow` | fixed | `4e37af8` | case "an unknown 10 s foreign CPU"; passes |
+| `TestAdv_10_UnknownOrderSeed` | fixed | `4e37af8` | cases "no order seed", "two order seeds"; passes |
+| `TestAdv_11_UnknownMarginsCommit` | fixed (form in SQL; the commit's existence, its time before the first run, and that it holds the margins file are checked against git by `scripts/bench-provenance.sh`, a gate of every `bench.sh` report) | `4e37af8`, `013222e` | case "not a commit"; `TestBenchProvenanceChecksTheMarginsCommitAgainstGit`; passes |
+| `TestAdv_11_MixedMarginsCommits` | fixed | `4e37af8`, `013222e` | case "the zero commit"; provenance case "two commits"; passes |
+| `TestAdv_12_DirectRefusesNobody` | fixed (`direct-refused-nobody`, against db.csv max_connections) | `4e37af8` | case "the direct arm refuses nobody"; passes |
+| `TestAdv_12_MissingBackendMeasurement` | fixed | `4e37af8` | case "no backends"; passes |
+| `TestAdv_13_MissingHotReadMeasurement` | fixed | `4e37af8` | case "no hot reads"; passes |
+| `TestAdv_14_MissingQuietSuccesses` | fixed in code; the attack now fails at its baseline (disputed, below) | `4e37af8` | case "the quiet tenant successes missing" |
+| `TestAdv_15_NoFlooderRefusalMetric` | fixed in code; fails at its baseline (disputed, below) | `4e37af8` | case "the flooder refusals missing" |
+| `TestAdv_15_TenantRefusalsExceedTotal` | fixed | `4e37af8` | case "tenant refusals above the total"; passes |
+| `TestAdv_16_MixedCertificateTypes` | fixed in code; fails at its baseline (disputed, below) | `4e37af8` | case "two key types" |
+| `TestAdv_17_MissingProcessGauges` | fixed | `4e37af8` | case "no process gauges"; passes |
+| `TestAdv_18_MissingControlHistogram` | fixed in SQL and in the Go reader | `3e0dd45` | `TestTheObservabilitySQLFailsClosedOnMissingSignals`, `TestAcceptanceReaderFailsClosedWithoutItsSignals`; passes |
+| `TestAdv_19_EmptyRunStillPresent` | fixed | `3e0dd45` | same SQL test, case "an outage run without metrics"; passes |
+| `TestAdv_21_FullCleanBenchmarkCompleted` | narrowed (claim 21), below | — | — |
+| `TestAdv_22_UniqueIDsAndClaimNumbers` | fixed: the 9 `fleet.*` rows and `retry.tiers.budget_bound` carry claim 22 | `3b55043` | the attack passes |
+
+### Narrowed claims (repair round; for the orchestrator)
+
+- **Claim 5, histogram bound**: "every reported percentile is within 0.79% above the true sample *for samples inside the
+  duration histogram's range [1 µs, 60 s]*". A sample below 1 µs reports the first bucket's edge (1,003 ns for 1 ns). A sample
+  above 60 s reports 60 s, below the true value. These clamps are `obs.Histogram`'s documented, product-wide behaviour, and this
+  chunk did not change it (decision 2). The evidence side now fails closed: a run whose load tool counted any clamped sample
+  (`latency*_clamped_low/high`, total or by tenant) is invalid (`latency-out-of-range`), so no reported percentile rests on a
+  clamped sample. The two attacks test the raw histogram outside its range and stay failing. This is the narrowed claim, not a
+  code defect.
+- **Claim 21, one command each**: `make bench` was shown green from a clean clone only with `BENCH_ONLY=b4 BENCH_REPS=11` (33
+  runs). The full default `make bench` ran its whole campaign, but its report step ran out of memory on the raw data. That report
+  was fixed and then shown over the reduced archive (Deviation 2). This round is forbidden to re-run the whole `make bench`, so
+  the claim stays narrowed to: "`make test` and `make chaos` green from a clean clone; `make bench` green from a clean clone for
+  one benchmark, and its full campaign ran with the report taken over its reduced archive". `TestAdv_21_FullCleanBenchmarkCompleted`
+  stays failing until a full clean-clone `make bench` is run on an idle machine.
+- **Claim 11, declared before**: the SQL can check only the form and the uniqueness of the commit id. Whether the commit exists,
+  precedes the first run and holds the margins file is checked against git by `scripts/bench-provenance.sh`, inside every
+  `bench.sh` report. A campaign read outside this repository's history cannot be authenticated, and an imported manifest can still
+  name the real commit.
+
+### Disputed adversarial expectations (the code rejects the attack; the test fails for another reason)
+
+- `TestAdv_14_MissingQuietSuccesses`, `TestAdv_15_NoFlooderRefusalMetric`, `TestAdv_16_MixedCertificateTypes` fail with "fixture
+  already violates target check before attack". Their check is `problems ∪ invalid`, and the fixture now holds one honest
+  violation: `b1/direct/r0` (`no-window`, review finding 5). That run's first load-tool flush came 2.53 s into a 3 s run, so it
+  has no flush inside its measured window. Each attack's own mutation is rejected by the repaired SQL: the product tests apply
+  the same three mutations ("the quiet tenant successes missing", "the flooder refusals missing", "two key types") and get
+  `loadgen-conservation` and `key-type` rows, with a clean baseline on the check they assert.
+- `TestAdv_18_ThreeDistinctCulprits` was held and now fails. Its synthetic arms carry 3 of the 7 engine counters that
+  `culprit.sql` declares it requires: no `database_dials`, `database_dial_failures`, `relay_pauses` or `clients_dropped`. The
+  repaired SQL refuses to name a culprit when it cannot see whether the client or the dialler is to blame, which is the fail-closed
+  behaviour this round asks for. The test asserts acceptance of incomplete evidence, which no claim states. With all seven
+  counters the same three arms give database, none and queue (`TestTheObservabilitySQLFailsClosedOnMissingSignals`, baseline).
+
+### Tier R after the fix
+
+`scripts/tier-r.sh` was run once, whole, on 2026-11-30 at 06:42Z, at `3ad5f7e`: 68 passed, 1 failed.
+- `TestTierROverloadTenTimesCapacityLevelsOff` passed with no allowance: the real binary reached queued peak 32 of 32 and
+  admission 32 of 32, with received 24,004, completed 1,705 and shed 22,299. Goroutines returned to the baseline (12, then 16)
+  in 204 ms. That is row `tierr.overload.engine_queued_peak_after_fix`.
+- The one failure was `TestTierRQueueFull` (`a refused client's connection is not usable: [closed:write]`). The cause is a test
+  race from chunk 6: five script goroutines popped one shared connection slice without a lock. Two could take the same
+  connection, and one closed it under the other. The gateway's files show it: that connection's only close was `drained` at
+  shutdown.
+- Through the `TIER_R_GO` seam, this test alone failed 3 of 40 runs with the fixed engine and 0 of 40 with the pre-fix
+  `lease.go` (overlay). Both runs keep the race; the reorder changes only when the gauge is counted, so the gap is timing. With
+  the lock (`8f9c853`) it passed 40 of 40 on the fixed engine. Tier R was not re-run whole; the gate's G6 runs it.
+
+### Adversarial package at the end
+
+`go test -count=1 -timeout 30m ./agent_work/adversarial/c14-bench/...` (inside `go test -count=1 -timeout 60m ./...` at `3b55043`,
+99 s; every other package `ok`): **59 pass, 7 fail**. All 18 attacks fixed in code now pass, and every attack that held before
+still holds, except `TestAdv_18_ThreeDistinctCulprits`.
+- Fail, narrowed: `TestAdv_5_SubMicrosecondSamples`, `TestAdv_5_OverSixtySecondSamples` (claim 5) and
+  `TestAdv_21_FullCleanBenchmarkCompleted` (claim 21).
+- Fail at the baseline while their mutations are rejected (disputed): `TestAdv_14_MissingQuietSuccesses`,
+  `TestAdv_15_NoFlooderRefusalMetric`, `TestAdv_16_MixedCertificateTypes`.
+- Fail, synthetic evidence lacking 4 required counters (disputed): `TestAdv_18_ThreeDistinctCulprits`.
+
 ## Simulator change requests
 
 None. Nothing under `internal/sim` changed.
@@ -56,7 +257,7 @@ ECDSA P-256 keys; the benchmark driver's own CA does the same.
    - b4s TLS storm: 100 connections reconnect together 6 times, one cycle every 1.5 s, one kv read each (closed loop), pool 16.
    - b5 overload: 64 connections, a view over pg_sleep(0.02), 10,000 permille (10x) of the calibrated capacity of that statement (calib-slow), 45 s, 5 s warm-up, then 15 s idle; coalesce off (the reads are shareable views); pool 16.
    - Why each still shows at this size: b1 needs only connection counts (500 > 197 slots); b2h's burst fits inside one 200 ms read; b2z at 12% of capacity keeps the off arm below the pool's 16 x 10 ms ceiling; b3's flooder at twice the pool's capacity keeps a standing queue; b5 at 10x sheds most requests.
-2. Zipf table: `randdist.ZipfWeights` (k^-s scaled by 2^32, rounded) then `loadgen.NewZipfTable` builds cumulative uint64 weights; a draw is one SplitMix64 value modulo the total and a binary search. Integer precision: every weight >= 1 at 2^32 scale up to 2^20 keys (MaxZipfKeys); shares exact to 1e-9 against k^-s / sum (test).
+2. Zipf table: `randdist.ZipfWeights` (k^-s scaled by 2^32, rounded) then `loadgen.NewZipfTable` builds cumulative uint64 weights; a draw is one SplitMix64 value modulo the total and a binary search. Integer precision: the weights are k^-s x 2^32 rounded, so the last weight stays >= 1 only while N^s <= 2^33; at s = 1.1 that holds up to 2^20 keys (MaxZipfKeys), but for example s = 2.0 at 100,000 keys rounds the tail to 0, which `NewZipfTable` refuses (an error, never a crash); since the repair it also refuses weights whose sum overflows uint64; shares exact to 1e-9 against k^-s / sum (test).
 3. Driver: Go, `test/bench/benchrun` (a main package that refuses without MG_BENCH=1) and `test/bench/gwarm`. It does not reuse `test/e2e`'s StartRealEnv/StartGateway: those publish the port on 127.0.0.1, build into a temp dir and fix the schema and the tenants' passwords; the driver has its own 200-line equivalents (pg.go, gateway.go) and uses `config.DeriveVerifier`, `mgctl.Login`, `loadgen` and `randdist` (the plan fingerprint it expects is computed with the load tool's own package).
 4. Windows: the load tool flushes once a second; a window is `window_ns` of the margins file (1 s; 3 s for b3's quiet tenant) after the warm-up (5 s b1, 3 s b2z, b3, b4; 0 b2h, b4s; 5 s b5). A run's percentile is the median of its windows' percentiles; the worst window is shown. b4s (closed loop) uses the whole run's histogram.
 5. Foreign CPU: busy = user + nice + system of /proc/stat (irq and softirq left out: our own traffic's softirq is not attributable to a process); own = driver + gateway + load tool (/proc/<pid>/stat, exit rusage) + the container's cgroup v2 usage_usec. Bounds: 500 mc averaged over a run, 1500 mc over any 10 s window; the pre-run gate waits for 10 s at or below 500 mc for up to 5 min.
@@ -157,7 +358,7 @@ Every gate check passed on the main campaign: inputs, interleaving, generator ag
 
 - Claim 13, latency under Zipf: "coalescing lowers latency" is narrowed to "at 12% of calibrated capacity open loop, coalescing (strict or relaxed) neither raises nor lowers the median or p99 latency by the declared margins"; the read savings are exact (10.5% strict, 21.9% relaxed). Chunk 11's larger savings and latency gains were closed loop at higher concurrency.
 - Claim 13, hot key: in this campaign's shape (three waves over 100 connections) strict needs 6-8 reads and relaxed 4 for 300 requests; the "<= 2 strict, 1 relaxed" claim stays chunk 11's, for one burst of one request per client (re-measured 1 / 1 / 1,000 in this chunk's tier R run).
-- Claim 17, "queue depth never exceeds its capacity": true of the admission queue (256 of 256; 32 of 32 in tier R); the engine's requests_queued_peak gauge passes it by one at an eviction. A product gauge finding for the orchestrator (above).
+- Claim 17, "queue depth never exceeds its capacity": true of the admission queue (256 of 256; 32 of 32 in tier R). Before the repair's fix (`a74be6b`) the engine's requests_queued_peak gauge passed it by one at an eviction; the recorded campaign keeps 257 as measured before the fix; after the fix tier R measures 32 of 32 (`tierr.overload.engine_queued_peak_after_fix`).
 - Claim 16: client TLS costs no measurable time per statement on persistent connections at 25% of capacity (inside a 0.12 ms floor); a reconnect with TLS costs about a third more (54 ms on 168 ms) in a 100-connection storm, inside the declared 50% margin.
 
 ## Process source (decision 9)
@@ -177,7 +378,7 @@ Every gate check passed on the main campaign: inputs, interleaving, generator ag
 
 `TestTierROverloadTenTimesCapacityLevelsOff` (`test/e2e/c14_overload_test.go`, `c14_level.go`): 4 pool connections x 20 ms pg_sleep = 200/s capacity; the load tool open loop at 2,000/s (10x) for 12 s over 64 TLS client connections; queue capacity 32 (a departure, so the overflow bound binds). The load tool sent 24,000 of 24,000, none late. Points 3.5, 7.5, 11.5 s; tolerances 32 goroutines, 16 MiB heap, 8 fds (chunk 13's method). Measured: goroutines 144/144/144, heap 7.9-9.9 MB, 79 fds; goroutines back to the baseline (12, tolerance 4) within 72-224 ms (waiting on the condition, 15 s deadline). The leak plant (an in-process gateway with +50 blocked goroutines, +2 MiB and +2 open files every 100 ms) fails all three level-off checks and the return to baseline; without the plant the in-process run passes. `test/analysis/tierr-overload/queue.sql` checks the queue peaks.
 
-**Finding for the orchestrator (product, not fixed here):** at an overflow the engine's `requests_queued_peak` reaches capacity + 1 (33 of 32 in tier R, 257 of 256 in b5): `internal/proxy/lease.go` / `admission.go` count a push that evicts the oldest request before the evicted request is answered 53M01, and the peak records that instant inside the event. The admission queue's own `queued_peak` stays at capacity. The tier R test (`engineQueuedPushSlack = 1`) and `09-overload.sql` (`engine_queued_slack`) allow exactly +1 on the engine gauge and nothing on the admission gauge; set both to 0 if the gauge is fixed.
+**Finding for the orchestrator (fixed in the repair round, `a74be6b`):** at an overflow the engine's `requests_queued_peak` reaches capacity + 1 (33 of 32 in tier R, 257 of 256 in b5): `internal/proxy/lease.go` / `admission.go` count a push that evicts the oldest request before the evicted request is answered 53M01, and the peak records that instant inside the event. The admission queue's own `queued_peak` stays at capacity. The tier R test (`engineQueuedPushSlack = 1`) and `09-overload.sql` (`engine_queued_slack`) allowed exactly +1 on the engine gauge and nothing on the admission gauge. Since the repair the tier R test allows nothing, and the SQL allows +1 only for the two campaigns recorded before the fix (see "Repair round").
 
 ## Scripts
 
@@ -342,7 +543,7 @@ process health rule), `cmd/mini-gateway/catalog_test.go`, `internal/obs/simrun/r
 4. One margin (b4 p50) was set from the pilot's floor (35% instead of the draft's 20%), before the main campaign.
 5. The driver does not reuse `test/e2e`'s `StartRealEnv`/`StartGateway` (published port, fixed schema and tenant passwords); it uses its own small equivalents and the product packages.
 6. The direct arm of headline 1 connects 196 (the sampler holds a slot).
-7. Not measured: the database-leg TLS pair; a three-instance benchmark arm; `docker pause`.
+7. Not measured: the database-leg TLS pair; a three-instance benchmark arm; `docker pause`. The first two have rows of their own in `EVIDENCE.csv` (`tls.db_leg.not_measured`, `fleet.bench.three_instance_arm.not_measured`, verdict `not measured`).
 8. The recorded test campaigns' margins use load bounds of 2,500 / 3,000 mc (`bench_test.go`): they were recorded under an earlier foreign-CPU formula; the load-bound tests exceed those bounds.
 9. Calibration retries a failed step once (`-calib-retries 1`, a refinement of "stop at the first step that fails"): single host hiccups stopped it at a quarter of the capacity in the smoke runs.
 10. The main campaign's `departures` column was computed against a defaults config that already had `obs.detail` true, so it omits `obs.detail=true`; every evidence row's conditions state it; the driver is fixed for later campaigns.
@@ -364,6 +565,10 @@ The campaign (needs Docker and DuckDB; takes the lock):
 
     BENCH_PHASE=pilot BENCH_MARGINS=test/analysis/bench/pilot-margins.csv scripts/bench.sh
     BENCH_REPS=12 RUN_DIR=/tmp/main BENCH_ARCHIVE=/tmp/main.tar.gz BENCH_EVIDENCE=/tmp/EVIDENCE.csv make bench
+
+The margins declaration of a campaign against git (also a gate of every report):
+
+    scripts/bench-provenance.sh <campaign dir> test/analysis/bench/margins.csv
 
 Every evidence number from the committed data alone:
 
