@@ -51,6 +51,9 @@ func stabilityProblems(base, now []string) []string {
 	return problems
 }
 
+// TestEveryBaseDeclarationIsUnchangedAndAdditionsAreUnderObs proves that adding
+// the OTLP exporter left all existing component metric declarations unchanged
+// and added new declarations only under ComponentObs.
 func TestEveryBaseDeclarationIsUnchangedAndAdditionsAreUnderObs(t *testing.T) {
 	path := filepath.Join("testdata", baseRegistryFile)
 	now := registryLines(t)
@@ -76,6 +79,9 @@ func TestEveryBaseDeclarationIsUnchangedAndAdditionsAreUnderObs(t *testing.T) {
 	}
 }
 
+// TestTheStabilityRuleCatchesAChangedKindAndAComponentAddition proves that
+// stabilityProblems rejects modified declarations and additions outside obs
+// while accepting new obs declarations.
 func TestTheStabilityRuleCatchesAChangedKindAndAComponentAddition(t *testing.T) {
 	base := []string{"pool\tconnections_open\tgauge\t\tcount\tsum", "obs\tpublishes\tcounter\t\tcount\tsum"}
 	changed := []string{"pool\tconnections_open\tcounter\t\tcount\tsum", "obs\tpublishes\tcounter\t\tcount\tsum"}

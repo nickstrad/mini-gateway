@@ -7,6 +7,9 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs"
 )
 
+// TestTheOTLPIntervalAndLatencyMergeByMaxAcrossAFleet proves that fleet merge
+// takes the maximum of obs.otlp_interval and obs.otlp_push_latency_last rather
+// than summing them across instances.
 func TestTheOTLPIntervalAndLatencyMergeByMaxAcrossAFleet(t *testing.T) {
 	reg := new(obs.Registry)
 	if err := reg.Declare(obs.ComponentObs, obs.SelfMetrics()...); err != nil {

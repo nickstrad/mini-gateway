@@ -60,6 +60,8 @@ type slot struct {
 	lastActive int64
 }
 
+// Folder tracks bounded tenant label slots across publishes and folds snapshots
+// into sorted, rebucketed Series shared by promtext and OTLP adapters.
 type Folder struct {
 	cfg        Config
 	reg        *obs.Registry
@@ -96,6 +98,8 @@ func normalize(cfg Config) Config {
 	return cfg
 }
 
+// NewFolder creates a Folder using reg for metric metadata and clamping
+// TenantMax, EvictAfter, and ExportBuckets to safe defaults.
 func NewFolder(reg *obs.Registry, cfg Config) *Folder {
 	cfg = normalize(cfg)
 	f := &Folder{cfg: cfg, reg: reg}
@@ -152,10 +156,13 @@ func (a *Adapter) Export(s obs.InstanceSnapshot) error {
 	return err
 }
 
+// Config returns the normalized configuration held by f.
 func (f *Folder) Config() Config { return f.cfg }
 
+// TenantsTracked returns the number of active tenant slots currently held.
 func (f *Folder) TenantsTracked() int64 { return int64(len(f.slots)) }
 
+// Labelled returns the tenant names currently holding labelled slots.
 func (f *Folder) Labelled() []string {
 	out := make([]string, len(f.slots))
 	for i, s := range f.slots {
@@ -164,12 +171,15 @@ func (f *Folder) Labelled() []string {
 	return out
 }
 
+// Frozen returns a shallow copy of f with an independent copy of its slot
+// slice, safe to read on another goroutine while f continues updating.
 func (f *Folder) Frozen() *Folder {
 	c := *f
 	c.slots = slices.Clone(f.slots)
 	return &c
 }
 
+// Update advances the publish counter and updates tenant slot membership from s.
 func (f *Folder) Update(s obs.InstanceSnapshot) {
 	f.publishes++
 	f.updateSlots(s)
@@ -253,6 +263,8 @@ func (f *Folder) labelTenant(t string) string {
 	return OtherTenant
 }
 
+// Series is one folded, rebucketed metric series ready for exposition in
+// Prometheus text or OTLP JSON.
 type Series struct {
 	Family    string
 	Kind      obs.Kind
@@ -277,6 +289,7 @@ func FamilyName(component, metric string, k obs.Kind) string {
 	return n
 }
 
+// Bounds returns the export histogram upper bounds for unit u.
 func (f *Folder) Bounds(u obs.Unit) []int64 {
 	if u == obs.UnitNs {
 		return f.cfg.ExportBuckets
@@ -304,6 +317,8 @@ func Rebucket(bounds []int64, buckets []obs.Bucket) ([]int64, int64) {
 	return cum, total
 }
 
+// Series folds s using f's current slot set into sorted Series. Summing folded
+// tenant values and histogram counts saturates at int64 bounds instead of wrapping.
 func (f *Folder) Series(s obs.InstanceSnapshot) []Series {
 	var out []Series
 	add := func(x Series) {
@@ -408,6 +423,8 @@ func escapeHelp(s string) string {
 	return helpEscaper.Replace(s)
 }
 
+// SatAdd returns a + b clamped to [math.MinInt64, math.MaxInt64] so folding
+// many large tenant values into "other" never wraps signed integer arithmetic.
 func SatAdd(a, b int64) int64 {
 	switch {
 	case b > 0 && a > math.MaxInt64-b:

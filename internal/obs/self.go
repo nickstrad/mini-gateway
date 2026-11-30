@@ -16,6 +16,7 @@ const (
 	MetricCSVQueueDepth      = "csv_queue_depth"
 	MetricPromTenantsTracked = "prom_tenants_tracked"
 
+	// OTLP push adapter self-metrics under ComponentObs.
 	MetricOTLPOffered        = "otlp_snapshots_offered"
 	MetricOTLPPushes         = "otlp_pushes"
 	MetricOTLPRetries        = "otlp_retries"
@@ -33,6 +34,7 @@ const (
 	MetricOTLPTenantsTracked = "otlp_tenants_tracked"
 )
 
+// Drop reason indices into PushStats.Dropped and PushDropReasons.
 const (
 	DropQueueFull = iota
 	DropSuperseded
@@ -41,6 +43,7 @@ const (
 	NumDropReasons
 )
 
+// Failure reason indices into PushStats.Failures and PushFailReasons.
 const (
 	FailTransport = iota
 	FailDeadline
@@ -52,11 +55,15 @@ const (
 	NumFailReasons
 )
 
+// Label values for MetricOTLPDropped and MetricOTLPFailures, indexed by the
+// Drop* and Fail* constants above. Every reason row is emitted on every publish.
 var (
 	PushDropReasons = [NumDropReasons]string{"queue_full", "superseded", "too_large", "closed"}
 	PushFailReasons = [NumFailReasons]string{"transport", "deadline", "throttled", "unavailable", "client_error", "server_error", "other_status"}
 )
 
+// PushStats holds the OTLP push adapter's counters and gauges reported to the
+// collector's self-source.
 type PushStats struct {
 	Offered        int64
 	Pushes         int64
@@ -75,6 +82,8 @@ type PushStats struct {
 	TenantsTracked int64
 }
 
+// PushReporter is implemented by push adapters to expose PushStats to the
+// collector without implementing TenantReporter (which tracks promtext slots).
 type PushReporter interface {
 	PushStats() PushStats
 }

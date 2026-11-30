@@ -37,6 +37,9 @@ func overflowingSnapshot() obs.InstanceSnapshot {
 	return s
 }
 
+// TestTheTenantFoldSaturatesInsteadOfWrapping proves that folding overflowing
+// counters, gauges, and histograms into "other" clamps at int64 bounds in both
+// Folder.Series and rendered Prometheus text.
 func TestTheTenantFoldSaturatesInsteadOfWrapping(t *testing.T) {
 	reg := foldRegistry(t)
 	f := promtext.NewFolder(reg, promtext.Config{})
@@ -72,6 +75,8 @@ func TestTheTenantFoldSaturatesInsteadOfWrapping(t *testing.T) {
 	}
 }
 
+// TestSatAdd proves that SatAdd clamps positive and negative overflow without
+// affecting in-range sums.
 func TestSatAdd(t *testing.T) {
 	for _, c := range [][3]int64{
 		{1, 2, 3}, {math.MaxInt64, 1, math.MaxInt64}, {math.MaxInt64 - 1, 1, math.MaxInt64}, {math.MinInt64, -1, math.MinInt64},

@@ -47,7 +47,8 @@ type Options struct {
 	Replay    string
 	Instance  string
 	Instances int
-	Extra     func(c *obs.Collector) []obs.Adapter
+	// Extra, if non-nil, constructs additional adapters to attach to the run's collector.
+	Extra func(c *obs.Collector) []obs.Adapter
 
 	// StopFlushing, if non-nil, halts background periodic flushes once it returns true.
 	StopFlushing func() bool
