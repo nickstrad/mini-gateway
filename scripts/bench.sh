@@ -160,6 +160,13 @@ done
 echo
 echo "## Checks"
 gate "inputs (00-inputs.sql)" "$sqldir/00-inputs.sql"
+if prov=$("$root/scripts/bench-provenance.sh" "$out" "$margins" 2>&1); then
+  echo "ok   margins declared before the campaign (bench-provenance.sh)"
+else
+  echo "FAIL margins declared before the campaign (bench-provenance.sh):"
+  printf '%s\n' "$prov" | head -n 10 | sed 's/^/  /'
+  fail=1
+fi
 gate "interleaving (10-interleave.sql)" "$sqldir/10-interleave.sql"
 gate "generator against proxy (11-generator-proxy.sql)" "$sqldir/11-generator-proxy.sql"
 gate "comparison arms (12-exact.sql)" "$sqldir/12-exact.sql"

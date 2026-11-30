@@ -27,7 +27,12 @@ func repo(t *testing.T) string {
 
 func runBench(t *testing.T, script string, env ...string) benchRun {
 	t.Helper()
-	cmd := exec.Command("bash", filepath.Join(repo(t), "scripts", script))
+	return runBenchArgs(t, script, nil, env...)
+}
+
+func runBenchArgs(t *testing.T, script string, args []string, env ...string) benchRun {
+	t.Helper()
+	cmd := exec.Command("bash", append([]string{filepath.Join(repo(t), "scripts", script)}, args...)...)
 	cmd.Env = append(cleanBenchEnv(), env...)
 	b, err := cmd.CombinedOutput()
 	code := 0
@@ -95,8 +100,11 @@ func TestBenchUsageAndSetupErrorsExit2(t *testing.T) {
 			t.Errorf("%s: exit %d, want 2 and %q:\n%s", c.name, r.code, c.want, r.out)
 		}
 	}
-	if r := runBench(t, "bench.sh", "BENCH_MARGINS="+m, "x"); r.code != 2 {
-		t.Errorf("an argument: exit %d", r.code)
+	if r := runBenchArgs(t, "bench.sh", []string{"x"}, "BENCH_MARGINS="+m); r.code != 2 || !strings.Contains(r.out, "BENCH_PHASE=") {
+		t.Errorf("an argument: exit %d, want 2 and the usage:\n%s", r.code, r.out)
+	}
+	if r := runBenchArgs(t, "bench.sh", []string{"-h"}, "BENCH_MARGINS="+m); r.code != 0 || !strings.Contains(r.out, "BENCH_PHASE=") {
+		t.Errorf("-h: exit %d, want 0 and the usage:\n%s", r.code, r.out)
 	}
 }
 
@@ -168,5 +176,58 @@ func TestSoakUsageErrorsAndFailureDetails(t *testing.T) {
 	if r.code != 1 || !strings.Contains(r.out, "FAIL TestSoakFleetSteadyStateLong") || !strings.Contains(r.out, "REPLAY: go test -run X -seed 3") ||
 		!strings.Contains(r.out, "clients connected: 1, 2, 9") {
 		t.Fatalf("a failed tier S part: exit %d:\n%s", r.code, r.out)
+	}
+}
+
+const declaredMargins = "f74c4623a21092045fd9bcb3070234d9cac70f4a"
+
+func provenanceCampaign(t *testing.T, rows ...string) string {
+	t.Helper()
+	d := t.TempDir()
+	body := "phase,bench,margins_commit,start_unix_ns\n" + strings.Join(rows, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(d, "bench.csv"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func TestBenchProvenanceChecksTheMarginsCommitAgainstGit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	duck := filepath.Join(os.Getenv("HOME"), ".local", "bin", "duckdb")
+	if _, err := exec.LookPath("duckdb"); err != nil {
+		if _, err := os.Stat(duck); err != nil {
+			t.Skip("duckdb not installed")
+		}
+	}
+	m := filepath.Join(repo(t), "test", "analysis", "bench", "margins.csv")
+	after := "1795979603000000000"
+	before := "1795975732000000000"
+	for _, c := range []struct {
+		name    string
+		rows    []string
+		margins string
+		code    int
+		want    string
+	}{
+		{"declared before the first run", []string{"main,b1," + declaredMargins + "," + after, "main,b4," + declaredMargins + ",1795980000000000000"}, m, 0, "ok   margins commit " + declaredMargins},
+		{"declared after the first run", []string{"main,b1," + declaredMargins + "," + before}, m, 1, "follows the campaign's first run"},
+		{"not a commit", []string{"main,b1,this-is-not-a-commit," + after}, m, 1, "not a commit of this repository"},
+		{"no such commit", []string{"main,b1," + strings.Repeat("0", 40) + "," + after}, m, 1, "not a commit of this repository"},
+		{"two commits", []string{"main,b1," + declaredMargins + "," + after, "main,b4," + strings.Repeat("0", 40) + "," + after}, m, 1, "records 2 margins commits"},
+		{"no commit", []string{"main,b1,," + after}, m, 1, "not a commit"},
+		{"no run start", []string{"main,b1," + declaredMargins + ","}, m, 1, "no run start"},
+		{"another file than the declared one", []string{"main,b1," + declaredMargins + "," + after},
+			filepath.Join(repo(t), "scripts", "bench-provenance.sh"), 1, "does not hold scripts/bench-provenance.sh"},
+		{"no main phase", []string{"soak,soak,testdata," + before}, m, 0, "no main-phase run"},
+	} {
+		r := runBenchArgs(t, "bench-provenance.sh", []string{provenanceCampaign(t, c.rows...), c.margins})
+		if r.code != c.code || !strings.Contains(r.out, c.want) {
+			t.Errorf("%s: exit %d, want %d and %q:\n%s", c.name, r.code, c.code, c.want, r.out)
+		}
+	}
+	if r := runBenchArgs(t, "bench-provenance.sh", nil); r.code != 2 {
+		t.Errorf("no arguments: exit %d, want 2", r.code)
 	}
 }
