@@ -78,6 +78,7 @@ func margins(t *testing.T) string {
 // TestBenchUsageAndSetupErrorsExit2 proves bench.sh exits 2 on invalid env vars,
 // missing inputs, uncommitted main-phase margins, or extra arguments, and exits 0 on -h.
 func TestBenchUsageAndSetupErrorsExit2(t *testing.T) {
+	needsGitAndDuckDB(t)
 	m := margins(t)
 	docker := stub(t, "docker", "exit 0")
 	lock := filepath.Join(t.TempDir(), "lock")
@@ -113,6 +114,7 @@ func TestBenchUsageAndSetupErrorsExit2(t *testing.T) {
 // TestTwoBenchInvocationsSerialiseOnTheLock proves concurrent bench.sh runs
 // do not overlap, report who holds the flock, and remove the holder file afterward.
 func TestTwoBenchInvocationsSerialiseOnTheLock(t *testing.T) {
+	needsGitAndDuckDB(t)
 	m := margins(t)
 	docker := stub(t, "docker", "exit 0")
 	lock := filepath.Join(t.TempDir(), "lock")
@@ -161,6 +163,7 @@ func TestTwoBenchInvocationsSerialiseOnTheLock(t *testing.T) {
 // TestSoakUsageErrorsAndFailureDetails proves soak.sh exits 2 on bad settings
 // and surfaces failure details and REPLAY lines from either its real-binary or tier S part.
 func TestSoakUsageErrorsAndFailureDetails(t *testing.T) {
+	needsGitAndDuckDB(t)
 	for _, env := range [][]string{{"SOAK_MINUTES=0"}, {"SOAK_MINUTES=x"}, {"SOAK_SEGMENT=5"}, {"SOAK_GO=/nonexistent/go"}} {
 		if r := runBench(t, "soak.sh", env...); r.code != 2 {
 			t.Errorf("%v: exit %d, want 2:\n%s", env, r.code, r.out)
@@ -282,8 +285,9 @@ func TestArbitrationExternalDeclaredMarginsPass(t *testing.T) {
 	}
 }
 
-// needsGitAndDuckDB skips a test of bench-provenance.sh on a machine without git or
-// DuckDB (GitHub's runner has no DuckDB); the landing gate on vm-1 has both and runs it.
+// needsGitAndDuckDB skips a test of the benchmark scripts on a machine without git or
+// DuckDB: bench.sh and soak.sh stop at once without DuckDB, and GitHub's runner has none.
+// The landing gate's machine has both and runs these tests.
 func needsGitAndDuckDB(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
