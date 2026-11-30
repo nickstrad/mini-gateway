@@ -158,9 +158,17 @@ func (e *Exporter) Close(stop context.Context) error {
 	if plant.keepRunning {
 		return nil
 	}
+	if stop == nil {
+		stop = context.Background()
+	}
+	stopped := stop.Err() != nil && !plant.ignoreStop
 	e.once.Do(func() {
 		e.mu.Lock()
 		e.core.Close(e.clock())
+		if stopped {
+			e.core.Abort(e.clock())
+			e.abort()
+		}
 		e.mu.Unlock()
 		close(e.closing)
 	})
@@ -315,14 +323,18 @@ func ParseAnswer(body []byte, complete bool) (int64, bool) {
 	if !complete {
 		return 0, true
 	}
-	if len(bytes.TrimSpace(body)) == 0 {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
 		return 0, false
+	}
+	if trimmed[0] != '{' {
+		return 0, true
 	}
 	var a answer
 	if err := json.Unmarshal(body, &a); err != nil {
 		return 0, true
 	}
-	if a.PartialSuccess == nil || len(a.PartialSuccess.RejectedDataPoints) == 0 {
+	if a.PartialSuccess == nil || len(a.PartialSuccess.RejectedDataPoints) == 0 || string(a.PartialSuccess.RejectedDataPoints) == "null" {
 		return 0, false
 	}
 	raw := bytes.Trim(a.PartialSuccess.RejectedDataPoints, `"`)
