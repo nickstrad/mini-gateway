@@ -6,7 +6,7 @@ flowchart TB
   PROM[["Prometheus"]]:::planned
   subgraph SCOPE["mini-gateway repository"]
     C_SIM["Simulator harness<br/>internal/sim"]:::planned
-    C_E2E["End-to-end suite and load generator<br/>test/e2e"]:::planned
+    C_E2E["End-to-end suite and load generator<br/>test/e2e"]:::built
     C_MGCTL["Operator client (mgctl)<br/>cmd/mgctl"]:::built
     C_DEV["Dev stack and run targets"]:::built
     C_SHELL["Shell and binary<br/>cmd/mini-gateway"]:::built
@@ -35,7 +35,7 @@ flowchart TB
   C_E2E -->|14| C_SHELL
   C_E2E -->|15| PG
   DEVELOPER -->|16| C_SIM
-  DEVELOPER -.->|17| C_E2E
+  DEVELOPER -->|17| C_E2E
   C_SIM -.->|18| C_WORK
   C_SHELL -->|19| PG
   C_SIM -->|20| PG

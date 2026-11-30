@@ -2,7 +2,7 @@
  "schemaVersion": 1,
  "id": "mini-gateway",
  "title": "mini-gateway — target architecture",
- "revision": "target-approved-2026-11-24-rulings+built-through-chunk-13",
+ "revision": "target-approved-2026-11-24-rulings+built-through-chunk-14",
  "defaultDiagramId": "context",
  "model": {
   "elements": [
@@ -53,7 +53,7 @@
     "status": "planned",
     "tags": [],
     "plannedNotes": [
-     "Built in chunk 6: a working proxy, the walking skeleton — cmd/mini-gateway terminates client TLS, logs clients in with SCRAM-SHA-256, lends a database connection per transaction, resets it after every lease, queues waiting requests, and serves health, stats and metrics from snapshots. Chunk 6a: the operator tools — mgctl, the load generator, the dev stack and the story report. Chunk 8: one bounded queue per tenant with the two CoDel modes and adaptive LIFO; a shed request is answered at once with 53M01. Chunk 7: the pool — connections opened on demand under a hard cap and a creation limit, checked before reuse, cleaned up or closed when a lease ends badly, two release policies, client cancels forwarded, one breaker that answers 53M03 while the database is down. Chunk 9: fairness — each active tenant has a share of the database connections by its weight, and a tenant below its share is served first. Chunk 12: the retry policy, off by default — at most one retry, only when nothing reached the database, outside a transaction, within a token budget. Chunk 11: read coalescing, on by default — identical reads that fit the safe shape share one database read. Chunk 10: the adaptive limit on concurrent database work, and a per-tenant rate gate, off unless configured, that refuses with 53M02. Chunk 13: the fleet configuration and the graceful drain — the fleet's budgets are divided by fleet.instances at load; a file whose budget does not fit the database's limit, or whose waits do not end inside the drain bound, is refused; the first SIGTERM or SIGINT drains an instance (new work refused with 53M05, accepted work finished within the statement deadline plus one second, then exit); three instances are measured in docs/fleet-guarantees.md. Not built: the OTLP push."
+     "Built in chunk 6: a working proxy, the walking skeleton — cmd/mini-gateway terminates client TLS, logs clients in with SCRAM-SHA-256, lends a database connection per transaction, resets it after every lease, queues waiting requests, and serves health, stats and metrics from snapshots. Chunk 6a: the operator tools — mgctl, the load generator, the dev stack and the story report. Chunk 8: one bounded queue per tenant with the two CoDel modes and adaptive LIFO; a shed request is answered at once with 53M01. Chunk 7: the pool — connections opened on demand under a hard cap and a creation limit, checked before reuse, cleaned up or closed when a lease ends badly, two release policies, client cancels forwarded, one breaker that answers 53M03 while the database is down. Chunk 9: fairness — each active tenant has a share of the database connections by its weight, and a tenant below its share is served first. Chunk 12: the retry policy, off by default — at most one retry, only when nothing reached the database, outside a transaction, within a token budget. Chunk 11: read coalescing, on by default — identical reads that fit the safe shape share one database read. Chunk 10: the adaptive limit on concurrent database work, and a per-tenant rate gate, off unless configured, that refuses with 53M02. Chunk 13: the fleet configuration and the graceful drain — the fleet's budgets are divided by fleet.instances at load; a file whose budget does not fit the database's limit, or whose waits do not end inside the drain bound, is refused; the first SIGTERM or SIGINT drains an instance (new work refused with 53M05, accepted work finished within the statement deadline plus one second, then exit); three instances are measured in docs/fleet-guarantees.md. Chunk 14: the process metrics (goroutines, heap, open file descriptors) with a health rule, and make bench. Not built: the OTLP push."
     ],
     "docIds": [],
     "sourceIds": [
@@ -112,7 +112,7 @@
     "id": "duckdb",
     "kind": "softwareSystem",
     "name": "DuckDB (analysis tool)",
-    "description": "The DuckDB command-line tool (version family 1.5.x), run after a run by scripts/csv-assert.sh and by hand. Reads the flushed files with read_csv and runs SQL over them. Never imported, linked or started by the proxy.",
+    "description": "The DuckDB command-line tool (version family 1.5.x), run after a run by scripts/csv-assert.sh, scripts/report.sh and scripts/bench.sh, and by hand. Reads the flushed files with read_csv and runs SQL over them. Never imported, linked or started by the proxy.",
     "status": "existing",
     "tags": [
      "external"
@@ -178,7 +178,7 @@
     "id": "c-shell",
     "kind": "container",
     "name": "Shell and binary",
-    "description": "cmd/mini-gateway and internal/shell. The binary (-config, -check, -verifier) and the goroutine shell: the client listener, one reader and one writer goroutine per connection, one bounded mailbox into the engine's goroutine, a bounded write queue per connection, a deadline on every socket operation, TLS on both legs with crypto/tls (it reads exactly the 8 bytes of a client's first packet, upgrades the socket when the engine says so and buffers nothing across the upgrade), TCP keepalive on the database sockets by config, each cancel request sent on a database connection of its own, a short write deadline before every close so no close can wait, the admin listener on its own port, the collector with its JSON, Prometheus and CSV adapters, and signal handling. The first SIGTERM or SIGINT drains: the shell tells the engine, publishes at once and closes the client listener only, so health stays 200 and reads degraded. It exits when the engine reports the drain ended, after the last replies are written, or at the drain bound on its own clock. A second signal stops at once. Makes no decisions: it posts events to the engine and performs the actions the engine returns.",
+    "description": "cmd/mini-gateway and internal/shell. The binary (-config, -check, -verifier) and the goroutine shell: the client listener, one reader and one writer goroutine per connection, one bounded mailbox into the engine's goroutine, a bounded write queue per connection, a deadline on every socket operation, TLS on both legs with crypto/tls (it reads exactly the 8 bytes of a client's first packet, upgrades the socket when the engine says so and buffers nothing across the upgrade), TCP keepalive on the database sockets by config, each cancel request sent on a database connection of its own, a short write deadline before every close so no close can wait, the admin listener on its own port, the collector with its JSON, Prometheus and CSV adapters, the process source (internal/shell/procsrc), and signal handling. The first SIGTERM or SIGINT drains: the shell tells the engine, publishes at once and closes the client listener only, so health stays 200 and reads degraded. It exits when the engine reports the drain ended, after the last replies are written, or at the drain bound on its own clock. A second signal stops at once. Makes no decisions: it posts events to the engine and performs the actions the engine returns.",
     "status": "existing",
     "tags": [],
     "plannedNotes": [],
@@ -466,7 +466,7 @@
     "status": "planned",
     "tags": [],
     "plannedNotes": [
-     "Built in chunks 1 and 3 to 13: everything except the OTLP push adapter (chunk 15). Since chunk 6 the shell creates a collector in the real process, with the engine, wire and classifier sources, and serves the outputs over HTTP. The binary attaches the JSON, Prometheus and CSV adapters; the log-line adapter is attached only by the scenario flush harness. Chunk 6a: the story report, and the load generator's metrics in the catalog. Chunk 7: the pool source with the health rule for the breaker. Chunk 8: the admission source with the health rule for shedding, and the head-to-head table. Chunk 9: the fairness metrics in the admission source, totals and per tenant, with no new health rule. Chunk 12: the retry source and the engine's retry metrics, with no new health rule. Chunk 11: the coalescer source, the engine's coalesce metrics, and the health rule coalescer, which is always ok. Chunk 10: the limit and gate metrics in the admission source, gate arrivals, allows and refusals per tenant, and the health rule limit. Chunk 13: the fleet settings source, the engine's drain metrics and the health rule draining, the fleet run of the scenario flush harness, the fleet assertions, and the fleet section of the story report."
+     "Built in chunks 1 and 3 to 13: everything except the OTLP push adapter (chunk 15). Since chunk 6 the shell creates a collector in the real process, with the engine, wire and classifier sources, and serves the outputs over HTTP. The binary attaches the JSON, Prometheus and CSV adapters; the log-line adapter is attached only by the scenario flush harness. Chunk 6a: the story report, and the load generator's metrics in the catalog. Chunk 7: the pool source with the health rule for the breaker. Chunk 8: the admission source with the health rule for shedding, and the head-to-head table. Chunk 9: the fairness metrics in the admission source, totals and per tenant, with no new health rule. Chunk 12: the retry source and the engine's retry metrics, with no new health rule. Chunk 11: the coalescer source, the engine's coalesce metrics, and the health rule coalescer, which is always ok. Chunk 10: the limit and gate metrics in the admission source, gate arrivals, allows and refusals per tenant, and the health rule limit. Chunk 13: the fleet settings source, the engine's drain metrics and the health rule draining, the fleet run of the scenario flush harness, the fleet assertions, and the fleet section of the story report. Chunk 14: the benchmark report, the health rule process, and the process and load generator metrics in the catalog."
     ],
     "docIds": [],
     "sourceIds": [
@@ -487,7 +487,7 @@
      "neighbour"
     ],
     "plannedNotes": [
-     "Built in chunks 1 and 3 to 13: everything except the OTLP push adapter (chunk 15). Since chunk 6 the shell creates a collector in the real process, with the engine, wire and classifier sources, and serves the outputs over HTTP. The binary attaches the JSON, Prometheus and CSV adapters; the log-line adapter is attached only by the scenario flush harness. Chunk 6a: the story report, and the load generator's metrics in the catalog. Chunk 7: the pool source with the health rule for the breaker. Chunk 8: the admission source with the health rule for shedding, and the head-to-head table. Chunk 9: the fairness metrics in the admission source, totals and per tenant, with no new health rule. Chunk 12: the retry source and the engine's retry metrics, with no new health rule. Chunk 11: the coalescer source, the engine's coalesce metrics, and the health rule coalescer, which is always ok. Chunk 10: the limit and gate metrics in the admission source, gate arrivals, allows and refusals per tenant, and the health rule limit. Chunk 13: the fleet settings source, the engine's drain metrics and the health rule draining, the fleet run of the scenario flush harness, the fleet assertions, and the fleet section of the story report."
+     "Built in chunks 1 and 3 to 13: everything except the OTLP push adapter (chunk 15). Since chunk 6 the shell creates a collector in the real process, with the engine, wire and classifier sources, and serves the outputs over HTTP. The binary attaches the JSON, Prometheus and CSV adapters; the log-line adapter is attached only by the scenario flush harness. Chunk 6a: the story report, and the load generator's metrics in the catalog. Chunk 7: the pool source with the health rule for the breaker. Chunk 8: the admission source with the health rule for shedding, and the head-to-head table. Chunk 9: the fairness metrics in the admission source, totals and per tenant, with no new health rule. Chunk 12: the retry source and the engine's retry metrics, with no new health rule. Chunk 11: the coalescer source, the engine's coalesce metrics, and the health rule coalescer, which is always ok. Chunk 10: the limit and gate metrics in the admission source, gate arrivals, allows and refusals per tenant, and the health rule limit. Chunk 13: the fleet settings source, the engine's drain metrics and the health rule draining, the fleet run of the scenario flush harness, the fleet assertions, and the fleet section of the story report. Chunk 14: the benchmark report, the health rule process, and the process and load generator metrics in the catalog."
     ],
     "docIds": [],
     "sourceIds": [
@@ -542,7 +542,7 @@
      "test"
     ],
     "plannedNotes": [
-     "Built in chunks 1, 2 and 4: every component drawn here — the kernel (internal/sim), simnet, simtest, the toy protocol (simtoy), cmd/mgsim, the fake Postgres, the simulated clients, the test client, the simulated TLS handshake (simtls), the scenario world with its five direct baselines (clients straight at the fake, no proxy) and the fidelity runner, and scripts/tier-r.sh. Since chunk 6 the engine runs on it, through the engine's own test package internal/proxy/proxysim. Not built: no synthetic workload drives the cores (the four cores built so far, the pool, admission, the retry policy and the coalescer, are driven by their own reference-model tests and through the engine). Chunk 13 changed no package here: the three-instance world is the engine's test package proxysim (the simulator fleet on the engine diagram)."
+     "Built in chunks 1, 2 and 4: every component drawn here — the kernel (internal/sim), simnet, simtest, the toy protocol (simtoy), cmd/mgsim, the fake Postgres, the simulated clients, the test client, the simulated TLS handshake (simtls), the scenario world with its five direct baselines (clients straight at the fake, no proxy) and the fidelity runner, and scripts/tier-r.sh. Since chunk 6 the engine runs on it, through the engine's own test package internal/proxy/proxysim. Not built: no synthetic workload drives the cores (the four cores built so far, the pool, admission, the retry policy and the coalescer, are driven by their own reference-model tests and through the engine). Chunk 13 changed no package here: the three-instance world is the engine's test package proxysim (the simulator fleet on the engine diagram). Chunk 14 added the Zipf weight table to internal/randdist."
     ],
     "docIds": [],
     "sourceIds": [
@@ -563,7 +563,7 @@
      "neighbour"
     ],
     "plannedNotes": [
-     "Built in chunks 1, 2 and 4: every component drawn here — the kernel (internal/sim), simnet, simtest, the toy protocol (simtoy), cmd/mgsim, the fake Postgres, the simulated clients, the test client, the simulated TLS handshake (simtls), the scenario world with its five direct baselines (clients straight at the fake, no proxy) and the fidelity runner, and scripts/tier-r.sh. Since chunk 6 the engine runs on it, through the engine's own test package internal/proxy/proxysim. Not built: no synthetic workload drives the cores (the four cores built so far, the pool, admission, the retry policy and the coalescer, are driven by their own reference-model tests and through the engine). Chunk 13 changed no package here: the three-instance world is the engine's test package proxysim (the simulator fleet on the engine diagram)."
+     "Built in chunks 1, 2 and 4: every component drawn here — the kernel (internal/sim), simnet, simtest, the toy protocol (simtoy), cmd/mgsim, the fake Postgres, the simulated clients, the test client, the simulated TLS handshake (simtls), the scenario world with its five direct baselines (clients straight at the fake, no proxy) and the fidelity runner, and scripts/tier-r.sh. Since chunk 6 the engine runs on it, through the engine's own test package internal/proxy/proxysim. Not built: no synthetic workload drives the cores (the four cores built so far, the pool, admission, the retry policy and the coalescer, are driven by their own reference-model tests and through the engine). Chunk 13 changed no package here: the three-instance world is the engine's test package proxysim (the simulator fleet on the engine diagram). Chunk 14 added the Zipf weight table to internal/randdist."
     ],
     "docIds": [],
     "sourceIds": [
@@ -577,14 +577,12 @@
     "id": "c-e2e",
     "kind": "container",
     "name": "End-to-end suite and load generator",
-    "description": "test/e2e; cmd/loadgen with internal/loadgen. Each scenario is written once and runs on the simulator (tier S) and on the real binary against a real Postgres (tier R), with the CSV flush on and SQL assertions over the files. Holds the engine's operation fuzz target and the canaries. The load generator is open-loop at a constant rate: every request has an intended send time that depends only on the rate, the duration and the seed, and it never waits for a reply before the next send. Operations, keys and payloads are drawn from the printed seed; two profiles, simple and errors. Latency is measured from the intended send time. Late and could-not-send requests are counted, and a SHORTFALL line with exit status 3 says when the achieved rate is below the target. Its own snapshot goes through a collector and the CSV flush.",
-    "status": "planned",
+    "description": "test/e2e; cmd/loadgen with internal/loadgen; test/bench with scripts/bench.sh. Each scenario is written once and runs on the simulator (tier S) and on the real binary against a real Postgres (tier R), with the CSV flush on and SQL assertions over the files. Holds the engine's operation fuzz target and the canaries. The load generator is open-loop at a constant rate: every request has an intended send time that depends only on the rate, the duration and the seed, and it never waits for a reply before the next send. Operations, keys and payloads are drawn from the printed seed. Five open-loop profiles: simple, errors, fan-in (reads over many connections), zipf (reads with Zipf keys) and noisy (a rate and a statement time per tenant). A sixth, storm, is closed-loop: every connection reconnects together once per cycle and sends one statement. Latency is measured from the intended send time. Late and could-not-send requests are counted, and a SHORTFALL line with exit status 3 says when the achieved rate is below the target. A calibration mode steps the rate up until a step is invalid or its p99 passes a bound, and writes the highest rate that held to a file. Its own snapshot, with counts and latency per tenant, goes through a collector and the CSV flush. The benchmark driver (test/bench/benchrun, run by make bench under a machine-wide lock) calibrates, then runs the arms of each benchmark interleaved, with an A/A copy of the baseline arm: a fresh gateway process and a re-seeded Postgres 17 per run, the host's CPU sampled beside it. A second test binary, gwarm, is the gateway's shell and engine with the admission queues and the adaptive limit removed, for the FIFO comparison arm. The driver also runs the soak (scripts/soak.sh). scripts/race-long.sh repeats the tests under the race detector.",
+    "status": "existing",
     "tags": [
      "test"
     ],
-    "plannedNotes": [
-     "Built in chunk 6 (test/e2e): the scenario harness — a scenario is written once and runs in both tiers; 21 tier S scenarios, 14 tier R tests, the canaries and ablations, the operation fuzz target FuzzEngineOps, and make chaos. Chunk 6a: the load generator (cmd/loadgen, internal/loadgen); the seeded mgctl model test in both tiers; a tier R test of the run targets. Chunk 8: the admission world with the head-to-head scenarios (four arms, three loads), anti-bufferbloat with recovery, the first burst after idle. Chunk 7: the 22 pool scenarios (among them the hard cap under 1,000 clients, the reconnection storm, the database restart, cancel) and a relay that injects the path faults. Chunk 9: the fairness scenarios — a noisy neighbour at 10× capacity, 41 tenants with one flooder, a tenant holding transactions open. Chunk 12: the retry storm and a kill sweep, each with the policy off, on and the retry-everything ablation. Chunk 11: the 27 coalescer scenarios, each with a replay and an ablation arm that must fail, among them the hot key with 1,000 identical reads in both join modes. Chunk 10: the limit scenarios — a noisy neighbour through a 200 ms database stall under both queue rules with its static-limit ablation, the stall under the binary's defaults, the rate gate on and off. Chunk 13: the three-instance scenarios on one simulator with one fake Postgres and clients that spread their connections — the reconnection storm, the cold start, the hot key, a tenant pinned to one instance, the rate gate, the retry storm, the database stall, one instance killed at 80% load, the rolling restart with drain, results equal to the direct run — the steady-state run with tenant churn, the generator of docs/fleet-guarantees.md, and three tier R fleet tests with three real processes. Each chunk added canaries, ablation arms and tier R tests: 36 tier R tests in all. Not built: make bench (scripts/bench.sh answers \"not built yet\"; chunk 14)."
-    ],
+    "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
      "plan"
@@ -598,14 +596,12 @@
     "kind": "container",
     "name": "End-to-end suite and load generator",
     "description": "Neighbour in a component view: stands for the container `c-e2e`.",
-    "status": "planned",
+    "status": "existing",
     "tags": [
      "external",
      "neighbour"
     ],
-    "plannedNotes": [
-     "Built in chunk 6 (test/e2e): the scenario harness — a scenario is written once and runs in both tiers; 21 tier S scenarios, 14 tier R tests, the canaries and ablations, the operation fuzz target FuzzEngineOps, and make chaos. Chunk 6a: the load generator (cmd/loadgen, internal/loadgen); the seeded mgctl model test in both tiers; a tier R test of the run targets. Chunk 8: the admission world with the head-to-head scenarios (four arms, three loads), anti-bufferbloat with recovery, the first burst after idle. Chunk 7: the 22 pool scenarios (among them the hard cap under 1,000 clients, the reconnection storm, the database restart, cancel) and a relay that injects the path faults. Chunk 9: the fairness scenarios — a noisy neighbour at 10× capacity, 41 tenants with one flooder, a tenant holding transactions open. Chunk 12: the retry storm and a kill sweep, each with the policy off, on and the retry-everything ablation. Chunk 11: the 27 coalescer scenarios, each with a replay and an ablation arm that must fail, among them the hot key with 1,000 identical reads in both join modes. Chunk 10: the limit scenarios — a noisy neighbour through a 200 ms database stall under both queue rules with its static-limit ablation, the stall under the binary's defaults, the rate gate on and off. Chunk 13: the three-instance scenarios on one simulator with one fake Postgres and clients that spread their connections — the reconnection storm, the cold start, the hot key, a tenant pinned to one instance, the rate gate, the retry storm, the database stall, one instance killed at 80% load, the rolling restart with drain, results equal to the direct run — the steady-state run with tenant churn, the generator of docs/fleet-guarantees.md, and three tier R fleet tests with three real processes. Each chunk added canaries, ablation arms and tier R tests: 36 tier R tests in all. Not built: make bench (scripts/bench.sh answers \"not built yet\"; chunk 14)."
-    ],
+    "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
      "plan"
@@ -1872,7 +1868,7 @@
     "id": "s-randdist",
     "kind": "component",
     "name": "Float generators",
-    "description": "internal/randdist. The only two functions that use floating point: exponential gaps for Poisson arrivals, and a Zipf generator. Kept outside internal/sim, where float syntax is forbidden.",
+    "description": "internal/randdist. The only three functions that use floating point: exponential gaps for Poisson arrivals, a Zipf generator, and a table of Zipf weights as integers. Kept outside internal/sim, where float syntax is forbidden.",
     "status": "existing",
     "tags": [],
     "plannedNotes": [],
@@ -2144,7 +2140,7 @@
     "id": "o-health",
     "kind": "component",
     "name": "Health",
-    "description": "Three states, the worst over a table of named rules, with a reason per rule and a JSON body. The collector rule: degraded before the first publish, and while the latest publish had metric errors or an adapter's export failed. Other rules: degraded while shedding, while the breaker is open, at the limit's floor, or draining; failed only when this instance cannot work (its client listener is down). A database outage is degraded. A listener closed for a drain is degraded, not failed, so /healthz answers 200 while the instance drains. The coalescer rule is always ok: a refusal at one of its caps is per request.",
+    "description": "Three states, the worst over a table of named rules, with a reason per rule and a JSON body. The collector rule: degraded before the first publish, and while the latest publish had metric errors or an adapter's export failed. Other rules: degraded while shedding, while the breaker is open, at the limit's floor, draining, or with open file descriptors at 90% of their limit; failed only when this instance cannot work (its client listener is down). A database outage is degraded. A listener closed for a drain is degraded, not failed, so /healthz answers 200 while the instance drains. The coalescer rule is always ok: a refusal at one of its caps is per request.",
     "status": "existing",
     "tags": [],
     "plannedNotes": [],
@@ -2372,6 +2368,40 @@
     "kind": "component",
     "name": "Admission head-to-head table",
     "description": "scripts/admission-head-to-head.sh and test/analysis/admission-head-to-head. One DuckDB query over the flushed runs of the head-to-head scenarios prints the table: both rules and the two comparison arms at 1.2×, 2× and 10× load, with served-wait percentiles, depth, served, shed, shed by the rule, and idle share. --check reruns the scenarios and requires the output to equal the committed table.",
+    "status": "existing",
+    "tags": [
+     "test"
+    ],
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "parentId": "c-obs",
+    "technology": "Bash, SQL"
+   },
+   {
+    "id": "h-procsrc",
+    "kind": "component",
+    "name": "Process source",
+    "description": "internal/shell/procsrc. Part of the shell, which registers it with the collector in every real process. The metric declarations of component process and the mapping from one plain struct, read at each publish: goroutines, heap bytes in use, open file descriptors and their soft limit. Each level has a peak that merges by max; a spike between two publishes is missed. File descriptors are read from /proc/self, so off Linux they are 0 and fd_supported is 0. Holds the health rule process: degraded at 90% of the limit. Gauges with no label. No decision reads them. It is not under internal/obs because no file there may import os or runtime.",
+    "status": "existing",
+    "tags": [
+     "external"
+    ],
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "parentId": "c-shell",
+    "technology": "Go"
+   },
+   {
+    "id": "o-bench",
+    "kind": "component",
+    "name": "Benchmark report",
+    "description": "scripts/bench.sh, scripts/bench-archive.sh, scripts/bench-provenance.sh and test/analysis/bench. SQL run by DuckDB over a campaign: the benchmark driver's manifest and samples, and each run's flushed files from the gateway and the load generator, which bench-archive.sh reduces to the rows the SQL reads. Checks: the inputs, the validity of each run, interleaving, the load generator's sent against the gateway's received, comparison arms that must differ, and level gauges at three points of the overload and soak runs. Tables: medians and spread per arm, the A/A noise floor, three headline tables, TLS on against off, and one verdict per row of a margins file committed before the campaign: in our favour, against, no difference, inconclusive or invalid. Also Go benchmark text and the evidence table. Fails closed: a missing input is a failed check. Ends in one VERDICT line; exits 1 on any failed check.",
     "status": "existing",
     "tags": [
      "test"
@@ -3055,7 +3085,7 @@
     "id": "s11",
     "sourceId": "c-e2e",
     "targetId": "c-shell",
-    "label": "Tier R: runs the real binary and drives it with test clients; the fleet tests run three processes of it. The load generator logs in as its tenants and sends open-loop load",
+    "label": "Tier R: runs the real binary and drives it with test clients; the fleet tests run three processes of it. The load generator logs in as its tenants and sends its load. The benchmark driver starts a new process of it for every run",
     "status": "existing",
     "plannedNotes": [],
     "docIds": [],
@@ -3068,7 +3098,7 @@
     "id": "s12",
     "sourceId": "c-e2e",
     "targetId": "pg",
-    "label": "Tier R: starts a real Postgres 17 container and checks its state",
+    "label": "Tier R: starts a real Postgres 17 container and checks its state. The benchmark driver starts its own, re-seeds it before every run and samples its backends and statement counts",
     "status": "existing",
     "plannedNotes": [],
     "docIds": [],
@@ -3095,7 +3125,7 @@
     "sourceId": "developer",
     "targetId": "c-e2e",
     "label": "make test, make chaos, make bench",
-    "status": "planned",
+    "status": "existing",
     "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
@@ -3224,7 +3254,7 @@
     "id": "g6",
     "sourceId": "c-e2e",
     "targetId": "c-mgctl",
-    "label": "The load generator logs in with mgctl's session and TLS settings and tells a proxy-made reply by its lookup",
+    "label": "The load generator logs in with mgctl's session and TLS settings and tells a proxy-made reply by its lookup; the benchmark driver's own database connection uses the same session",
     "status": "existing",
     "plannedNotes": [],
     "docIds": [],
@@ -6445,6 +6475,19 @@
     "technology": "Go test"
    },
    {
+    "id": "m52",
+    "sourceId": "n-e2e",
+    "targetId": "s-randdist",
+    "label": "The load generator and the benchmark driver build the zipf profile's key table from its integer weights",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Go"
+   },
+   {
     "id": "m51",
     "sourceId": "n-e2e",
     "targetId": "s-testclient",
@@ -7619,13 +7662,91 @@
     "sourceId": "n-e2e",
     "targetId": "o-fleetsrc",
     "label": "The fleet scenarios register it for each instance",
-    "status": "planned",
+    "status": "existing",
     "plannedNotes": [],
     "docIds": [],
     "sourceIds": [
      "plan"
     ],
     "technology": "Go test"
+   },
+   {
+    "id": "o99",
+    "sourceId": "h-procsrc",
+    "targetId": "o-collector",
+    "label": "Gives it one source for component process, with its metric declarations; the shell registers it after the configured sources",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Go"
+   },
+   {
+    "id": "o100",
+    "sourceId": "o-catalog",
+    "targetId": "h-procsrc",
+    "label": "Lists every metric it declares",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Go"
+   },
+   {
+    "id": "o101",
+    "sourceId": "h-procsrc",
+    "targetId": "o-health",
+    "label": "Supplies the rule process, which the binary adds to its rule table",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Go"
+   },
+   {
+    "id": "o102",
+    "sourceId": "o-bench",
+    "targetId": "duckdb",
+    "label": "Runs the views with each check and table file, under a memory limit",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "DuckDB CLI"
+   },
+   {
+    "id": "o103",
+    "sourceId": "o-bench",
+    "targetId": "csvfiles",
+    "label": "Reads the flushed files of every run of a campaign, the gateway's and the load generator's",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "read_csv"
+   },
+   {
+    "id": "o104",
+    "sourceId": "o-bench",
+    "targetId": "n-e2e",
+    "label": "make bench builds the gateway, the load generator and the benchmark driver, and runs the driver to write the campaign",
+    "status": "existing",
+    "plannedNotes": [],
+    "docIds": [],
+    "sourceIds": [
+     "plan"
+    ],
+    "technology": "Bash, go build, Process"
    },
    {
     "id": "o80",
@@ -10104,6 +10225,9 @@
     },
     {
      "relationshipId": "m51"
+    },
+    {
+     "relationshipId": "m52"
     }
    ],
    "legend": {
@@ -10271,6 +10395,9 @@
      "elementId": "o-h2h"
     },
     {
+     "elementId": "o-bench"
+    },
+    {
      "elementId": "o-catalog"
     },
     {
@@ -10281,6 +10408,9 @@
     },
     {
      "elementId": "o-report"
+    },
+    {
+     "elementId": "h-procsrc"
     },
     {
      "elementId": "n-engine"
@@ -10606,6 +10736,24 @@
      "relationshipId": "o98"
     },
     {
+     "relationshipId": "o99"
+    },
+    {
+     "relationshipId": "o100"
+    },
+    {
+     "relationshipId": "o101"
+    },
+    {
+     "relationshipId": "o102"
+    },
+    {
+     "relationshipId": "o103"
+    },
+    {
+     "relationshipId": "o104"
+    },
+    {
      "relationshipId": "o80"
     },
     {
@@ -10692,7 +10840,7 @@
    "id": "plan",
    "title": "mini-gateway PLAN.md (approved 2026-11-24)",
    "url": "https://github.com/nickstrad/mini-gateway/blob/main/PLAN.md",
-   "notes": "Target architecture. Built so far: chunks 0–13. Dashed parts are planned. Status existing means the element is in the code; status planned means it is not, or not all of it (see its plannedNotes)."
+   "notes": "Target architecture. Built so far: chunks 0–14. Dashed parts are planned. Status existing means the element is in the code; status planned means it is not, or not all of it (see its plannedNotes)."
   }
  ]
 }
