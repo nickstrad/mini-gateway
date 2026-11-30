@@ -93,3 +93,85 @@
 - Python verification scripts checking all relative links against `git ls-files`, shell command preservation in `README.md`, watched making-of terms, and shared-number agreement across `README.md`, `docs/index.md`, `book/index.md`, and `book/chapters/00-preface.md`
 - `scripts/site.sh /tmp/opencode/mg-site-check2` (built 35 pages with exit 0)
 - `git diff --stat baa1b97^ HEAD` and `git status --short`
+
+## Fix run — Closing independent check findings 1, 3, 4, 5, 6, 7, and 8
+
+Finding 2 (Chapter 8's deterministic admission head-to-head table row) was left untouched per the brief.
+
+### Findings closed and supporting evidence
+
+- **Finding 1 (Chapters 3, 4, 5 — `scripts/csv-assert.sh` commands; commit `a531e91`):** Replaced root-mode `scripts/csv-assert.sh <root>` invocations (which fail in the finished repository because later chapters' scenarios are absent from `<root>`) with explicit per-scenario `<run-dir> <sql-file>...` calls per `scripts/csv-assert.sh:5`, matching Chapters 11 and 12. Ran each chapter's flush test (`TestScenarioFlush`, `TestScenarioWireFlush`, `TestScenarioClassifierFlush`) and the corrected `scripts/csv-assert.sh` calls (all exit 0), and pasted their exact verbatim output into `book/chapters/03-observability-spine.md` (all 4 direct baseline scenarios with SQL files, 5 SQL files), `book/chapters/04-wire-sessions.md` (`wire-startup-tls`, 3 SQL files; all 24 flushed runs / 92 checks also verified passing via `scripts/report.sh`), and `book/chapters/05-classifier.md` (`classifier-reject-list` and `classifier-reject-only`, 3 SQL files).
+- **Finding 3 (Chapter 11 — fleet coalescer bound; commit `5d15de9`):** Updated `book/chapters/11-coalescer.md:336` from "at most `N` reads per burst" to "for a burst inside one flight's lifetime, one read per hot key weakens to at most `N` reads with `relaxed` joins or `2N` reads with `strict` joins (measured in [Chapter 13](13-fleet-and-drain.md))", matching `docs/fleet-guarantees.md:11`. Cross-checked `README.md:104`, `book/chapters/00-preface.md:16`, and `book/chapters/13-fleet-and-drain.md:197,343` (all already state `N` / `2N`).
+- **Finding 4 (Chapter 13 — merged-row count; commit `1ab9054`):** Updated `book/chapters/13-fleet-and-drain.md:204` from `1,200` to `1,224` merged rows, matching `docs/fleet-guarantees.md:18`. Cross-checked `README.md`, `docs/index.md`, `book/index.md`, and `book/chapters/*.md` (no other stale `1,200` merged-row references).
+- **Finding 5 (README — `make load` exit status; commit `8e46c72`):** Updated `README.md:35` from "Exits `3` with a `SHORTFALL` line" to "When achieved rate falls below target, `loadgen` prints a `SHORTFALL` line and exits `3`, so `make` exits `2`", matching `Makefile:82`, `deploy/dev/load.sh:7,16`, and `cmd/loadgen/main.go:78`. Cross-checked `book/chapters/06a-operator-tools.md:95` (already attributes exit `3` to `loadgen`).
+- **Finding 6 (Chapter 6 — TLS-off `-check` fingerprint; commit `da150e5`):** Rebuilt `./cmd/mini-gateway`, copied `internal/config/testdata/example.json` changing only `client_tls.mode` to `"off"`, ran `-check`, and verified `fingerprint a30e7ea3a498b267` (exit 0). Updated `book/chapters/06-walking-skeleton.md:209`. Cross-checked all book pages, `README.md`, and `docs/index.md` for the old fingerprint `4a827a9f43a1174e` (no other occurrences).
+- **Finding 7 (Chapter 14 — campaign setup load; commit `5e39060`):** Verified `main/campaign.json` inside `agent_work/chunks/c14-bench/campaign/main.tar.gz` (`"load_at_setup": "2.59 2.76 2.65"`). Updated `book/chapters/14-benchmarks-and-trade-offs.md:73` from "host load 2.2 at setup" to "one-minute host load 2.59 at setup". Cross-checked all book pages, `README.md`, and `docs/index.md` (no other occurrences).
+- **Finding 8 (Chapters 3 and 8 — unrecorded timing figures; commits `0713e05` and `65669df`):**
+  - **Chapter 3 (`book/chapters/03-observability-spine.md:255-266`):** Reran the `500×` microbenchmarks with `-benchmem` on this shared 4-vCPU VM, replaced the unrecorded `500×` timing and allocation columns with the measured values, removed the making-of column labels (`Builder` / `Prose`), and stated explicitly in the text that the `500×` column is one run on a shared 4-vCPU virtual machine alongside the `2000×` reference range from `agent_work/chunks/c03-obs-spine/NOTES.md:226-235`.
+  - **Chapter 8 (`book/chapters/08-admission-queues.md:190`):** Reran `TestTierRAdmissionOverloadWithPgSleep` (`MG_TIER_R=1`) and `scripts/csv-assert.sh` (`admission-conservation.sql`, 0 failures over 3 runs) on this shared 4-vCPU VM, replaced the throughput and max served-wait figures with the newly measured run (`54/s` and `74.45 ms` max served-wait bucket for `timeout`, `55/s` and `327.16 ms` max served-wait bucket for `control-law`, against `60/s` overflow-only baseline), and stated explicitly that it is one run on a shared 4-vCPU virtual machine. (Note: the historical `77.6ms`/`335.5ms` figures existed in `agent_work/chunks/c08-admission/REVIEW-2.md:82` before chunk 7's pool core landed; rerunning gives a fresh retained record on the finished binary.)
+
+### Retained raw outputs for Finding 8
+
+#### Chapter 3 microbenchmarks (`500×`, `-benchmem`)
+
+```text
+$ go test -timeout 2m -run '^$' -bench 'Record|Publish' -benchtime 500x -benchmem ./internal/obs/
+goos: linux
+goarch: amd64
+pkg: github.com/nickstrad/mini-gateway/internal/obs
+cpu: DO-Regular
+BenchmarkRecordCounter-4     	     500	         6.472 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRecordHistogram-4   	     500	        20.77 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRecordDetail/detail=false-4         	     500	         5.790 ns/op	         0 held-bytes	       0 B/op	       0 allocs/op
+BenchmarkRecordDetail/detail=true-4          	     500	       100.9 ns/op	     26416 held-bytes	       0 B/op	       0 allocs/op
+BenchmarkPublish/tenants=1/detail=false-4    	     500	    188235 ns/op	   20416 B/op	      15 allocs/op
+BenchmarkPublish/tenants=1/detail=true-4     	     500	    150367 ns/op	   21280 B/op	      23 allocs/op
+BenchmarkPublish/tenants=32/detail=false-4   	     500	    583834 ns/op	   51136 B/op	      19 allocs/op
+BenchmarkPublish/tenants=32/detail=true-4    	     500	   3638165 ns/op	  180082 B/op	     188 allocs/op
+BenchmarkPublish/tenants=1000/detail=false-4 	     500	  12440501 ns/op	 1337280 B/op	      26 allocs/op
+BenchmarkPublish/tenants=1000/detail=true-4  	     500	  76472436 ns/op	 4542195 B/op	    5041 allocs/op
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/obs	47.205s
+
+$ go test -timeout 1m -run '^$' -bench FlushFixture -benchtime 500x -benchmem ./internal/obs/csvflush/
+goos: linux
+goarch: amd64
+pkg: github.com/nickstrad/mini-gateway/internal/obs/csvflush
+cpu: DO-Regular
+BenchmarkFlushFixture/sync-4         	     500	   1363789 ns/op	   71517 B/op	     122 allocs/op
+BenchmarkFlushFixture/async-4        	     500	    232429 ns/op	   23143 B/op	      30 allocs/op
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/obs/csvflush	1.601s
+```
+
+#### Chapter 8 tier R real-Postgres overload test
+
+```text
+$ MG_TIER_R=1 RUN_DIR=/tmp/opencode/c08-tierr-check go test -timeout 2m -count=1 -v -run '^TestTierRAdmissionOverloadWithPgSleep$' ./test/e2e
+=== RUN   TestTierRAdmissionOverloadWithPgSleep
+=== RUN   TestTierRAdmissionOverloadWithPgSleep/timeout
+    c08_tierr_test.go:92: timeout: 329 ok, 5671 shed in 6.142824297s (54/s; the run that sheds only on overflow served 60/s), max served wait bucket 74.448896ms
+=== RUN   TestTierRAdmissionOverloadWithPgSleep/control-law
+    c08_tierr_test.go:92: control-law: 346 ok, 5654 shed in 6.300233065s (55/s; the run that sheds only on overflow served 60/s), max served wait bucket 327.155712ms
+--- PASS: TestTierRAdmissionOverloadWithPgSleep (39.88s)
+    --- PASS: TestTierRAdmissionOverloadWithPgSleep/timeout (7.76s)
+    --- PASS: TestTierRAdmissionOverloadWithPgSleep/control-law (8.08s)
+PASS
+ok  	github.com/nickstrad/mini-gateway/test/e2e	51.571s
+
+$ scripts/csv-assert.sh /tmp/opencode/c08-tierr-check/tierr-admission-overload test/analysis/tierr-admission-overload/admission-conservation.sql
+NOTE: v1.5.5 (Variegata) d8cdaa33fd; 3 run directories under /tmp/opencode/c08-tierr-check/tierr-admission-overload; 1 SQL files
+ok: test/analysis/tierr-admission-overload/admission-conservation.sql over 3 runs
+csv-assert: 1 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
+```
+
+### Commands run
+
+- `grep -n -E '1,?200|4a827a9f43a1174e|load.*2\.2|2\.2.*load|N reads|77\.6|335\.5' README.md docs/index.md book/index.md book/chapters/*.md` and cross-file greps for `SHORTFALL`, `at most .*N`, `2N`, and `csv-assert`
+- `tar -xOf agent_work/chunks/c14-bench/campaign/main.tar.gz main/campaign.json`
+- `go build -o /tmp/opencode/mini-gateway ./cmd/mini-gateway` and `/tmp/opencode/mini-gateway -config /tmp/opencode/mg-example-off.json -check`
+- `RUN_DIR=... go test -timeout 2m -count=1 -run '^TestScenarioFlush$' ./internal/obs/simrun -seed=1`, `TestScenarioWireFlush`, `TestScenarioClassifierFlush`, and explicit per-scenario `scripts/csv-assert.sh` commands for Chapters 3, 4, and 5 (plus `scripts/report.sh` over all 24 Chapter 4 runs)
+- `go test -timeout 2m -run '^$' -bench 'Record|Publish' -benchtime 500x -benchmem ./internal/obs/` and `go test -timeout 1m -run '^$' -bench FlushFixture -benchtime 500x -benchmem ./internal/obs/csvflush/`
+- `MG_TIER_R=1 RUN_DIR=/tmp/opencode/c08-tierr-check go test -timeout 2m -count=1 -v -run '^TestTierRAdmissionOverloadWithPgSleep$' ./test/e2e` and `scripts/csv-assert.sh .../tierr-admission-overload test/analysis/tierr-admission-overload/admission-conservation.sql`
+- `scripts/site.sh /tmp/opencode/mg-site-fix` (built 35 pages, exit 0)
+- `git diff --stat 8e46c72^ HEAD` and `git status --short`
