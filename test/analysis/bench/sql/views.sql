@@ -15,7 +15,7 @@ CREATE OR REPLACE VIEW r AS
 SELECT campaign, phase, bench, arm, rep::INT AS rep, pos::INT AS pos, order_seed, kind, edit, aa_of, baseline = 'true' AS baseline, dir,
        coalesce(gw_dir, '') AS gw_dir, coalesce(lg_dir, '') AS lg_dir, coalesce(gw_run_id, '') AS gw_run_id, coalesce(lg_run_id, '') AS lg_run_id,
        coalesce(calibration_id, '') AS calibration_id, try_cast(capacity AS BIGINT) AS capacity, try_cast(rate_permille AS BIGINT) AS rate_permille,
-       try_cast(rate AS BIGINT) AS rate, try_cast(conns AS INT) AS conns, try_cast(tenants AS INT) AS tenants, profile, closed_loop = 'true' AS closed_loop,
+       try_cast(rate AS BIGINT) AS rate, try_cast(conns AS INT) AS conns, try_cast(tenants AS INT) AS tenants, profile, CASE WHEN closed_loop IN ('true', 'false') THEN closed_loop = 'true' END AS closed_loop,
        try_cast(duration_ns AS BIGINT) AS duration_ns, try_cast(warmup_ns AS BIGINT) AS warmup_ns, try_cast(after_ns AS BIGINT) AS after_ns,
        try_cast(late_after_ns AS BIGINT) AS late_after_ns, coalesce(plan_fingerprint, '') AS plan_fingerprint, try_cast(pool AS INT) AS pool,
        coalesce(queue_rule, '') AS queue_rule, try_cast(queue_interval_ns AS BIGINT) AS queue_interval_ns, try_cast(queue_target_ns AS BIGINT) AS queue_target_ns,
@@ -34,6 +34,8 @@ FROM manifest;
 CREATE OR REPLACE VIEW manifest_gaps AS
 WITH f AS (
   SELECT r.dir, r.kind, unnest([
+    {'k': 'bench', 'v': r.bench, 'gw': false}, {'k': 'dir', 'v': r.dir, 'gw': false},
+    {'k': 'rep', 'v': r.rep::VARCHAR, 'gw': false}, {'k': 'pos', 'v': r.pos::VARCHAR, 'gw': false},
     {'k': 'campaign', 'v': r.campaign, 'gw': false}, {'k': 'phase', 'v': r.phase, 'gw': false}, {'k': 'arm', 'v': r.arm, 'gw': false},
     {'k': 'order_seed', 'v': try_cast(r.order_seed AS BIGINT)::VARCHAR, 'gw': false}, {'k': 'kind', 'v': r.kind, 'gw': false},
     {'k': 'lg_dir', 'v': r.lg_dir, 'gw': false}, {'k': 'lg_run_id', 'v': r.lg_run_id, 'gw': false},
@@ -46,6 +48,9 @@ WITH f AS (
     {'k': 'foreign_max10_mc', 'v': r.foreign_max10_mc::VARCHAR, 'gw': false}, {'k': 'lg_start_unix_ns', 'v': r.lg_start_unix_ns::VARCHAR, 'gw': false},
     {'k': 'lg_exit', 'v': r.lg_exit, 'gw': false}, {'k': 'driver_flags', 'v': r.driver_flags, 'gw': false},
     {'k': 'client_tls', 'v': r.client_tls, 'gw': false},
+    {'k': 'queue_interval_ns', 'v': r.queue_interval_ns::VARCHAR, 'gw': true},
+    {'k': 'queue_target_ns', 'v': r.queue_target_ns::VARCHAR, 'gw': true},
+    {'k': 'gw_run_id', 'v': r.gw_run_id, 'gw': true}, {'k': 'retry_mode', 'v': r.retry_mode, 'gw': true},
     {'k': 'gw_dir', 'v': r.gw_dir, 'gw': true}, {'k': 'pool', 'v': r.pool::VARCHAR, 'gw': true},
     {'k': 'queue_rule', 'v': r.queue_rule, 'gw': true}, {'k': 'queue_capacity', 'v': r.queue_capacity::VARCHAR, 'gw': true},
     {'k': 'coalesce_mode', 'v': r.coalesce_mode, 'gw': true}, {'k': 'coalesce_join', 'v': r.coalesce_join, 'gw': true},
@@ -185,13 +190,135 @@ SELECT bench, max(foreign_avg_mc) AS foreign_avg_mc, max(foreign_window_mc) AS f
        max(window_ns) AS window_ns
 FROM margins GROUP BY bench;
 
+CREATE OR REPLACE TABLE required_metrics AS SELECT * FROM (VALUES
+  ('loadgen', 'loadgen', 'intended', '', ''),
+  ('loadgen', 'loadgen', 'sent', '', ''),
+  ('loadgen', 'loadgen', 'late', '', ''),
+  ('loadgen', 'loadgen', 'could_not_send', '', ''),
+  ('loadgen', 'loadgen', 'queued', '', ''),
+  ('loadgen', 'loadgen', 'in_flight', '', ''),
+  ('loadgen', 'loadgen', 'target_rate', '', ''),
+  ('loadgen', 'loadgen', 'planned', '', ''),
+  ('loadgen', 'loadgen', 'connect_failures', '', ''),
+  ('loadgen', 'loadgen', 'latency_clamped_low', '', ''),
+  ('loadgen', 'loadgen', 'latency_clamped_high', '', ''),
+  ('loadgen', 'loadgen', 'latency_from_send_clamped_low', '', ''),
+  ('loadgen', 'loadgen', 'latency_from_send_clamped_high', '', ''),
+  ('open', 'loadgen', 'conns_open', '', ''),
+  ('closed', 'loadgen', 'cycles', '', ''),
+  ('tenant', 'loadgen', 'tenant_intended', '*', ''),
+  ('tenant', 'loadgen', 'tenant_sent', '*', ''),
+  ('tenant', 'loadgen', 'tenant_could_not_send', '*', ''),
+  ('tenant', 'loadgen', 'tenant_latency_clamped_low', '*', ''),
+  ('tenant', 'loadgen', 'tenant_latency_clamped_high', '*', ''),
+  ('tenant', 'loadgen', 'tenant_latency_from_send_clamped_low', '*', ''),
+  ('tenant', 'loadgen', 'tenant_latency_from_send_clamped_high', '*', ''),
+  ('loadgen', 'loadgen', 'completed', '', 'ok'),
+  ('tenant', 'loadgen', 'tenant_completed', '*', 'ok'),
+  ('loadgen', 'loadgen', 'completed', '', 'refused'),
+  ('tenant', 'loadgen', 'tenant_completed', '*', 'refused'),
+  ('loadgen', 'loadgen', 'completed', '', 'lost'),
+  ('tenant', 'loadgen', 'tenant_completed', '*', 'lost'),
+  ('loadgen', 'loadgen', 'completed', '', 'db-error'),
+  ('tenant', 'loadgen', 'tenant_completed', '*', 'db-error'),
+  ('gateway', 'engine', 'requests_received', '', ''),
+  ('gateway', 'engine', 'requests_accepted', '', ''),
+  ('gateway', 'engine', 'requests_rejected', '', ''),
+  ('gateway', 'engine', 'requests_completed', '', ''),
+  ('gateway', 'engine', 'requests_failed', '', ''),
+  ('gateway', 'engine', 'requests_shed', '', ''),
+  ('gateway', 'engine', 'requests_queued', '', ''),
+  ('gateway', 'engine', 'requests_in_flight', '', ''),
+  ('gateway', 'engine', 'requests_coalesced', '', ''),
+  ('gateway', 'engine', 'clients_accepted', '', ''),
+  ('gateway', 'engine', 'database_open_peak', '', ''),
+  ('gateway', 'pool', 'open_plus_connecting_peak', '', ''),
+  ('gateway', 'wire', 'client_tls_completed', '', ''),
+  ('adaptive', 'admission', 'limit_lowest', '', ''),
+  ('adaptive', 'admission', 'limit_ceiling', '', ''),
+  ('adaptive', 'admission', 'limit_decreases', '', ''),
+  ('adaptive', 'admission', 'limit_time_at_floor', '', ''),
+  ('b5', 'engine', 'requests_queued_peak', '', ''),
+  ('b5', 'engine', 'queue_capacity', '', ''),
+  ('b5', 'admission', 'queued_peak', '', ''),
+  ('b5', 'admission', 'capacity', '', ''),
+  ('soak', 'admission', 'tenants_removed', '', '')
+) t(scope, component, metric, tenant, outcome);
+
+CREATE OR REPLACE VIEW required_metric_gaps AS
+WITH expected AS (
+ SELECT r.dir, q.component, q.metric, q.outcome,
+   CASE WHEN q.tenant = '*' THEN 'tenant' || n.i ELSE q.tenant END AS tenant,
+   CASE WHEN q.component = 'loadgen' THEN r.alg ELSE r.agw END AS rdir
+ FROM r JOIN required_metrics q ON q.scope = 'loadgen'
+   OR q.scope = 'tenant' OR (q.scope = 'open' AND NOT r.closed_loop)
+   OR (q.scope = 'closed' AND r.closed_loop)
+   OR (q.scope = 'gateway' AND r.kind <> 'direct')
+   OR (q.scope = 'adaptive' AND r.kind <> 'direct' AND coalesce(r.edit, '') <> 'fifo')
+   OR q.scope = r.bench
+ CROSS JOIN LATERAL range(CASE WHEN q.tenant = '*' THEN coalesce(r.tenants, 0) ELSE 1 END) n(i)),
+finals AS (SELECT a.rdir, a.component, a.metric, a.tenant, a.outcome, a.value FROM allm a
+ JOIN (SELECT rdir, max(flush_seq) AS last FROM allm GROUP BY rdir) f ON f.rdir = a.rdir AND f.last = a.flush_seq)
+SELECT e.dir, e.component || '.' || e.metric || '{' || e.tenant || ',' || e.outcome || '}' AS detail
+FROM expected e WHERE NOT EXISTS (
+ SELECT 1 FROM finals f WHERE f.rdir = e.rdir AND f.component = e.component AND f.metric = e.metric
+ AND f.tenant = e.tenant AND f.outcome = e.outcome AND f.value IS NOT NULL AND f.value >= 0);
+
+CREATE OR REPLACE TABLE required_db AS SELECT * FROM (VALUES
+ ('b1', 'backends_peak'), ('b1', 'max_connections'), ('b2h', 'calls_bench_hot'), ('b2z', 'calls_bench_kv')
+) t(bench, key);
+
+CREATE OR REPLACE VIEW raw_input_gaps AS
+SELECT rdir, 'malformed metric row' AS detail FROM allm
+WHERE flush_seq IS NULL OR t_ns IS NULL OR value IS NULL OR metric = '' OR component = '' GROUP BY rdir
+UNION ALL
+SELECT adir, 'malformed CPU row' FROM cpu WHERE t_ns IS NULL OR busy_mc IS NULL OR own_mc IS NULL OR foreign_mc IS NULL OR steal_mc IS NULL GROUP BY adir
+UNION ALL
+SELECT rdir, 'malformed histogram row' FROM allh
+WHERE flush_seq IS NULL OR t_ns IS NULL OR count IS NULL OR count < 0 OR bucket_hi IS NULL OR bucket_lo IS NULL OR metric = '' GROUP BY rdir;
+
+CREATE OR REPLACE VIEW histogram_input_gaps AS
+WITH seen AS (SELECT rdir, metric FROM allh WHERE component = 'loadgen' AND tenant = '' AND count > 0 GROUP BY rdir, metric)
+SELECT r.dir, 'no histogram ' || h.metric AS detail
+FROM r CROSS JOIN (VALUES ('latency'), ('latency_from_send')) h(metric)
+LEFT JOIN seen s ON s.rdir = r.alg AND s.metric = h.metric
+WHERE (h.metric = 'latency' OR r.closed_loop) AND s.rdir IS NULL;
+
 CREATE OR REPLACE VIEW checks AS
+SELECT r.bench, r.arm, r.rep, r.dir, 'required-input' AS reason, g.detail FROM r JOIN raw_input_gaps g ON g.rdir = r.alg OR g.rdir = r.agw OR g.rdir = r.adir
+UNION ALL
+SELECT r.bench, r.arm, r.rep, r.dir, 'required-input', h.detail FROM r JOIN histogram_input_gaps h USING (dir)
+UNION ALL
+SELECT r.bench, r.arm, r.rep, r.dir, 'required-input', 'no valid CPU observations'
+FROM r LEFT JOIN (SELECT DISTINCT adir FROM cpu WHERE t_ns IS NOT NULL AND foreign_mc IS NOT NULL AND steal_mc IS NOT NULL) c USING (adir)
+WHERE c.adir IS NULL
+UNION ALL
+SELECT r.bench, r.arm, r.rep, r.dir, 'required-input' AS reason, g.detail FROM r JOIN required_metric_gaps g USING (dir)
+UNION ALL
+SELECT r.bench, r.arm, r.rep, r.dir, 'required-input', 'no numeric db.' || d.key
+FROM r JOIN required_db d USING (bench) WHERE NOT EXISTS
+ (SELECT 1 FROM db WHERE adir = r.adir AND key = d.key AND try_cast(value AS BIGINT) >= 0)
+UNION ALL
 SELECT r.bench, r.arm, r.rep, r.dir, c.reason, c.detail FROM r
 CROSS JOIN LATERAL (
   SELECT 'driver' AS reason, r.driver_flags AS detail WHERE r.driver_flags <> 'ok'
   UNION ALL SELECT 'loadgen-run-missing', coalesce(r.lg_dir, '') WHERE r.alg IS NULL OR r.alg NOT IN (SELECT rdir FROM runfiles)
   UNION ALL SELECT 'gateway-run-missing', coalesce(r.gw_dir, '') WHERE r.kind <> 'direct' AND (r.agw IS NULL OR r.agw NOT IN (SELECT rdir FROM runfiles))
   UNION ALL SELECT 'no-bounds', 'no margins row for ' || r.bench WHERE r.bench NOT IN (SELECT bench FROM bounds)
+  UNION ALL SELECT 'manifest-domain', 'missing calibrated-rate inputs' WHERE
+    (r.capacity IS NOT NULL AND (r.capacity <= 0 OR r.rate_permille IS NULL OR r.calibration_id = ''))
+    OR (r.calibration_id <> '' AND r.capacity IS NULL)
+  UNION ALL SELECT 'manifest-domain', 'missing queue display interval' FROM manifest m WHERE m.dir = r.dir AND r.kind <> 'direct'
+    AND (NOT coalesce(regexp_full_match(m.queue_interval, '([0-9]+([.][0-9]+)?(ns|us|µs|ms|s|m|h))+'), false)
+      OR NOT coalesce(regexp_full_match(m.queue_target, '([0-9]+([.][0-9]+)?(ns|us|µs|ms|s|m|h))+'), false))
+  UNION ALL SELECT 'manifest-domain', 'invalid baseline boolean' FROM manifest m WHERE m.dir = r.dir AND coalesce(m.baseline, '') NOT IN ('true','false')
+  UNION ALL SELECT 'manifest-domain', 'unknown manifest enum or invalid boolean' WHERE r.client_tls NOT IN ('off','require')
+    OR r.profile NOT IN ('fan-in','noisy','storm','zipf') OR r.phase NOT IN ('main','pilot','soak')
+    OR r.kind NOT IN ('binary','gwarm','direct','binary-shared')
+    OR r.bench NOT IN ('b1','b2h','b2z','b3','b4','b4s','b5','soak')
+    OR r.conns <= 0 OR r.tenants <= 0 OR r.duration_ns <= 0 OR r.warmup_ns < 0 OR r.after_ns < 0
+    OR (r.kind <> 'direct' AND (r.queue_rule NOT IN ('timeout','control-law') OR r.coalesce_mode NOT IN ('auto','off')
+      OR r.coalesce_join NOT IN ('strict','relaxed') OR r.retry_mode NOT IN ('off','safe') OR r.pool <= 0))
   UNION ALL SELECT 'manifest', 'no value for ' || g.missing FROM manifest_gaps g WHERE g.dir = r.dir
 ) c
 UNION ALL
@@ -392,7 +519,11 @@ SELECT DISTINCT bench FROM margins WHERE metric IN ('p50_ns', 'p99_ns', 'quiet_p
 CREATE OR REPLACE VIEW window_checks AS
 SELECT r.bench, r.arm, r.rep, r.dir, 'no-window' AS reason, 'no flush between the warm-up and the end of the run' AS detail
 FROM r WHERE r.bench IN (SELECT bench FROM windowed_benches) AND NOT r.closed_loop
-  AND r.alg IN (SELECT rdir FROM runfiles) AND r.dir NOT IN (SELECT dir FROM lg_windows);
+  AND r.alg IN (SELECT rdir FROM runfiles) AND r.dir NOT IN (SELECT dir FROM lg_windows)
+UNION ALL
+SELECT r.bench, r.arm, r.rep, r.dir, 'required-input', 'no measured value for ' || m.metric
+FROM r JOIN margins m ON m.bench = r.bench AND m.direction <> 'none' AND m.metric <> 'goodput_per_s'
+WHERE NOT EXISTS (SELECT 1 FROM run_values v WHERE v.dir = r.dir AND v.metric = m.metric AND v.value IS NOT NULL);
 
 CREATE OR REPLACE VIEW valid AS
 SELECT r.* FROM r WHERE r.dir NOT IN (SELECT dir FROM checks) AND r.dir NOT IN (SELECT dir FROM window_checks);
@@ -410,14 +541,16 @@ SELECT r.bench, r.arm, count(*) AS runs_total, count(*) FILTER (WHERE r.dir IN (
 FROM r GROUP BY r.bench, r.arm;
 
 CREATE OR REPLACE VIEW floor AS
+WITH stats AS MATERIALIZED (SELECT * FROM arm_stats)
 SELECT m.bench, m.metric, m.baseline_arm, m.aa_arm, x.med AS x, a.med AS x_aa, abs(a.med - x.med) AS floor,
        abs(a.med - x.med) / nullif(x.med, 0) AS floor_ratio, x.runs_valid AS x_runs, a.runs_valid AS aa_runs,
        x.lo AS x_lo, x.hi AS x_hi, a.lo AS aa_lo, a.hi AS aa_hi
 FROM (SELECT DISTINCT bench, metric, baseline_arm, aa_arm FROM margins WHERE direction <> 'none' AND bench IN (SELECT bench FROM r)) m
-LEFT JOIN arm_stats x ON x.bench = m.bench AND x.arm = m.baseline_arm AND x.metric = m.metric
-LEFT JOIN arm_stats a ON a.bench = m.bench AND a.arm = m.aa_arm AND a.metric = m.metric;
+LEFT JOIN stats x ON x.bench = m.bench AND x.arm = m.baseline_arm AND x.metric = m.metric
+LEFT JOIN stats a ON a.bench = m.bench AND a.arm = m.aa_arm AND a.metric = m.metric;
 
 CREATE OR REPLACE VIEW verdicts AS
+WITH stats AS MATERIALIZED (SELECT * FROM arm_stats)
 SELECT m.bench, m.metric, m.baseline_arm, m.aa_arm, m.candidate_arm, m.direction, m.margin_ratio, m.min_valid_runs, m.claim,
   x.med AS x, a.med AS x_aa, y.med AS y, abs(a.med - x.med) AS floor, m.margin_ratio * x.med AS margin,
   coalesce(x.runs_valid, 0) AS x_runs, coalesce(a.runs_valid, 0) AS aa_runs, coalesce(y.runs_valid, 0) AS y_runs,
@@ -434,9 +567,9 @@ SELECT m.bench, m.metric, m.baseline_arm, m.aa_arm, m.candidate_arm, m.direction
     ELSE 'against'
   END AS verdict
 FROM (SELECT * FROM margins WHERE direction <> 'none' AND bench IN (SELECT bench FROM r)) m
-LEFT JOIN arm_stats x ON x.bench = m.bench AND x.arm = m.baseline_arm AND x.metric = m.metric
-LEFT JOIN arm_stats a ON a.bench = m.bench AND a.arm = m.aa_arm AND a.metric = m.metric
-LEFT JOIN arm_stats y ON y.bench = m.bench AND y.arm = m.candidate_arm AND y.metric = m.metric;
+LEFT JOIN stats x ON x.bench = m.bench AND x.arm = m.baseline_arm AND x.metric = m.metric
+LEFT JOIN stats a ON a.bench = m.bench AND a.arm = m.aa_arm AND a.metric = m.metric
+LEFT JOIN stats y ON y.bench = m.bench AND y.arm = m.candidate_arm AND y.metric = m.metric;
 
 CREATE OR REPLACE VIEW dbv AS SELECT adir, key, try_cast(value AS BIGINT) AS value FROM db;
 
@@ -499,6 +632,17 @@ FROM r GROUP BY bench
 HAVING count(*) FILTER (WHERE try_cast(order_seed AS BIGINT) IS NULL) > 0 OR (count(DISTINCT arm) > 1 AND count(DISTINCT order_seed) > 1);
 
 CREATE OR REPLACE VIEW problems AS
+SELECT 'margins-domain' AS problem, coalesce(bench, '') AS bench, coalesce(candidate_arm, '') AS arm, 'missing or unknown margins value' AS detail
+FROM margins WHERE coalesce(bench,'') = '' OR coalesce(metric,'') = '' OR coalesce(baseline_arm,'') = '' OR coalesce(aa_arm,'') = ''
+ OR coalesce(candidate_arm,'') = '' OR coalesce(direction,'') NOT IN ('none','higher','lower','not-higher')
+ OR metric NOT IN ('levels','p50_ns','p99_ns','quiet_p99_ns','reconnect_p50_ns','reconnect_p99_ns','statement_p50_ns','goodput_per_s')
+ OR margin_ratio IS NULL OR NOT isfinite(margin_ratio) OR margin_ratio < 0 OR min_valid_runs IS NULL OR min_valid_runs < 1
+ OR window_ns IS NULL OR window_ns <= 0 OR foreign_avg_mc IS NULL OR foreign_window_mc IS NULL
+UNION ALL
+SELECT 'missing-input' AS problem, bench, arm, reason || ': ' || coalesce(detail, 'missing') AS detail FROM invalid WHERE reason IN ('required-input', 'manifest-domain', 'manifest')
+UNION ALL
+SELECT 'invalid-verdict' AS problem, bench, candidate_arm AS arm, 'insufficient measured runs for ' || metric AS detail FROM verdicts WHERE verdict = 'invalid'
+UNION ALL
 SELECT 'missing-arm' AS problem, m.bench, a.arm, 'margins row ' || m.metric || ' names arm ' || a.arm || ' and the manifest has no run of it' AS detail
 FROM margins m CROSS JOIN LATERAL (SELECT unnest([m.baseline_arm, m.aa_arm, m.candidate_arm]) AS arm) a
 WHERE m.bench IN (SELECT bench FROM r) AND NOT EXISTS (SELECT 1 FROM r WHERE r.bench = m.bench AND r.arm = a.arm)
@@ -545,7 +689,15 @@ SELECT 'not-interleaved', bench, '', detail FROM interleave
 UNION ALL
 SELECT 'no-margins', r.bench, '', 'benchmark ' || r.bench || ' has runs and no margins row' FROM (SELECT DISTINCT bench FROM r) r WHERE r.bench NOT IN (SELECT bench FROM margins);
 
-CREATE OR REPLACE TABLE queue_gauge_measured_before_fix AS SELECT * FROM (VALUES ('main-20261129T191124Z'), ('main-20261129T180704Z')) t(campaign);
+CREATE OR REPLACE VIEW queue_gauge_measured_before_fix AS
+SELECT q.campaign FROM (VALUES
+ ('main-20261129T191124Z', 1795979603286828713::BIGINT, 'f74c4623a21092045fd9bcb3070234d9cac70f4a'),
+ ('main-20261129T180704Z', 1795975732435769929::BIGINT, 'f74c4623a21092045fd9bcb3070234d9cac70f4a')
+) q(campaign, first_start, margins_commit)
+JOIN manifest m ON m.campaign = q.campaign
+GROUP BY q.campaign, q.first_start, q.margins_commit
+HAVING min(try_cast(m.start_unix_ns AS BIGINT)) = q.first_start
+ AND bool_and(m.margins_commit IS NOT DISTINCT FROM q.margins_commit);
 
 CREATE OR REPLACE TABLE level_gauges AS SELECT * FROM (VALUES
   ('process', 'goroutines', 32, 0.0), ('process', 'heap_inuse_bytes', 16777216, 0.25), ('process', 'open_fds', 16, 0.0),

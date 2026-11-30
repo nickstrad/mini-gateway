@@ -184,7 +184,10 @@ gobench=$(sqlq "$sqldir/13-gobench.sql" -list -noheader) || { echo "FAIL: gobenc
 printf '%s\n' "$gobench" >"$out/bench.txt"
 echo
 echo "Go benchmark format: $out/bench.txt ($(grep -c '^Benchmark' "$out/bench.txt") lines)"
-verdicts=$(sqlq "$sqldir/04-verdict.sql" -csv -noheader) || verdicts=""
+verdicts=$(sqlq "$sqldir/04-verdict.sql" -csv -noheader) || { verdicts=""; fail=1; }
+if printf '%s\n' "$verdicts" | awk -F, '$6 == "invalid" { found=1 } END { exit !found }'; then
+  fail=1
+fi
 echo
 printf '%s\n' "$verdicts" | awk -F, 'NF > 6 { printf "VERDICT: %s %s %s against %s: %s\n", $1, $2, $4, $3, $6 }'
 if [ -n "${BENCH_EVIDENCE:-}" ]; then

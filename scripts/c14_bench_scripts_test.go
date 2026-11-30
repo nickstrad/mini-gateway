@@ -227,6 +227,10 @@ func TestBenchProvenanceChecksTheMarginsCommitAgainstGit(t *testing.T) {
 			t.Errorf("%s: exit %d, want %d and %q:\n%s", c.name, r.code, c.code, c.want, r.out)
 		}
 	}
+	r := runBenchArgs(t, "bench-provenance.sh", []string{provenanceCampaign(t, "main,b1,"+declaredMargins+","+after, "main,b1,"+declaredMargins+","), m})
+	if r.code == 0 {
+		t.Error("one missing start timestamp was hidden by the minimum")
+	}
 	if r := runBenchArgs(t, "bench-provenance.sh", nil); r.code != 2 {
 		t.Errorf("no arguments: exit %d, want 2", r.code)
 	}
@@ -246,5 +250,20 @@ func TestArbitrationExternalMargins(t *testing.T) {
 		if r.code == 0 {
 			t.Errorf("external tampered margins accepted at %s", sha)
 		}
+	}
+}
+
+func TestArbitrationExternalDeclaredMarginsPass(t *testing.T) {
+	m := filepath.Join(t.TempDir(), "margins.csv")
+	b, err := os.ReadFile(filepath.Join(repo(t), "test", "analysis", "bench", "margins.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(m, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	r := runBenchArgs(t, "bench-provenance.sh", []string{provenanceCampaign(t, "main,b4,"+declaredMargins+",1795979603000000000"), m})
+	if r.code != 0 {
+		t.Fatalf("unchanged external copy rejected: %s", r.out)
 	}
 }

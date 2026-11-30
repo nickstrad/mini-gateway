@@ -25,7 +25,7 @@ UNION ALL
 SELECT 'not-overloaded', v.rep, 'engine.requests_shed', 'shed ' || coalesce(g.shed::VARCHAR, 'missing') || ', ok ' || coalesce(t.ok::VARCHAR, 'missing')
 FROM valid v LEFT JOIN gw_totals g USING (dir) LEFT JOIN lg_totals t USING (dir) WHERE v.bench = 'b5' AND (coalesce(g.shed, 0) = 0 OR coalesce(t.ok, 0) = 0)
 UNION ALL
-SELECT 'goroutines-after-load', v.rep, 'process.goroutines', 'before ' || l.before || ', after ' || l.after || ', pool ' || v.pool
+SELECT 'goroutines-after-load', v.rep, 'process.goroutines', 'before ' || coalesce(l.before::VARCHAR, 'missing') || ', after ' || coalesce(l.after::VARCHAR, 'missing') || ', pool ' || coalesce(v.pool::VARCHAR, 'missing')
 FROM level_checks l JOIN valid v USING (dir)
 WHERE l.bench = 'b5' AND l.component = 'process' AND l.metric = 'goroutines' AND (l.after IS NULL OR l.before IS NULL OR l.after > l.before + 2 * v.pool + 16)
 UNION ALL

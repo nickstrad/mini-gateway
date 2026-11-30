@@ -960,6 +960,99 @@ func TestArbitrationMissingInputs(t *testing.T) {
 		{"boolean", "UPDATE manifest SET closed_loop='yes';", "01-validity.sql", "manifest"},
 		{"queue identity", "UPDATE manifest SET start_unix_ns='1796100000000000000';", "09-overload.sql", "queue-above-capacity"},
 		{"queue commit", "UPDATE manifest SET margins_commit=repeat('a',40);", "09-overload.sql", "queue-above-capacity"},
-		{"null detail", "UPDATE allm SET t_ns=0 WHERE component='process' AND metric='goroutines';", "SELECT detail FROM (" + strings.TrimSuffix(strings.TrimSpace(c.file("09-overload.sql")), ";") + ") WHERE check_name='goroutines-after-load';", "missing"},
+		{"null detail", "DELETE FROM allm WHERE component='process' AND metric='goroutines';", "SELECT detail FROM (" + strings.TrimSuffix(strings.TrimSpace(c.file("09-overload.sql")), ";") + ") WHERE check_name='goroutines-after-load';", "missing"},
 	})
+}
+
+func TestArbitrationInputDomains(t *testing.T) {
+	c := recorded(t)
+	c.failClosed([]mutation{
+		{"CPU file rows", "DELETE FROM cpu;", "01-validity.sql", "required-input"},
+		{"NULL metric", "UPDATE allm SET value=NULL WHERE metric='tenant_latency_clamped_low';", "01-validity.sql", "required-input"},
+		{"NULL histogram", "UPDATE allh SET count=NULL WHERE metric='latency';", "01-validity.sql", "required-input"},
+		{"manifest blank boolean", "UPDATE manifest SET closed_loop='';", "01-validity.sql", "manifest"},
+		{"manifest NULL boolean", "UPDATE manifest SET closed_loop=NULL;", "01-validity.sql", "manifest"},
+		{"manifest profile", "UPDATE manifest SET profile='unknown';", "01-validity.sql", "manifest-domain"},
+		{"margins direction", "UPDATE margins SET direction='unknown';", "00-inputs.sql", "margins-domain"},
+		{"margins NULL minimum", "UPDATE margins SET min_valid_runs=NULL;", "00-inputs.sql", "margins-domain"},
+		{"margins missing window", "UPDATE margins SET window_ns=0;", "00-inputs.sql", "margins-domain"},
+	})
+}
+
+func TestArbitrationReportRejectsAnEmptyHistogramArm(t *testing.T) {
+	heavy(t)
+	c := &campaign{t: t, dir: extract(t, "../../../../agent_work/chunks/c14-bench/campaign/main.tar.gz")}
+	c.editCSV("bench.csv", func(h, r []string) []string {
+		if r[slices.Index(h, "bench")] != "b4" {
+			return nil
+		}
+		return r
+	})
+	entries, err := os.ReadDir(filepath.Join(c.dir, "runs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Name() != "b4" {
+			if err := os.RemoveAll(filepath.Join(c.dir, "runs", e.Name())); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	script, err := filepath.Abs("../../../scripts/bench.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func() (string, error) {
+		cmd := exec.Command("bash", script)
+		for _, e := range os.Environ() {
+			if !strings.HasPrefix(e, "BENCH_") {
+				cmd.Env = append(cmd.Env, e)
+			}
+		}
+		cmd.Env = append(cmd.Env, "BENCH_REPORT="+c.dir)
+		b, err := cmd.CombinedOutput()
+		return string(b), err
+	}
+	if out, err := run(); err != nil || !strings.Contains(out, "VERDICT: PASS") {
+		t.Fatalf("baseline: %v\n%s", err, out)
+	}
+	err = filepath.WalkDir(filepath.Join(c.dir, "runs", "b4", "tls-require"), func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Name() != "histograms.csv" {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(p, bytes.SplitAfterN(b, []byte("\n"), 2)[0], 0600)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := run()
+	if err == nil || !strings.Contains(out, "invalid-verdict") || !strings.Contains(out, "VERDICT: FAIL") {
+		t.Fatalf("missing histogram arm accepted: %v\n%s", err, out)
+	}
+}
+
+func TestArbitrationEvidenceRejectsAMissingCalibration(t *testing.T) {
+	c := recorded(t)
+	if err := os.Remove(filepath.Join(c.dir, "calibration", "calib-end.json")); err != nil {
+		t.Fatal(err)
+	}
+	carried, err := filepath.Abs("../../../agent_work/chunks/c14-bench/evidence/carried.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf("SET threads=1; SET memory_limit='1GB'; SET VARIABLE root='%s'; SET VARIABLE margins='%s'; SET VARIABLE carried='%s';\n", c.dir, c.margins, carried) + c.file("views.sql") + c.file("20-evidence.sql")
+	cmd := exec.Command(duckdbPath(), "-batch", "-bail", ":memory:")
+	cmd.Stdin = strings.NewReader(body)
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "missing evidence input: calibration calib/end") {
+		t.Fatalf("missing calibration: %v\n%s", err, out)
+	}
 }

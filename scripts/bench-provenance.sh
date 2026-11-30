@@ -3,8 +3,8 @@
 #
 # Usage: scripts/bench-provenance.sh <campaign dir> <margins file>
 # For the main-phase rows of <campaign dir>/bench.csv: exactly one margins_commit; it names a commit of this
-# repository; its commit time is at or before the campaign's first run start (start_unix_ns); and when the
-# margins file lies in the repository, that commit holds it with the same bytes the report reads.
+# repository; its commit time is at or before the campaign's first run start (start_unix_ns); and that commit holds the
+# margins file (external copies are compared to test/analysis/bench/margins.csv) with the same bytes the report reads.
 # A campaign with no main-phase row has nothing to check. Prints "ok ..." or one line per problem.
 # Exit status: 0 the declaration holds (or nothing to check), 1 it does not, 2 usage or setup error.
 set -u
@@ -19,7 +19,7 @@ margins=$2
 command -v duckdb >/dev/null 2>&1 || { echo "provenance: duckdb is not installed" >&2; exit 2; }
 csv=${dir//\'/\'\'}/bench.csv
 rows=$(duckdb -batch -bail -csv -noheader :memory: \
-  "SELECT coalesce(margins_commit, ''), min(try_cast(start_unix_ns AS BIGINT)) // 1000000000 FROM read_csv('$csv', header = true, all_varchar = true)
+  "SELECT coalesce(margins_commit, ''), CASE WHEN count(*) FILTER (WHERE try_cast(start_unix_ns AS BIGINT) > 0) = count(*) THEN min(try_cast(start_unix_ns AS BIGINT)) // 1000000000 END FROM read_csv('$csv', header = true, all_varchar = true)
    WHERE phase = 'main' GROUP BY 1 ORDER BY 1" 2>&1) || { echo "provenance: duckdb: $rows" >&2; exit 2; }
 [ -n "$rows" ] || { echo "ok   no main-phase run to check"; exit 0; }
 if [ "$(printf '%s\n' "$rows" | wc -l)" -ne 1 ]; then
@@ -48,6 +48,11 @@ case "$abs" in
     rel=${abs#"$root"/}
     if ! git -C "$root" show "$sha:$rel" 2>/dev/null | cmp -s - "$abs"; then
       echo "margins commit $sha does not hold $rel as the report reads it"
+      fail=1
+    fi ;;
+  *)
+    if ! git -C "$root" show "$sha:test/analysis/bench/margins.csv" 2>/dev/null | cmp -s - "$abs"; then
+      echo "margins commit $sha does not hold test/analysis/bench/margins.csv as the report reads it"
       fail=1
     fi ;;
 esac

@@ -153,8 +153,21 @@ campaign_rows AS (
   SELECT * FROM exact_rows UNION ALL SELECT * FROM verdict_rows UNION ALL SELECT * FROM floor_rows UNION ALL SELECT * FROM derived_rows
   UNION ALL SELECT * FROM level_rows UNION ALL SELECT * FROM after_rows UNION ALL SELECT * FROM validity_rows UNION ALL SELECT * FROM calib_rows
   UNION ALL SELECT * FROM queue_rows),
-carried AS (SELECT * FROM read_csv(getvariable('carried'), header = true, all_varchar = true))
+carried AS (SELECT * FROM read_csv(getvariable('carried'), header = true, all_varchar = true)),
+export_gaps AS (
+ SELECT 'calibration ' || target || '/' || when_ AS detail FROM (VALUES
+   ('calib', 'start'), ('calib', 'end'), ('calib-slow', 'start'), ('calib-slow', 'end')) q(target, when_)
+ WHERE EXISTS (SELECT 1 FROM r WHERE phase = 'main') AND NOT EXISTS
+   (SELECT 1 FROM calib c WHERE c.target = q.target AND c.when_ = q.when_ AND c.capacity > 0
+     AND coalesce(c.calibration_id, '') <> '' AND coalesce(c.stopped_by, '') <> '' AND c.steps > 0)
+ UNION ALL SELECT 'empty carried evidence' WHERE NOT EXISTS (SELECT 1 FROM carried)
+ UNION ALL SELECT 'incomplete carried row ' || coalesce(id, '?') FROM carried
+ WHERE list_contains([id, claim, number, unit, kind, conditions, arms, runs_valid, runs_total, spread, aa_floor, margin, verdict, run_dirs, confidence, source], '')
+   OR len(list_filter([id, claim, number, unit, kind, conditions, arms, runs_valid, runs_total, spread, aa_floor, margin, verdict, run_dirs, confidence, source], x -> x IS NULL)) > 0
+)
 SELECT id, claim, number, unit, kind, conditions, arms, runs_valid, runs_total, spread, aa_floor, margin, verdict, run_dirs, confidence, source FROM campaign_rows
 UNION ALL
 SELECT id, claim, number, unit, kind, conditions, arms, runs_valid, runs_total, spread, aa_floor, margin, verdict, run_dirs, confidence, source FROM carried
+UNION ALL
+SELECT error('missing evidence input: ' || detail), '', '', '', '', '', '', '', '', '', '', '', '', '', '', '' FROM export_gaps
 ORDER BY 1;
