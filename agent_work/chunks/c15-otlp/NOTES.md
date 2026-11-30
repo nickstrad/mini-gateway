@@ -1,0 +1,359 @@
+# Chunk 15 — OTLP push exporter: builder notes
+
+Builder: Opus (Claude Code), worktree `/root/Software/mini-gateway-work/c15`, branch `work/c15-otlp`.
+Brief: `/root/briefs/zgateway-p2-c15-otlp.md`.
+
+## Base
+
+The brief says the branch is cut after chunk 14 has landed. It was not: the base is main
+`7fa0b15` (chunk 13 landed at `27d469c`; chunk 14 built and in review on `work/c14-bench`).
+`scripts/bench.sh` is still the skeleton and `scripts/.not-built/bench` exists. The dispatch
+note is the orchestrator's STATE.md entry committed with the dispatch ("Chunk 15 … cut from main
+`0dbbdcb` … It builds beside chunk 14's review and attack. It lands AFTER chunk 14: when chunk 14
+has landed, `git merge main` into the branch"). So the identifiers the brief cites were checked on
+`7fa0b15`, all as cited, with one difference: `internal/shell/contracts.go` has no timeout rows
+(only `CapacityRows`); the timeout budget comes from `proxy.TimeoutRows` alone. I added
+`shell.TimeoutRows()` and appended it in the generator (`internal/shell/contracts_test.go`).
+
+**For the join with chunk 14** (both touch the Makefile, `deploy/dev`, the shell): chunk 14 adds
+metrics (`internal/shell/procsrc`, perhaps a component constant). After `git merge main`,
+regenerate the catalog-stability base from main's tip, NOT from the branch: copy this
+branch's `internal/obs/catalog/stability_test.go` into a scratch checkout of main, run
+`go test ./internal/obs/catalog -run TestEveryBase -update-base-registry` there, copy its
+`testdata/base-registry.txt` back, then re-run the test on the branch (only `obs` additions may
+remain). The goldens of D10 and `docs/*.md` are regenerated (`-update`, `scripts/gen-docs.sh`).
+The recorded chain result is then stale (G10 holds it on the chain's paths): re-run
+`scripts/obs-chain.sh` after the join.
+
+## What was built
+
+| Part | Where |
+| --- | --- |
+| Deterministic core: adapter value (`Name() == "otlp"`, `Export`), queue, push state machine, retry token bucket, backoff with seeded jitter, deadline tracking, result classes, counters, the hand-written OTLP/HTTP JSON encoder | `internal/obs/otlp/{otlp,encode}.go` (det-linted) |
+| Runner: one goroutine, `net/http` with an injectable `RoundTripper`, the request context per push, the waits, `Close(stop)` | `internal/obs/otlp/otlphttp/otlphttp.go` (race list, boundlint list) |
+| Decoder (OTLP JSON → `obs.InstanceSnapshot`, `encoding/json`, written from the field names, no shared code with the encoder) | `internal/obs/otlp/otlphttp/decode.go` |
+| Shared tenant folding and re-bucketing: promtext's slot tracker and fold step moved into `promtext.Folder` (`NewFolder`, `Update`, `Series`, `Frozen`, `Labelled`, `Bounds`, `TenantsTracked`); the exported `promtext.Series` | `internal/obs/promtext/promtext.go` |
+| Self metrics `obs.otlp_*` and `obs.PushReporter` / `obs.PushStats` | `internal/obs/self.go` |
+| Config keys `obs.otlp.endpoint`, `obs.otlp.interval` | `internal/config/{config,validate}.go` |
+| Wiring: attach when the endpoint is set, one shared `promtext.Config`, runner through `Shell.spawn`, `PushNext` before the final publish, stop context plumbed into `closeObs` | `internal/shell/{admin,shell,engine}.go`, `cmd/mini-gateway/main.go` |
+| Capacity and timeout rows | `internal/shell/contracts.go`, `docs/{capacity-table,timeout-budget}.md` |
+| `simrun.Options.Extra func(*obs.Collector) []obs.Adapter` (additive) | `internal/obs/simrun/{simrun,wire}.go` |
+| Collector + Prometheus dev stack, `make obs-up` / `obs-down`, `make run-up OTLP=1` | `deploy/obs-dev/`, `deploy/dev/{up,down}.sh`, `Makefile` |
+| The chain check | `scripts/obs-chain.sh`, `test/e2e/c15_{chain,compare}.go`, `test/analysis/obs-chain/sql/` |
+| G10 extra and the path rule | `agent_work/chunks/c15-otlp/gate/{extra.sh,allowed-paths.txt}` |
+
+## Orchestrator decisions as built
+
+- **D1 Export.** On the engine goroutine `Export` updates the slots (promtext's `Folder.Update`,
+  every publish), and when a push is due takes one deep copy (`InstanceSnapshot.Clone`) plus a
+  frozen copy of the slot set, and appends it to the queue. No encoding, no I/O, no channel wait.
+  The lock is held for the core call only; the runner holds it only for core state transitions
+  (encoding and HTTP run outside it). Measured on the full catalog (2,991 points, 147 histograms,
+  40 tenants; `BenchmarkExportFullCatalog`, 4-core vm-1 under load):
+
+  | | ns/op | B/op | allocs/op |
+  | --- | --- | --- | --- |
+  | OTLP Export, no push due | 712,014 | 158,448 | 15 |
+  | OTLP Export, push due | 1,221,161 | 529,772 | 170 |
+  | OTLP encode (runner goroutine) | 10,526,518 | 2,449,624 | 5,515 |
+  | promtext Export (same snapshot) | 10,055,757 | 2,023,508 | 13,803 |
+
+  Asserted (`TestExportAllocatesOnlyTheSlotUpdateAndOneCopy`): with no push due, allocations ≤
+  the slot update's own (15 = 15); with a push due, ≤ slot update + `Clone` + 8 (169 ≤ 172).
+  Times are reported, never gated.
+- **D2 two packages.** Core `internal/obs/otlp` (det list), runner `internal/obs/otlp/otlphttp`
+  (race and boundlint lists). Every choice (send, retry, drop, give up, exit) is the core's
+  `Next`/`Done`/`Encoded`/`Close`/`Abort`. Time: the core reads `Config.Clock` (ns since start,
+  monotonic: shell `time.Since(s.base)`; simulator virtual time); OTLP timestamps are
+  `StartUnixNano + clock` with `StartUnixNano = s.base.UnixNano()`.
+- **D3 queue.** `QueueCap = 4` snapshots waiting (the one in flight not counted), `MaxQueueBytes =
+  4 MiB` encoded (waiting + in flight), `MaxPayloadBytes = 4 MiB`. Full → drop the oldest waiting
+  (`queue_full`). A failed entry is retried only while nothing newer waits: a newer snapshot
+  supersedes a failed one waiting for its retry (at `Export`) and a failing in-flight one (at its
+  result) — `superseded`. Order is Seq order; nothing older than the last delivered is sent. A
+  payload over the cap is dropped unsent (`too_large`), first push included.
+- **D4/D5.** Folding and re-bucketing are promtext's code (`Folder.Series`, `Rebucket`, `Bounds`).
+  Per-bucket counts: `otlp.BucketCounts(cum, total)` from `Rebucket`'s output; bounds are
+  integer JSON numbers; `count` = total; no `sum`.
+- **D6.** The shell builds one `promtext.Config{}` and passes it to both adapters. The keys
+  `obs.prom_tenant_max` and `obs.export_buckets` are NOT built (difference from PLAN 7.4).
+- **D7 import rules.** Two deny lines in `tools/lint-rules/imports.txt` (nothing below
+  `internal/obs` except the shell/cmd/tests imports the OTLP packages; they import no component,
+  simulator, engine, loadgen or shell). importlint's `only` cannot name a standard-library path (a
+  pattern without a dot is a module directory), so the `net`/`net/http` rule is a Go test,
+  `internal/obs/otlp/imports_test.go` (`TestOnlyTheRunnerTheShellCmdAndTestsImportNetHTTP`).
+  Packages that import `net/http` today (non-test): `cmd/mgctl`, `cmd/mini-gateway`,
+  `internal/mgctl`, `internal/obs/otlp/otlphttp`, `internal/shell`, `test/e2e`; `net` also
+  `internal/config`, `internal/config/certtest`, `internal/loadgen/live`,
+  `internal/loadgen/loadgentest`. Planted check, scratch copy `/tmp/zgw-c15/plant` with
+  `internal/obs/zz_plant.go` importing the core: importlint exit 1 (deny, rules line 48);
+  branch exit 0.
+- **D8 config.** Two keys, JSON (`"obs": {"otlp": {"endpoint": …, "interval": …}}`), both
+  `omitzero`, so a file without them keeps its fingerprint. Interval default
+  `max(10s, obs.publish_interval)` when the endpoint is set; refused below
+  `obs.publish_interval` and above 1h. Endpoint: absolute `http://` with a host; `https`, other
+  schemes, no host, userinfo, a query (also an empty `?`), a fragment, a bad or empty port refused,
+  each naming `obs.otlp.endpoint`. Constants: push timeout `min(5s, interval/2)`, retry burst 2,
+  backoff base 250 ms, ceiling `min(5s, interval/2)`, queue 4 / 4 MiB, payload 4 MiB, answer
+  read cap 64 KiB, final-push bound 2 s, `service.name = mini-gateway`.
+- **D9 tier S.** `simrun.Options.Extra` is a constructor that receives the run's collector (the
+  core needs its registry). The test harness drives the core on background virtual timers.
+- **D10.** 15 self metrics (below). Goldens changed by added rows, two exceptions listed under
+  "Changes to earlier chunks' tests".
+- **D11 Export error and health — deviation, see Deviations 1.** `Export` returns an error when
+  it drops at that call (`queue_full`), when a drop decided off the engine since the previous
+  `Export` (`too_large`, byte cap) is pending, and after `Close`. A superseded snapshot is
+  counted but is NOT an `Export` error.
+- **D12 shutdown.** `engineExit` calls `PushNext` before the final publish (the final snapshot
+  is always offered and is the last queued). `closeObs` closes the CSV writer first, then the
+  OTLP adapter with the stop context stored on the shell before `close(s.stop)`. `Close`: the core
+  keeps only the newest waiting snapshot, the final push gets ONE attempt (a retryable failure
+  while closing is dropped as `closed`, so a down Collector costs no wait), everything is cut at
+  2 s (`FinalPushBound`, a timer in `Close` aborts the request), a cancelled stop aborts at once.
+  The engine-not-started path closes it too (no goroutine was started). Pushes continue on their
+  interval while draining; the final push happens in the shutdown after the drain.
+- **D13–D15** the chain check: see "The chain check".
+- **D14** path rule: `extra.sh` + `allowed-paths.txt`, with three paths added to the brief's
+  list (Deviations 3).
+- **D16 (O2) names.** Option (a): the exporter runs `translation_strategy:
+  UnderscoreEscapingWithoutSuffixes`; the adapter sends `promtext.FamilyName` exactly
+  (`otlp.MetricName`), `unit` is sent empty. `resource_to_telemetry_conversion: enabled`,
+  Prometheus `honor_labels: true`, scrape 1 s on `otelcol:8889`.
+- **D17/D18** dev stack and images: see below.
+
+## Open points decided
+
+1. **`other` and slot changes.** Tested on both routes (`TestOtherCanDecreaseOnBothRoutesWhenATenantGainsASlot`):
+   `other` falls when a tenant takes a slot, identically on both routes. Stated limit. The
+   chain scenario's 40 tenants are all active from the first publish, so slots never change.
+2. **Through the pinned Collector** (probe, contrib 0.145.0, Prometheus v3.9.1): names arrive as
+   sent, no suffix added; `"unit":""`, string int64s, integer bounds and the missing `sum` are
+   accepted (answer 200 `{"partialSuccess":{}}`; a garbage body gets 400). The exporter exposes a
+   `<family>_sum` series of value 0 for every histogram. `le` is stored as a float string
+   (`"1.0"`, `"16384.0"`): compared numerically. `service.version` not sent (it would be a label on
+   every series); scope `{"name": "mini-gateway"}` without version for the same reason.
+3. **Names:** packages `otlp` / `otlphttp`; `otlp.Core`, `otlp.Job`, `otlp.Action`,
+   `otlphttp.Exporter`, `otlphttp.Decode`; shared `promtext.Folder`, `promtext.Series`;
+   `obs.PushReporter`, `obs.PushStats`.
+4. **Push latency:** a gauge, `obs.otlp_push_latency_last` (ns; the latest finished attempt). No
+   histogram (no `obs.detail` dependency).
+5. **Cadence:** `Export` decides "due" from the core clock: the first export is due, then every
+   `interval` on a schedule anchored at the first; `PushNext` forces the next. Not due: slot update
+   only.
+6. **Retry budget:** token bucket, 2 tokens, one more per interval; backoff 250 ms doubling,
+   full jitter in `[b/2, b]` from a PCG stream seeded with FNV-64a of the instance id, capped at
+   `min(5s, interval/2)`; `Retry-After` (seconds) raises the delay, capped the same way; a retry
+   whose end (start + push timeout) would pass the next due time waits for the due time instead.
+   Retryable: transport errors, deadline, 429, 502, 503, 504 (the OTLP/HTTP spec's "retryable
+   response codes" list, opentelemetry-proto `docs/specification.md` "OTLP/HTTP Throttling" and
+   "Failures"; object-store `otel.go:302-316` uses the same set). Only 200 is delivered; every
+   other status is rejected and counted by class.
+7. **Final push bound 2 s**; stop reaches the adapter via `s.closeStop`; CSV closes first, then
+   OTLP: the final CSV flush therefore carries the push counters as of the final publish, NOT the
+   final push's own outcome (it cannot: it is the same snapshot the final push carries). The CSV
+   files are complete even if a second signal cuts the push.
+8. **Tier S:** `ResultsSpec("e2e-results")`, seeds 1–5, push interval 300 ms, eight scripted
+   receivers: delivered (1 ms), every third 503, every second 429 with `Retry-After` 50 ms, 400,
+   200 with garbage and 2 rejected points, connection refused, no answer, answer after 40 ms.
+9. **Chain scenario:** 40 tenants on tier R test clients, one `SELECT <n>` per tenant every 400 ms,
+   `obs.otlp.interval` 1 s, publish 200 ms; phase 1 steady 6 s; phase 2 `docker stop` ≈7 s, then
+   start; 6 s steady; phase 3 `docker pause` 4 s; phase 4 SIGTERM; phase 5 wait for
+   `mg_obs_publishes_total{instance}` = the final flush's `obs.publishes`; phase 6 comparisons;
+   phase 7 three instances. About 70 s wall in all.
+10. **Load:** tier R test clients (closed schedule); "zero late" = no statement answered more
+    than 2 s after it was sent, counted exactly.
+11. **`net/http` rule:** the Go test of D7.
+12. **Base registry:** `internal/obs/catalog/testdata/base-registry.txt`, generated at the base
+    (`7fa0b15`) before any code change with `-update-base-registry`, first commit `c3c99cb`.
+
+## Self metrics (component `obs`)
+
+`otlp_snapshots_offered`, `otlp_pushes`, `otlp_retries`, `otlp_snapshots_delivered`,
+`otlp_snapshots_rejected`, `otlp_snapshots_dropped{reason=queue_full|superseded|too_large|closed}`,
+`otlp_push_failures{reason=transport|deadline|throttled|unavailable|client_error|server_error|other_status}`,
+`otlp_points_rejected`, `otlp_responses_garbage` (counters); `otlp_queue_depth`,
+`otlp_in_flight`, `otlp_queue_bytes`, `otlp_push_latency_last` (ns), `otlp_interval` (ns, 0
+without the adapter), `otlp_tenants_tracked` (gauges). Every reason row is emitted on every
+publish. The OTLP adapter does not implement `TenantReporter` (that would double
+`prom_tenants_tracked`); its own trackers are `otlp_tenants_tracked` (the same value as promtext's
+at every publish, asserted at the end of the catalog test). The reason `deadline` is not called
+`timeout` because `TestSnapshotIsSortedAndHasNoTime` refuses the substring "time" in a snapshot.
+
+Conservation, asserted after every step of the core tests (`world.check`): offered = delivered
++ dropped (all reasons) + rejected + queued + in flight; pushes = first attempts + retries;
+in flight ≤ 1; queue depth ≤ 4; no counter decreases. After `Close`: queue 0, in flight 0.
+
+Coverage row for PLAN 7.5 (for the orchestrator): "OTLP push | offered, pushes, retries,
+delivered, rejected, dropped by reason, failures by reason, points rejected, garbage answers,
+queue depth and bytes, in flight, last push latency, interval | per-push body sizes and the
+Collector's own error text — not needed to decide drops".
+
+Health: `CollectorRule` (unchanged) gives `degraded` "adapter export failing: otlp" exactly
+while `Export` reports drops; never `failed`.
+
+Steady state: nothing per request; the slot tracker is bounded by `TenantMax`; at most 4 +1
+snapshots and 4 MiB encoded; removed by delivery, drop, eviction, `Close`; after `Close` no
+goroutine, no timer, nothing held. Fleet: per process; each instance pushes its own
+`service.instance.id`; jitter differs per instance id.
+
+## The encoding as built
+
+`POST <endpoint>`, `Content-Type: application/json`, no compression. One
+`ExportMetricsServiceRequest`: `resourceMetrics[0].resource.attributes` = `service.name`
+(`mini-gateway`), `service.instance.id`; `scopeMetrics[0].scope.name = "mini-gateway"`;
+`metrics[]` in promtext's order, one metric per family with `name`, `description` (registry
+help), `unit: ""` and one of `sum` (`dataPoints`, `aggregationTemporality: 2`,
+`isMonotonic: true`), `gauge` (`dataPoints`), `histogram` (`dataPoints`,
+`aggregationTemporality: 2`). Number points: `attributes` (`component`, then `tenant`, `outcome`,
+`reason`, `mode` when non-empty), `startTimeUnixNano` (sums and histograms), `timeUnixNano`,
+`asInt` (string). Histogram points: the same plus `count` (string), `bucketCounts` (strings,
+bounds+1), `explicitBounds` (integer numbers); no `sum`. Strings: invalid UTF-8 replaced with
+`strings.ToValidUTF8(s, "�")`, `"` `\` and every control character (and DEL) escaped.
+Timestamps are the offer instant (the publish that took the snapshot), not the send instant
+(Deviations 2). Accepted by the pinned Collector (probe and chain run). Answer: read at most
+64 KiB + 1; `partialSuccess.rejectedDataPoints` (string or number) counted; a body that is not
+JSON or passes the cap is counted as garbage and still delivered.
+
+Labels the Collector/Prometheus add beyond promtext's set (also in the result file,
+`collector_added_labels`): `job="mini-gateway"`, `instance=<service.instance.id>` (kept by
+`honor_labels: true`), `otel_scope_name="mini-gateway"`, `service_name`,
+`service_instance_id`; `otel_scope_version`/`otel_scope_schema_url` exist empty on the
+Collector's endpoint and are dropped by Prometheus; a `target_info{instance,job}` series per
+instance; a `_sum` (0) per histogram. The chain check compares on promtext's label set plus
+`instance`.
+
+## The claims, their tests and their arms
+
+Core tests: `internal/obs/otlp/otlp_test.go` (unless named otherwise); runner:
+`internal/obs/otlp/otlphttp/otlphttp_test.go`; shell: `internal/shell/otlp_test.go`; tier S:
+`test/e2e/c15_tiers_test.go`; tier R: `test/e2e/c15_tierr_test.go`.
+
+| Claim | Test | Arm / plant (test that shows it failing) |
+| --- | --- | --- |
+| A1 Export never blocks | `TestExportReturnsAtOnceWhateverTheReceiverDoes` (hang, refused, ok; zero virtual time per Export); shell: `TestPublishingKeepsItsCadenceWhileTheReceiverHangs` (31 publishes in 30 s, same as the control, goroutines back to 0) | plant `sync-send` (Export pushes inline under the lock) → `TestTheSyncSendPlantBlocksExport` |
+| A2 Collector down | core `TestEachResultClass/transport`, `TestRetriesStayInsideTheBudget`; tier S `refused`; tier R refused arm | plant `no-budget` → `TestTheNoBudgetPlantRetriesBeyondTheBudget` |
+| A3 slow Collector | `TestOnePushInFlightAndTheTimeoutEndsIt`, `TestAnAnswerAtTheDeadlineIsATimeout`, `TestAPushWhoseDeadlineIsTheNextDueTimeEndsBeforeTheNextPush` (equality), runner `TestAHangingReceiverIsCutAtThePushTimeout` (cut at exactly 5 s virtual); tier S `no-answer`, `late`; tier R never-answers arm | plant `connect-only` (request context without deadline) → `TestTheConnectOnlyPlantLetsAPushOutliveItsDeadline` |
+| A4 error statuses | `TestEachResultClass` (11 classes), runner `TestStatusesThroughTheRunner` (503 + Retry-After 2 → retry at the 500 ms ceiling), `TestRetryAfterIsHonouredAndCapped`; tier R 503 arm | plant `retry-all` → `TestTheRetryAllPlantRetriesA400` |
+| A5 garbage / huge answer | `TestPartialSuccessAndGarbageAreCountedAndDelivered`, runner `TestAHugeAnswerIsReadOnlyUpToTheCap` (10 MiB body, ≤ 64 KiB + 1 read), `TestParseAnswer` | plant `whole-body` → `TestTheWholeBodyPlantReadsPastTheCap` |
+| A6 hang mid-body both ways | `TestARequestBodyTheReceiverNeverReadsEndsAtTheTimeout` (real `http.Transport` over `net.Pipe`, synctest), `TestARealSocketWithHeadersThenAStalledBodyEndsAtTheTimeout` (httptest, real socket); tier R stalled-body arm | plant `connect-only` (same test as A3) |
+| A7 queue full | `TestAFullQueueDropsTheOldestAndExportSaysSo`, `TestNothingOlderThanTheLastDeliveredIsSent`, depth checked at every step | plant `unbounded-queue` → `TestTheUnboundedQueuePlantPassesTheCap`; plant `requeue-last` → `TestTheRequeuePlantSendsAnOlderSnapshotLate` |
+| A8 retry storm | `TestRetriesStayInsideTheBudget` (every 30 s window: attempts ≤ due + 2 + window/interval), `TestBackoffIsPinnedForASeedAndDiffersBetweenInstances` (gw-1: 182,738,054 / 288,531,152 ns, then the token), `TestNoRetryOutlivesTheNextDuePush` | `no-jitter` → `TestTheNoJitterPlantMakesInstancesRetryTogether`; `no-budget` as A2 |
+| A9 tier S data path | `TestOTLPLeavesTheSimulatedDataPathUntouched`: 5 seeds × 8 receivers, trace and state digests equal to the run without the adapter, final non-obs points equal except seven `sim` kernel bookkeeping counters (`background_timers`, `fired`, `heap_len`, `heap_peak`, `invariant_checks`, `scheduled`, `steps`) that count the harness's own timers; receiver sends = core pushes, Seq order, per-script counters | harness mode `charge` writes each push into the simulation trace → `TestChargingTheReceiverDelayToTheEngineChangesTheDigests` |
+| A10 bounded work | `TestExportAllocatesOnlyTheSlotUpdateAndOneCopy`, `BenchmarkExportFullCatalog` | — (an allocation bound; reported above) |
+| B1 golden | `TestGolden` (`testdata/fixture.otlp.json`, `-update`), `TestTheGoldenFamiliesAreThePromtextFamilies`; accepted by the Collector in the chain run | the chain comparisons fail on a rejected or half-read payload |
+| B2 round trip | `TestConformance` (`values` at `Folded`, three tenant configurations), `TestBothRoutesCarryTheSameSeriesOverTheWholeCatalog` | — |
+| B3 histograms | `TestBucketCountsAgreeWithRebucket` (500 random histograms, both bound lists) | plant `bucket-shift` → `TestTheBucketShiftPlantBreaksTheArithmetic` and the catalog test |
+| C1 folding is promtext's | `TestFoldingFollowsPromtextAtEveryPublishAndThePlantBreaksIt`, catalog test per publish | plant `fold-at-push` → `TestTheCatalogEqualityCatchesFoldingAtPushAndAShiftedBucket/fold-at-push` |
+| C2 names and labels over the catalog | `internal/obs/otlp/catalog_test.go` `TestBothRoutesCarryTheSameSeriesOverTheWholeCatalog`: every declaration of `catalog.Registry()`, 46 tenants (6 hostile), 12 publishes with slot churn and eviction; set of (family, labels) equal, values, bounds as integers and cumulative counts equal; fails if any declared metric has no series on either side | `bucket-shift`, `fold-at-push` (above) |
+| C3 end to end | chain check: families and labels in Prometheus vs promtext's, both directions | comparator mutation tests (below) |
+| D1 config | `internal/config/otlp_test.go` (`TestOTLPDefaults`, `TestOTLPAcceptedEndpoints`, `TestOTLPRefusalsNameTheirKey`), `cmd/mini-gateway/otlp_test.go` `TestShellConfigCarriesTheOTLPKeys`; shell `TestTheAdapterIsAttachedOnlyWithAnEndpoint` | — |
+| D2 counters move and are documented | tier R arms, tier S books, `docs/csv-schema.md` (G8) | — |
+| E1 final push bounded | runner `TestTheFinalPushIsBoundedAndASecondSignalEndsIt/bound` (exactly 2 s virtual), shell `TestShellCloseBoundsAHangingFinalPush`; tier R graceful stop ≤ 31 s + 2 s + 5 s | plant `no-backstop` → `TestTheNoBackstopPlantNeverEnds` |
+| E2 second signal | runner `…/stop` (returns at the cancel instant), shell `TestASecondSignalEndsTheFinalPushAtOnce`, tier R `TestTierROTLPSecondSignalEndsAHangingFinalPush` (exit 6 ms after the second signal, bound 1 s) | plant `ignore-stop` → `TestTheIgnoreStopPlantWaitsOutTheBound` |
+| E3 nothing after exit | runner `TestNothingIsSentAfterClose` (10 s virtual), `TestCloseEndsABackoffWaitAndItsTimer` (10 × interval), `TestCloseIsImmediateWhenIdle`, `TestCloseBeforeStartReturnsAtOnce`; synctest bubbles end with no goroutine; shell gauge back to 0 | plant `keep-running` → `TestTheKeepRunningPlantSendsAfterClose` |
+| E4 order | shell `TestTheShellPushesTheFinalSnapshotLast`; chain `obs.publishes` equality | — |
+| Health edges (req. 6) | `TestHealthIsDegradedExactlyWhileSnapshotsAreLost` (`ooooddoo`: degraded at the first dropping publish, ok at the first that drops nothing) | — |
+| F1–F5 chain | `scripts/obs-chain.sh` → `TestObsChain` | comparator mutations |
+| F6 clean clone | see "One command from a clean checkout" | — |
+| G1 path rule | `extra.sh` | canary in `extra.sh`: `internal/pool/pool.go` and `internal/obs/fleetsrc/fleetsrc.go` red, allowed list green |
+| G2 catalog stability | `internal/obs/catalog/stability_test.go` | `TestTheStabilityRuleCatchesAChangedKindAndAComponentAddition` |
+| G3 import rules | G1 importlint; `imports_test.go` | scratch plant (D7); `TestThePlantedNetImportIsCaught` |
+
+Runner waits (requirement 1), one test each: the request (`TestAHangingReceiverIsCutAtThePushTimeout`),
+the backoff timer (`TestCloseEndsABackoffWaitAndItsTimer`), the idle queue wait
+(`TestCloseIsImmediateWhenIdle`), `Close`'s wait for the goroutine (`TestTheFinalPushIsBoundedAndASecondSignalEndsIt`).
+
+Comparator (`test/e2e/c15_compare_test.go`, recorded inputs under `test/e2e/testdata/obs-chain/`):
+`TestTheChainComparatorPassesOnTheRecordedRun`; `TestEveryChainRuleFailsOnAMutation` (counter off
+by one — untenanted, labelled tenant, `other`; a tenant moved into `other`; a gauge changed; one
+bucket off; a series on one side only, both directions; a wrong instance label; an empty answer);
+`TestTheFleetMergeAgreesAndFailsOnMutations` (one instance missing; a max metric summed);
+`TestTheChainSQLGivesTheReaderRows`; `TestParsePromVectorRefusesNonVectors`. Script:
+`scripts/c15_obs_chain_test.go` (usage/setup exit 2, green shape and cleanup, failed check or
+missing result exit 1, TERM cleanup). The CSV side counts a bucket at bound B when
+`bucket_hi − 1 ≤ B` (`bucket_hi` in the CSV is exclusive; this equals `Rebucket`'s `Hi ≤ B`).
+
+## The chain check
+
+RESULT-PENDING
+
+## One command from a clean checkout (F6)
+
+F6-PENDING
+
+## Gate
+
+GATE-PENDING
+
+## Shared files touched
+
+- `internal/obs/self.go`: the `otlp_*` self metrics, `PushStats`, `PushReporter` (the existing reporter pattern).
+- `internal/obs/promtext/promtext.go`: slot tracker and fold step moved into `Folder`; `series` exported as `Series`; output byte-identical (golden changed by added `obs` rows only); the original doc comments kept.
+- `internal/obs/simrun/{simrun,wire}.go`: the additive `Options.Extra`.
+- Goldens: `internal/obs/{promtext/testdata/fixture.prom,jsonstats/testdata/fixture.json,csvflush/testdata/fixture-metrics.csv,logline/testdata/fixture.log}`; generated `docs/{csv-schema,capacity-table,timeout-budget,fleet-guarantees}.md`.
+- `internal/config/{config,validate}.go`: the two keys.
+- `internal/shell/{admin,shell,engine,contracts}.go`, `internal/shell/contracts_test.go` (the generator appends `shell.TimeoutRows()`).
+- `cmd/mini-gateway/main.go`: `shellConfig` maps the keys.
+- `test/e2e/realtier.go`: `GatewayOpts.OTLP` (merged into the obs map; nil = today's behaviour).
+- `deploy/dev/{up,down}.sh`, `Makefile`: `OTLP=1` mode and the `obs-up`/`obs-down` block, additive.
+- `tools/lint-rules/{imports,det-packages,race-packages,shell-packages}.txt`.
+- `agent_work/INDEX.md`: rows for the new scripts.
+
+## Changes to earlier chunks' tests
+
+- `fixture.prom` (+54 lines), `fixture.json` (+240 lines), `fixture-metrics.csv` (+49 rows): added
+  `obs.otlp_*` rows only, plus in `fixture-metrics.csv` one changed value:
+  `obs.csv_bytes_written` (the writer's own byte count grows with the added rows).
+- `logline/testdata/fixture.log`: the one line's `points=79` became `points=103` (the line counts
+  points; no field was added or removed).
+- `docs/fleet-guarantees.md` (generated by chunk 13's gen-docs part): "1200 merged rows" → "1224".
+
+## Deviations
+
+1. **Superseded is not an Export error** (brief D11 says it is). D11 also says "a Collector that
+   is down for less than (queue capacity × interval) does not touch health". With D3's rule that a
+   newer snapshot supersedes a failing one, an outage longer than one interval supersedes at the
+   next due publish, so both sentences cannot hold. I kept D3 and the second sentence: a
+   superseded snapshot loses one gauge sample and no counter total (the newer one carries them),
+   so it is counted (`otlp_snapshots_dropped{reason=superseded}`) but does not mark health. Health
+   is `degraded` for `queue_full` (the runner cannot keep up: snapshots really pile up), for
+   `too_large`/byte-cap drops, and after `Close`. In the chain run health stayed `ok` through the
+   outage. Listed for Nick.
+2. **Timestamps at the offer instant**, not the send instant (PLAN 7.9 says "at push time"): a
+   retried snapshot keeps the time its values were observed and never claims to be newer.
+3. **Path rule list** extended beyond the brief's: `internal/shell/contracts_test.go` (the
+   timeout-budget generator), `docs/fleet-guarantees.md` (generated, row count changes),
+   `test/e2e/testdata/obs-chain/` (the comparator's recorded inputs).
+4. **Final push: one attempt** (no retries while closing), so a down Collector does not add the
+   2 s bound to every shutdown (found by the tier R refused arm, which waited 2.06 s before).
+5. **Base without chunk 14** (see Base).
+
+## Stated limits
+
+- No TLS to the Collector (`https` refused at load).
+- `other` is not monotonic when slots change, on both routes (tested).
+- The Collector exposes a `_sum` of 0 for every histogram (the snapshot holds no sum; promtext omits it).
+- The Collector adds labels: `job`, `instance`, `otel_scope_name`, `service_name`, `service_instance_id`, and `target_info`.
+- A restart is a counter reset (new `startTimeUnixNano`).
+- Drops lose gauge samples, never counter totals, while a later push succeeds.
+- `obs.detail` off means no tenant labels on either route.
+- One Prometheus should use one route (`run-up OTLP=1` starts only the obs-dev Prometheus).
+- `obs.prom_tenant_max` and `obs.export_buckets` (PLAN 7.4) are not built; both adapters use the promtext defaults.
+- The final CSV flush shows the push counters as of the final publish, not the final push's outcome.
+- The full-catalog Export costs about 1.2 ms when a push is due (0.7 ms otherwise) on the engine goroutine, every interval; the encode (≈10 ms) runs on the runner.
+
+## Commands
+
+```
+go test -count=1 -timeout 10m ./internal/obs/otlp/... ./internal/obs/promtext/ ./internal/obs/catalog/ ./internal/config/ ./cmd/mini-gateway/
+go test -count=1 -race -timeout 10m ./internal/obs/otlp/... ./internal/shell/
+go test -count=1 -run 'TestOTLPLeavesTheSimulatedDataPathUntouched|TestCharging' ./test/e2e/
+go test -count=1 -run 'Chain|Compare' ./test/e2e/ ./scripts/
+go test -run XXX -bench ExportFullCatalog ./internal/obs/otlp/
+go test ./internal/obs/otlp -run TestGolden -update          # regenerate the golden
+MG_TIER_R=1 go test -count=1 -timeout 15m -run TestTierROTLP ./test/e2e/   # inside scripts/tier-r.sh normally
+scripts/obs-chain.sh                                          # the chain check (Docker)
+make obs-up && make obs-down
+make run-up OTLP=1 && make run-down
+agent_work/chunks/c15-otlp/gate/extra.sh
+```
