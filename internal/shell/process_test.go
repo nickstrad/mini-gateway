@@ -15,6 +15,8 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/shell/procsrc"
 )
 
+// TestShellPublishesTheProcessSource proves Shell registers procsrc and exposes
+// process metrics across /stats, /metrics, and CSV flushes.
 func TestShellPublishesTheProcessSource(t *testing.T) {
 	cfg := testConfig(listen(t))
 	cfg.AdminListener = listen(t)

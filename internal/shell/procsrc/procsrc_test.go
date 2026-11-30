@@ -49,6 +49,8 @@ func scripted(levels ...procsrc.Levels) func() procsrc.Levels {
 	}
 }
 
+// TestPeaksHoldTheHighestLevelRead proves Reader peaks retain the maximum level
+// seen across publishes and Snapshot remains a plain value struct.
 func TestPeaksHoldTheHighestLevelRead(t *testing.T) {
 	r := procsrc.NewWithLevels(scripted(
 		procsrc.Levels{Goroutines: 5, HeapInuse: 100, OpenFDs: 10, FDLimit: 1024, FDSupported: true},
@@ -68,6 +70,8 @@ func TestPeaksHoldTheHighestLevelRead(t *testing.T) {
 	obstest.RequirePlain(t, procsrc.Snapshot{})
 }
 
+// TestUnsupportedPlatformReportsZeroFDsAndTheFlag proves unsupported platforms
+// zero all FD metrics and emit fd_supported=0.
 func TestUnsupportedPlatformReportsZeroFDsAndTheFlag(t *testing.T) {
 	r := procsrc.NewWithLevels(scripted(procsrc.Levels{Goroutines: 3, HeapInuse: 50, OpenFDs: 40, FDLimit: 99}))
 	want := procsrc.Snapshot{Goroutines: 3, GoroutinesPeak: 3, HeapInuse: 50, HeapInusePeak: 50}
@@ -82,6 +86,8 @@ func TestUnsupportedPlatformReportsZeroFDsAndTheFlag(t *testing.T) {
 	}
 }
 
+// TestMappingExportsEveryFieldAndEveryMetric proves Map exports every Snapshot
+// field once and matches Metrics() 1-to-1.
 func TestMappingExportsEveryFieldAndEveryMetric(t *testing.T) {
 	var s procsrc.Snapshot
 	v := reflect.ValueOf(&s).Elem()
@@ -114,6 +120,8 @@ func TestMappingExportsEveryFieldAndEveryMetric(t *testing.T) {
 	}
 }
 
+// TestPeaksMergeByMaxAndLevelsBySum proves obs.Merge takes max for peak metrics
+// and sum for current-level metrics across instances.
 func TestPeaksMergeByMaxAndLevelsBySum(t *testing.T) {
 	a := procsrc.Snapshot{Goroutines: 10, GoroutinesPeak: 40, HeapInuse: 1000, HeapInusePeak: 5000, OpenFDs: 20, OpenFDsPeak: 30, FDLimit: 1024, FDSupported: 1}
 	b := procsrc.Snapshot{Goroutines: 15, GoroutinesPeak: 25, HeapInuse: 3000, HeapInusePeak: 4000, OpenFDs: 5, OpenFDsPeak: 50, FDLimit: 1024, FDSupported: 1}
@@ -171,12 +179,16 @@ func goroutineGaugeMoves(r *procsrc.Reader) error {
 	return nil
 }
 
+// TestGoroutineGaugeAndPeakMove proves live goroutine spawning raises the gauge
+// and leaves GoroutinesPeak elevated after those goroutines exit.
 func TestGoroutineGaugeAndPeakMove(t *testing.T) {
 	if err := goroutineGaugeMoves(procsrc.New()); err != nil {
 		t.Fatal(err)
 	}
 }
 
+// TestFrozenGoroutineGaugePlantFailsTheMoveCheck proves FreezeGoroutines trips
+// the goroutine-movement check.
 func TestFrozenGoroutineGaugePlantFailsTheMoveCheck(t *testing.T) {
 	r := procsrc.New()
 	procsrc.FreezeGoroutines(r)
@@ -187,6 +199,8 @@ func TestFrozenGoroutineGaugePlantFailsTheMoveCheck(t *testing.T) {
 	t.Logf("caught: %v", err)
 }
 
+// TestOpenFDsMoveWhenFilesOpen proves Linux /proc/self/fd reading tracks opened
+// and closed files while holding OpenFDsPeak at the high water mark.
 func TestOpenFDsMoveWhenFilesOpen(t *testing.T) {
 	r := procsrc.New()
 	before := r.Snapshot()
@@ -225,6 +239,8 @@ func TestOpenFDsMoveWhenFilesOpen(t *testing.T) {
 
 var keep []byte
 
+// TestHeapInuseMovesWithALiveAllocation proves runtime/metrics heap-in-use
+// rises with a touched allocation and updates HeapInusePeak.
 func TestHeapInuseMovesWithALiveAllocation(t *testing.T) {
 	r := procsrc.New()
 	runtime.GC()
@@ -259,6 +275,8 @@ func fdHealth(t *testing.T, s procsrc.Snapshot) obs.State {
 	return st
 }
 
+// TestHealthDegradesAtNinetyPercentOfTheFDLimit proves the process health rule
+// switches from OK to Degraded at 90% of FDLimit and stays OK when unsupported.
 func TestHealthDegradesAtNinetyPercentOfTheFDLimit(t *testing.T) {
 	for _, c := range []struct {
 		open, limit, supported int64
@@ -278,6 +296,8 @@ func TestHealthDegradesAtNinetyPercentOfTheFDLimit(t *testing.T) {
 	}
 }
 
+// TestTheCatalogDeclaresTheProcessComponent proves catalog.Registry declares
+// every metric exported by procsrc.Metrics with matching metadata.
 func TestTheCatalogDeclaresTheProcessComponent(t *testing.T) {
 	reg, err := catalog.Registry()
 	if err != nil {

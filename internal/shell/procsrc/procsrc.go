@@ -1,3 +1,7 @@
+// Package procsrc exports runtime process gauges (goroutines, heap in use, and
+// open file descriptors with their soft limit) under component "process".
+// It lives under internal/shell rather than internal/obs so internal/obs stays
+// free of os and runtime imports and preserves simulator determinism.
 package procsrc
 
 import (
@@ -10,6 +14,7 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs"
 )
 
+// Metric names for component "process" and the health-check name registered by the binary.
 const (
 	MetricGoroutines     = "goroutines"
 	MetricGoroutinesPeak = "goroutines_peak"
@@ -29,6 +34,8 @@ var heapInuseSamples = [...]string{"/memory/classes/heap/objects:bytes", "/memor
 
 var none = obs.Labels{}
 
+// Snapshot is the plain-value process reading mapped into component "process".
+// Peak fields hold the highest value observed at a Snapshot call, not continuous maxima.
 type Snapshot struct {
 	Goroutines     int64
 	GoroutinesPeak int64
@@ -40,6 +47,8 @@ type Snapshot struct {
 	FDSupported    int64
 }
 
+// Levels is the raw per-publish reading supplied by the OS/runtime reader before
+// high-water tracking is applied.
 type Levels struct {
 	Goroutines  int64
 	HeapInuse   int64
@@ -48,6 +57,8 @@ type Levels struct {
 	FDSupported bool
 }
 
+// Reader samples live process levels under a mutex and tracks per-process peaks
+// across Snapshot calls.
 type Reader struct {
 	mu               sync.Mutex
 	read             func() Levels
@@ -57,6 +68,8 @@ type Reader struct {
 	frozenAt         int64
 }
 
+// New constructs a Reader wired to Go's runtime, runtime/metrics heap spans,
+// and Linux /proc/self/fd and /proc/self/limits.
 func New() *Reader {
 	h := newHeapReader()
 	return newReader(func() Levels { return readLevels(h) })
@@ -64,6 +77,8 @@ func New() *Reader {
 
 func newReader(read func() Levels) *Reader { return &Reader{read: read} }
 
+// Snapshot reads current process levels, updates per-process peaks, and zeroes
+// file-descriptor counts whenever FDSupported is false.
 func (r *Reader) Snapshot() Snapshot {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -123,6 +138,7 @@ func readLevels(h *heapReader) Levels {
 	return Levels{Goroutines: int64(runtime.NumGoroutine()), HeapInuse: h.read(), OpenFDs: open, FDLimit: limit, FDSupported: ok}
 }
 
+// Metrics declares every gauge and high-water mark exported under component "process".
 func Metrics() []obs.MetricDesc {
 	return []obs.MetricDesc{
 		obs.GaugeDesc(MetricGoroutines, 0, "Goroutines in this process, read at each publish."),
@@ -136,6 +152,7 @@ func Metrics() []obs.MetricDesc {
 	}
 }
 
+// Map emits every field of s as an unlabelled gauge on e.
 func Map(s Snapshot, e *obs.Emitter) {
 	for _, g := range []struct {
 		name string
@@ -147,10 +164,13 @@ func Map(s Snapshot, e *obs.Emitter) {
 	}
 }
 
+// Source wraps a snapshot callback as an obs.Source for component "process".
 func Source(snap func() Snapshot) obs.Source {
 	return obs.NewSource(obs.ComponentProcess, Metrics(), snap, Map)
 }
 
+// HealthRules returns the "process" health rule, which degrades at 90% of the
+// open-file-descriptor soft limit (and reports OK where FD reading is unsupported).
 func HealthRules() []obs.Rule {
 	return []obs.Rule{{Name: CheckProcess, Check: checkFDs}}
 }

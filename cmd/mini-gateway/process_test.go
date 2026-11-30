@@ -7,6 +7,8 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/shell/procsrc"
 )
 
+// TestTheBinaryCarriesTheProcessHealthRule proves the shipped binary attaches
+// the procsrc "process" health rule to its shell config.
 func TestTheBinaryCarriesTheProcessHealthRule(t *testing.T) {
 	f, err := config.Load(exampleConfig(t, ephemeral))
 	if err != nil {

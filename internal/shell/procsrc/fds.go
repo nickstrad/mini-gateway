@@ -18,6 +18,8 @@ const (
 	readerHandles = 1
 )
 
+// readFDs reads Linux /proc/self/fd and /proc/self/limits directly rather than
+// using build tags; missing files on non-Linux hosts report ok=false cleanly.
 func readFDs() (open, limit int64, ok bool) {
 	n, err := countFDs()
 	if err != nil {
@@ -41,6 +43,7 @@ func countFDs() (int64, error) {
 		names, err := d.Readdirnames(fdBatch)
 		n += int64(len(names))
 		if errors.Is(err, io.EOF) {
+			// Subtract the directory handle held open by countFDs itself.
 			return max(n-readerHandles, 0), nil
 		}
 		if err != nil {

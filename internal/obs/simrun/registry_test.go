@@ -8,11 +8,13 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs/catalog"
 )
 
-// TestEveryDeclaredMetricIsEmittedAndEveryEmittedOneDocumented proves every
-// metric exported by baseline runs is in catalog.Registry (docs/csv-schema.md)
-// and every catalog metric is emitted by at least one baseline run.
+// realProcessOnly lists catalog components that read real OS/runtime state and
+// are intentionally excluded from deterministic simulator baseline runs.
 var realProcessOnly = []string{obs.ComponentProcess}
 
+// TestEveryDeclaredMetricIsEmittedAndEveryEmittedOneDocumented proves every
+// metric exported by baseline runs is in catalog.Registry (docs/csv-schema.md)
+// and every non-real-process catalog metric is emitted by at least one baseline run.
 func TestEveryDeclaredMetricIsEmittedAndEveryEmittedOneDocumented(t *testing.T) {
 	baselineRuns(t)
 	reg, err := catalog.Registry()
