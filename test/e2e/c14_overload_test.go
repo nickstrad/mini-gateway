@@ -15,6 +15,7 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/proxy/proxysim"
 )
 
+// Scenario name, instance name, and load/sampling parameters for the tier R 10x overload test.
 const (
 	OverloadScenario   = "tierr-overload"
 	OverloadInstance   = "gw-overload"
@@ -50,6 +51,8 @@ func overloadOpts() GatewayOpts {
 		Queue: map[string]any{"tenant_capacity": overloadQueueCap}}
 }
 
+// OverloadPoints returns the three evenly spaced sample instants (each a third
+// of length minus half a period) at which ProcessLevel is checked during overload.
 func OverloadPoints(length time.Duration) [3]time.Duration {
 	var out [3]time.Duration
 	for i := range out {
@@ -252,6 +255,8 @@ func logOverload(t *testing.T, arm string, length time.Duration, r overloadResul
 		p.Value(obs.ComponentAdmission, "limit_lowest", none), p.Sum(obs.ComponentAdmission, "limit_decreases"))
 }
 
+// TestOverloadPointsAreThirdsLessHalfAPeriod proves OverloadPoints computes the
+// three sample times and verifies the 10x overload rate against the 4-conn capacity.
 func TestOverloadPointsAreThirdsLessHalfAPeriod(t *testing.T) {
 	got := OverloadPoints(12 * time.Second)
 	want := [3]time.Duration{3500 * time.Millisecond, 7500 * time.Millisecond, 11500 * time.Millisecond}
@@ -263,6 +268,8 @@ func TestOverloadPointsAreThirdsLessHalfAPeriod(t *testing.T) {
 	}
 }
 
+// TestLevelOffNamesEachGrowingGauge proves LevelOff accepts flat or plateaued
+// gauges and flags both final-step jumps and monotonic creep past tolerance.
 func TestLevelOffNamesEachGrowingGauge(t *testing.T) {
 	flat := [3]ProcessLevel{{200, 10 << 20, 80}, {210, 12 << 20, 81}, {205, 11 << 20, 80}}
 	if got := LevelOff(flat, overloadTolerance); len(got) != 0 {
@@ -283,6 +290,9 @@ func TestLevelOffNamesEachGrowingGauge(t *testing.T) {
 	}
 }
 
+// TestTierROverloadTenTimesCapacityLevelsOff proves that under 10x open-loop
+// overload process gauges level off, queue peaks stay within capacity, goroutines
+// return to baseline afterward, and a planted leak fails every level-off check.
 func TestTierROverloadTenTimesCapacityLevelsOff(t *testing.T) {
 	env := tierR(t)
 	if testing.Short() {

@@ -5,6 +5,7 @@ import (
 	"time"
 )
 
+// Scenario, arm names, and injected reply delay for the tier R observability acceptance tests.
 const (
 	ObsScenario     = "tierr-obs-acceptance"
 	ObsDownScenario = "tierr-obs-degraded"
@@ -15,6 +16,7 @@ const (
 	ObsDelay        = 25 * time.Millisecond
 )
 
+// ObsArmWant returns the expected Culprit for one observability acceptance arm.
 func ObsArmWant(arm string) (Culprit, bool) {
 	switch arm {
 	case ObsArmDelay:
@@ -27,6 +29,7 @@ func ObsArmWant(arm string) (Culprit, bool) {
 	return "", false
 }
 
+// CheckReading verifies that r.Culprit matches the expected answer for arm.
 func CheckReading(arm string, r Reading) error {
 	want, ok := ObsArmWant(arm)
 	if !ok {
@@ -38,6 +41,8 @@ func CheckReading(arm string, r Reading) error {
 	return nil
 }
 
+// DegradedBound sums the code-derived latency components for /healthz to report
+// database degraded after docker stop begins, plus an explicit margin.
 type DegradedBound struct {
 	Stop        time.Duration
 	RedialDelay time.Duration
@@ -46,12 +51,16 @@ type DegradedBound struct {
 	Margin      time.Duration
 }
 
+// Derived returns the sum of the measured stop duration, redial delay, one
+// dial-rate interval, and one stats publish interval.
 func (b DegradedBound) Derived() time.Duration {
 	return b.Stop + b.RedialDelay + b.DialPace + b.Publish
 }
 
+// Limit returns Derived plus Margin, the inclusive upper bound enforced by Check.
 func (b DegradedBound) Limit() time.Duration { return b.Derived() + b.Margin }
 
+// Check returns an error if took exceeds b.Limit().
 func (b DegradedBound) Check(took time.Duration) error {
 	if took > b.Limit() {
 		return fmt.Errorf("health said degraded %v after the stop began; the bound is %v (stop %v + redial delay %v + dial pace %v + publish interval %v) + margin %v",

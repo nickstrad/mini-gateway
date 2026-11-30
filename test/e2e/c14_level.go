@@ -7,27 +7,35 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/shell/procsrc"
 )
 
+// ProcessLevel captures the three process gauges checked for steady-state
+// level-off under sustained load.
 type ProcessLevel struct {
 	Goroutines int64
 	HeapInuse  int64
 	OpenFDs    int64
 }
 
+// LevelTolerance bounds the allowed step change and net growth for each gauge
+// in ProcessLevel across three sample points.
 type LevelTolerance struct {
 	Goroutines int64
 	HeapInuse  int64
 	OpenFDs    int64
 }
 
+// ProcessLevelOf extracts the process gauges from a published instance snapshot.
 func ProcessLevelOf(s obs.InstanceSnapshot) ProcessLevel {
 	v := func(m string) int64 { return s.Value(obs.ComponentProcess, m, obs.Labels{}) }
 	return ProcessLevel{Goroutines: v(procsrc.MetricGoroutines), HeapInuse: v(procsrc.MetricHeapInuse), OpenFDs: v(procsrc.MetricOpenFDs)}
 }
 
+// String formats p for test logs.
 func (p ProcessLevel) String() string {
 	return fmt.Sprintf("goroutines %d, heap in use %d B, open fds %d", p.Goroutines, p.HeapInuse, p.OpenFDs)
 }
 
+// LevelOff verifies that none of the three process gauges jump beyond tol on
+// the final interval or climb strictly across all three sample points past tol.
 func LevelOff(points [3]ProcessLevel, tol LevelTolerance) []string {
 	type gauge struct {
 		name    string

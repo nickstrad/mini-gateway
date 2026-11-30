@@ -9,8 +9,11 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs"
 )
 
+// Culprit names the bottleneck diagnosed from two /stats snapshots around a
+// measurement window.
 type Culprit string
 
+// Culprit classifications returned by ReadSlow in precedence order.
 const (
 	CulpritDatabase Culprit = "database"
 	CulpritQueue    Culprit = "queue"
@@ -25,18 +28,24 @@ var readerCounters = []string{"requests_received", "requests_shed", "database_di
 
 var readerHistograms = []string{"statement_time", "queue_wait"}
 
+// Minimum median latency and window request count required before ReadSlow
+// attributes slowness to the queue or database.
 const (
 	ReaderSlowFloor   = 10 * time.Millisecond
 	ReaderMinRequests = 50
 )
 
+// ReaderPlant selects an optional test-only defect in ReadSlow for canary checks.
 type ReaderPlant uint8
 
+// ReaderPlant values; ReaderPlantAlwaysDatabase forces CulpritDatabase so
+// control and queue checks prove they fail when the reader is broken.
 const (
 	ReaderPlantNone ReaderPlant = iota
 	ReaderPlantAlwaysDatabase
 )
 
+// Reading holds the windowed deltas and diagnosed Culprit computed by ReadSlow.
 type Reading struct {
 	Culprit      Culprit
 	Requests     int64
@@ -52,11 +61,15 @@ type Reading struct {
 	Missing      []string
 }
 
+// String formats r as a single diagnostic line for test logs and failure messages.
 func (r Reading) String() string {
 	return fmt.Sprintf("%s (requests %d, shed %d, dials %d of capacity %d, dial failures %d, client stalls %d, statement p50 %v over %d, queue wait p50 %v over %d, missing %v)",
 		r.Culprit, r.Requests, r.Shed, r.Dials, r.Capacity, r.DialFailures, r.ClientStalls, r.Statement, r.Statements, r.QueueWait, r.Waits, r.Missing)
 }
 
+// ReadSlow diagnoses the window between before and after using only /stats
+// counters and histogram deltas, failing closed to CulpritUnread if any required
+// signal is absent.
 func ReadSlow(before, after obs.InstanceSnapshot, plant ReaderPlant) Reading {
 	delta := func(metric string) int64 {
 		return after.Sum(obs.ComponentEngine, metric) - before.Sum(obs.ComponentEngine, metric)

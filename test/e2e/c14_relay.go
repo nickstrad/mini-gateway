@@ -22,6 +22,9 @@ type delayedChunk struct {
 	b  []byte
 }
 
+// DelayRelay is a loopback TCP proxy placed between the gateway and Postgres
+// that forwards client-to-server bytes immediately and delays every reply chunk
+// by a fixed duration to simulate a slow database.
 type DelayRelay struct {
 	ln       net.Listener
 	target   string
@@ -35,6 +38,8 @@ type DelayRelay struct {
 	chunks   atomic.Int64
 }
 
+// StartDelayRelay listens on 127.0.0.1:0 and forwards accepted connections to
+// target, holding each upstream reply chunk for delay before writing downstream.
 func StartDelayRelay(target string, delay time.Duration) (*DelayRelay, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -46,14 +51,19 @@ func StartDelayRelay(target string, delay time.Duration) (*DelayRelay, error) {
 	return r, nil
 }
 
+// Addr returns the listener's host:port address.
 func (r *DelayRelay) Addr() string { return r.ln.Addr().String() }
 
+// Delay returns the configured per-chunk reply delay.
 func (r *DelayRelay) Delay() time.Duration { return r.delay }
 
+// Accepted returns the total number of downstream connections accepted.
 func (r *DelayRelay) Accepted() int64 { return r.accepted.Load() }
 
+// DelayedChunks returns the total number of upstream reply chunks queued through the delay path.
 func (r *DelayRelay) DelayedChunks() int64 { return r.chunks.Load() }
 
+// Close stops accepting new connections, closes active sockets, and waits for all relay goroutines to exit.
 func (r *DelayRelay) Close() error {
 	r.mu.Lock()
 	r.closed = true

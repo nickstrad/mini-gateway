@@ -73,6 +73,8 @@ func readerCase(points map[string]int64, stmtMs, waitMs int64, n int64) Reading 
 	return ReadSlow(before, after, ReaderPlantNone)
 }
 
+// TestAcceptanceReaderNamesEachCulprit proves ReadSlow maps every bottleneck
+// pattern and precedence edge to its expected Culprit.
 func TestAcceptanceReaderNamesEachCulprit(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -105,6 +107,8 @@ func TestAcceptanceReaderNamesEachCulprit(t *testing.T) {
 	}
 }
 
+// TestAcceptanceReaderReadsTheWindowNotTheTotal proves ReadSlow computes
+// histogram medians over the delta between before and after rather than cumulative totals.
 func TestAcceptanceReaderReadsTheWindowNotTheTotal(t *testing.T) {
 	slow := []obs.Bucket{{Lo: ms(40) - 1000, Hi: ms(40), Count: 1000}}
 	before := obsSnapshot(map[string]int64{"requests_received": 1000, "database_capacity": 8}, slow, nil)
@@ -119,6 +123,8 @@ func TestAcceptanceReaderReadsTheWindowNotTheTotal(t *testing.T) {
 	}
 }
 
+// TestAcceptanceReaderCanaryAlwaysDatabaseFailsTheChecks proves the always-database
+// canary fails the control and queue arm checks and unknown arms are rejected.
 func TestAcceptanceReaderCanaryAlwaysDatabaseFailsTheChecks(t *testing.T) {
 	control := readerCase(nil, 1, 1, 500)
 	queue := readerCase(map[string]int64{"requests_shed": 10}, 6, 80, 500)
@@ -139,6 +145,8 @@ func TestAcceptanceReaderCanaryAlwaysDatabaseFailsTheChecks(t *testing.T) {
 	}
 }
 
+// TestDegradedBoundAddsItsParts proves DegradedBound sums its four derived
+// components and enforces Limit() inclusively.
 func TestDegradedBoundAddsItsParts(t *testing.T) {
 	b := DegradedBound{Stop: 300 * time.Millisecond, RedialDelay: 100 * time.Millisecond, DialPace: 100 * time.Millisecond,
 		Publish: 200 * time.Millisecond, Margin: 500 * time.Millisecond}
@@ -306,6 +314,8 @@ type ownPostgres struct {
 	addr string
 }
 
+// startOwnPostgres launches a dedicated Postgres container without --rm so the
+// degraded-health arm can run docker stop and docker start without deleting it.
 func startOwnPostgres(env *RealEnv, name string) (*ownPostgres, error) {
 	addr, err := FreePort()
 	if err != nil {
@@ -563,6 +573,9 @@ func runDegradedArm(t *testing.T, env *RealEnv, pg *ownPostgres) {
 	}
 }
 
+// TestTierRObservabilityAcceptanceWhatIsSlowAndTimeToDegraded proves ReadSlow
+// identifies database delay, clean control, and queue overload from /stats alone,
+// and that /healthz reports degraded within DegradedBound after docker stop and recovers on start.
 func TestTierRObservabilityAcceptanceWhatIsSlowAndTimeToDegraded(t *testing.T) {
 	env := tierR(t)
 	if testing.Short() {
@@ -596,6 +609,8 @@ func TestTierRObservabilityAcceptanceWhatIsSlowAndTimeToDegraded(t *testing.T) {
 	runDegradedArm(t, env, pg)
 }
 
+// TestAcceptanceReaderFailsClosedWithoutItsSignals proves omitting any required
+// counter, histogram, or histogram sample makes ReadSlow return CulpritUnread.
 func TestAcceptanceReaderFailsClosedWithoutItsSignals(t *testing.T) {
 	before := obsSnapshot(map[string]int64{"database_capacity": 8}, nil, nil)
 	full := func() obs.InstanceSnapshot {
