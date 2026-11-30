@@ -17,7 +17,13 @@ const (
 	CulpritDialling Culprit = "pool dialling"
 	CulpritClient   Culprit = "client"
 	CulpritNone     Culprit = "none"
+	CulpritUnread   Culprit = "unreadable"
 )
+
+var readerCounters = []string{"requests_received", "requests_shed", "database_dials", "database_dial_failures", "database_capacity",
+	"relay_pauses", "clients_dropped"}
+
+var readerHistograms = []string{"statement_time", "queue_wait"}
 
 const (
 	ReaderSlowFloor   = 10 * time.Millisecond
@@ -43,11 +49,12 @@ type Reading struct {
 	Statement    time.Duration
 	Waits        int64
 	QueueWait    time.Duration
+	Missing      []string
 }
 
 func (r Reading) String() string {
-	return fmt.Sprintf("%s (requests %d, shed %d, dials %d of capacity %d, dial failures %d, client stalls %d, statement p50 %v over %d, queue wait p50 %v over %d)",
-		r.Culprit, r.Requests, r.Shed, r.Dials, r.Capacity, r.DialFailures, r.ClientStalls, r.Statement, r.Statements, r.QueueWait, r.Waits)
+	return fmt.Sprintf("%s (requests %d, shed %d, dials %d of capacity %d, dial failures %d, client stalls %d, statement p50 %v over %d, queue wait p50 %v over %d, missing %v)",
+		r.Culprit, r.Requests, r.Shed, r.Dials, r.Capacity, r.DialFailures, r.ClientStalls, r.Statement, r.Statements, r.QueueWait, r.Waits, r.Missing)
 }
 
 func ReadSlow(before, after obs.InstanceSnapshot, plant ReaderPlant) Reading {
@@ -60,6 +67,10 @@ func ReadSlow(before, after obs.InstanceSnapshot, plant ReaderPlant) Reading {
 	st, sn := histMedianDelta(before, after, "statement_time")
 	qw, qn := histMedianDelta(before, after, "queue_wait")
 	r.Statement, r.Statements, r.QueueWait, r.Waits = time.Duration(st), sn, time.Duration(qw), qn
+	r.Missing = missingSignals(before, after)
+	if r.Requests >= ReaderMinRequests && (r.Statements == 0 || r.Waits == 0) {
+		r.Missing = append(r.Missing, "statement_time or queue_wait samples")
+	}
 	r.Culprit = r.judge()
 	if plant == ReaderPlantAlwaysDatabase {
 		r.Culprit = CulpritDatabase
@@ -67,9 +78,28 @@ func ReadSlow(before, after obs.InstanceSnapshot, plant ReaderPlant) Reading {
 	return r
 }
 
+func missingSignals(before, after obs.InstanceSnapshot) []string {
+	var out []string
+	for _, s := range []obs.InstanceSnapshot{before, after} {
+		for _, m := range readerCounters {
+			if _, ok := s.Point(obs.ComponentEngine, m, obs.Labels{}); !ok && !slices.Contains(out, m) {
+				out = append(out, m)
+			}
+		}
+	}
+	for _, m := range readerHistograms {
+		if _, ok := after.Hist(obs.ComponentEngine, m, obs.Labels{}); !ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 func (r Reading) judge() Culprit {
 	floor := ReaderSlowFloor
 	switch {
+	case len(r.Missing) > 0:
+		return CulpritUnread
 	case r.Requests < ReaderMinRequests:
 		return CulpritNone
 	case r.ClientStalls > 0:

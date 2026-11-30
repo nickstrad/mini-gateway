@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -44,7 +45,14 @@ const (
 
 func obsSnapshot(points map[string]int64, stmt, wait []obs.Bucket) obs.InstanceSnapshot {
 	s := obs.InstanceSnapshot{Instance: "x"}
+	full := map[string]int64{}
+	for _, m := range readerCounters {
+		full[m] = 0
+	}
 	for m, v := range points {
+		full[m] = v
+	}
+	for m, v := range full {
 		s.Points = append(s.Points, obs.Point{Component: obs.ComponentEngine, Metric: m, Kind: obs.KindCounter, Value: v})
 	}
 	s.Hists = append(s.Hists, obs.HistPoint{Component: obs.ComponentEngine, Metric: "statement_time", Unit: obs.UnitNs, Buckets: stmt},
@@ -586,4 +594,36 @@ func TestTierRObservabilityAcceptanceWhatIsSlowAndTimeToDegraded(t *testing.T) {
 		t.Fatal(err)
 	}
 	runDegradedArm(t, env, pg)
+}
+
+func TestAcceptanceReaderFailsClosedWithoutItsSignals(t *testing.T) {
+	before := obsSnapshot(map[string]int64{"database_capacity": 8}, nil, nil)
+	full := func() obs.InstanceSnapshot {
+		return obsSnapshot(map[string]int64{"requests_received": 500, "database_capacity": 8},
+			[]obs.Bucket{{Lo: 0, Hi: ms(1), Count: 500}}, []obs.Bucket{{Lo: 0, Hi: ms(1), Count: 500}})
+	}
+	if r := ReadSlow(before, full(), ReaderPlantNone); CheckReading(ObsArmControl, r) != nil {
+		t.Fatalf("the complete control reading: %s", r)
+	}
+	for _, h := range readerHistograms {
+		after := full()
+		after.Hists = slices.DeleteFunc(after.Hists, func(p obs.HistPoint) bool { return p.Metric == h })
+		if r := ReadSlow(before, after, ReaderPlantNone); r.Culprit != CulpritUnread || CheckReading(ObsArmControl, r) == nil {
+			t.Errorf("the control without its %s histogram: %s", h, r)
+		}
+	}
+	empty := full()
+	for i := range empty.Hists {
+		empty.Hists[i].Buckets = nil
+	}
+	if r := ReadSlow(before, empty, ReaderPlantNone); r.Culprit != CulpritUnread {
+		t.Errorf("500 requests and no statement samples: %s", r)
+	}
+	for _, m := range readerCounters {
+		after := full()
+		after.Points = slices.DeleteFunc(after.Points, func(p obs.Point) bool { return p.Metric == m })
+		if r := ReadSlow(before, after, ReaderPlantNone); r.Culprit != CulpritUnread {
+			t.Errorf("the control without %s: %s", m, r)
+		}
+	}
 }
