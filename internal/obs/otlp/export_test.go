@@ -13,10 +13,15 @@ func SetPlant(name string) func() {
 		plant.retryAll = true
 	case "requeue-last":
 		plant.requeueLast = true
+		plant.staleSend = true
 	case "fold-at-push":
 		plant.foldAtPush = true
 	case "bucket-shift":
 		plant.bucketShift = true
+	case "no-byte-cap":
+		plant.noByteCap = true
+	case "stale-send":
+		plant.staleSend = true
 	default:
 		panic("unknown plant " + name)
 	}
@@ -27,4 +32,10 @@ func SetPayloadCap(n int64) func() {
 	saved := payloadCap
 	payloadCap = n
 	return func() { payloadCap = saved }
+}
+
+func SetQueueBytesCap(n int64) func() {
+	saved := queueCap
+	queueCap = n
+	return func() { queueCap = saved }
 }

@@ -41,11 +41,14 @@ type plants struct {
 	requeueLast    bool
 	foldAtPush     bool
 	bucketShift    bool
+	noByteCap      bool
+	staleSend      bool
 }
 
 var (
 	plant      plants
 	payloadCap int64 = MaxPayloadBytes
+	queueCap   int64 = MaxQueueBytes
 )
 
 type Config struct {
@@ -188,6 +191,10 @@ func (c *Core) Export(s obs.InstanceSnapshot) error {
 		c.fold.Update(s)
 	}
 	c.stats.Offered++
+	if s.Seq <= c.lastSeq && !plant.staleSend {
+		c.stats.Dropped[obs.DropSuperseded]++
+		return err
+	}
 	for i := 0; i < len(c.queue); {
 		if c.queue[i].failed {
 			c.drop(i, obs.DropSuperseded)
@@ -265,6 +272,10 @@ func (c *Core) Next(now int64) Action {
 		}
 		return Action{Kind: ActIdle}
 	}
+	if c.queue[0].seq <= c.lastSeq && !plant.staleSend {
+		c.drop(0, obs.DropSuperseded)
+		return c.Next(now)
+	}
 	e := &c.queue[0]
 	at := e.retryAt
 	if e.attempts > 0 {
@@ -318,7 +329,7 @@ func (c *Core) dropAll(reason int) {
 
 func (c *Core) Encoded(id int64, payload []byte) {
 	i := slices.IndexFunc(c.queue, func(e entry) bool { return e.id == id })
-	if i < 0 {
+	if i < 0 || c.fly != nil || c.queue[i].encoded {
 		return
 	}
 	if int64(len(payload)) > payloadCap {
@@ -327,7 +338,7 @@ func (c *Core) Encoded(id int64, payload []byte) {
 		return
 	}
 	c.queue[i].payload, c.queue[i].encoded = payload, true
-	for c.bytes() > MaxQueueBytes && len(c.queue) > 1 {
+	for c.bytes() > queueCap && len(c.queue) > 1 && !plant.noByteCap {
 		c.drop(0, obs.DropQueueFull)
 		c.pending = true
 	}
@@ -444,6 +455,9 @@ func (c *Core) Close(now int64) {
 	c.closeBy = now + int64(FinalPushBound)
 	for len(c.queue) > 1 {
 		c.drop(0, obs.DropSuperseded)
+	}
+	if len(c.queue) == 1 && (c.queue[0].failed || c.queue[0].attempts > 0) {
+		c.drop(0, obs.DropClosed)
 	}
 	if c.fly != nil {
 		c.fly.deadline = min(c.fly.deadline, c.closeBy)
