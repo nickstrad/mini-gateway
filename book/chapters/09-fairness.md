@@ -1,6 +1,6 @@
 # 9. Fairness that binds only when it must
 
-Per-tenant queues stop a noisy tenant from overflowing a quiet tenant's buffer, but they do not stop it from taking every database connection. Under Chapter 8's default `OldestFirst` dispatcher, whenever a connection frees, the proxy serves whichever tenant has the oldest queued request. A flooding tenant always has older queued requests waiting than a quiet tenant that sends one query every 25 ms, and a tenant holding open transactions can absorb every freed connection unless its open leases count against it.
+Per-tenant queues stop a noisy tenant from overflowing a quiet tenant's buffer, but they do not stop it from taking every database connection. Under [Chapter 8](08-admission-queues.md)'s default `OldestFirst` dispatcher, whenever a connection frees, the proxy serves whichever tenant has the oldest queued request. A flooding tenant always has older queued requests waiting than a quiet tenant that sends one query every 25 ms, and a tenant holding open transactions can absorb every freed connection unless its open leases count against it.
 
 Under a single shared FIFO queue on 2 backend connections—one flooder at 10× capacity sending 5 ms reads beside one quiet tenant sending a 10 ms `UPDATE` every 25 ms—the quiet tenant's p99 latency jumps from **11.08 ms** alone to **2.58 s** (233×), with 2 of its 88 requests shed (`53M01`). With the fair dispatcher installed on the per-tenant rings, the same seed completes all 88 quiet requests with zero errors and a p99 of **14.88 ms** (1.34× standalone), while the flooder takes 100% of the shedding.
 
@@ -12,7 +12,7 @@ Chapter 9 installs per-tenant weighted fair dispatching behind Chapter 8's `Disp
 - [`internal/obs/admsrc/fair.go`](../../internal/obs/admsrc/fair.go): component `admission` fairness totals and per-tenant `obs.detail` metrics through the bounded tenant label ([`docs/csv-schema.md`](../../docs/csv-schema.md)).
 - [`test/e2e/c09_fairness.go`](../../test/e2e/c09_fairness.go), [`test/e2e/c09_fairness_test.go`](../../test/e2e/c09_fairness_test.go), [`test/e2e/c09_tierr_test.go`](../../test/e2e/c09_tierr_test.go), and eight DuckDB SQL assertions under `test/analysis/`: tier S noisy-neighbour, single-FIFO ablation, 40-quiet-tenant, held-transaction, and results-equal-direct scenarios, plus tier R noisy-neighbour against live Postgres 17.
 
-**What stays ahead.** The concurrency limit that `Fair` divides is one settable integer, fixed at `pool.connections` until the adaptive **AIMD** (additive-increase, multiplicative-decrease) limit drives `SetLimit` from database round-trip time (Chapter 10). Request coalescing, retries, and multi-instance fleet measurements remain separate stages.
+**Connection to later stages.** The concurrency limit that `Fair` divides is one settable integer, fixed at `pool.connections` by default and driven via `SetLimit` from database round-trip time by [Chapter 10](10-adaptive-limit.md)'s adaptive **AIMD** (additive-increase, multiplicative-decrease) limit. Request coalescing ([Chapter 11](11-coalescer.md)), retries ([Chapter 12](12-retry-policy.md)), and multi-instance fleets ([Chapter 13](13-fleet-and-drain.md)) sit on separate stages.
 
 ---
 
@@ -95,7 +95,7 @@ Per-tenant dispatcher state (`fairTenant`) exists *only* for tenants currently h
 
 ### Releasable demand and engine wiring
 
-Passing raw `Queue.Len()` to Chapter 7's `pool.Demand` breaks under fairness in two ways: a request held back by the last-slot reservation causes the pool to dial a replacement connection every time an idle spare closes at `pool.idle_timeout`, and requests held at a fair limit below `pool.connections` cause the pool to dial up to `pool.connections` instead of `limit`.
+Passing raw `Queue.Len()` to [Chapter 7](07-pool.md)'s `pool.Demand` breaks under fairness in two ways: a request held back by the last-slot reservation causes the pool to dial a replacement connection every time an idle spare closes at `pool.idle_timeout`, and requests held at a fair limit below `pool.connections` cause the pool to dial up to `pool.connections` instead of `limit`.
 
 `Queues.Releasable()` ([`internal/admission/fair.go`](../../internal/admission/fair.go)) computes the exact number of waiting requests successive `Pick` + `LeaseStart` calls would lend right now, without mutating queue or dispatcher state:
 
@@ -134,7 +134,7 @@ Four small hooks in `internal/proxy` wire the dispatcher into `proxy.Engine`:
 - **Event-driven redispatch without timers:** `Engine.finish()` calls `fairRedispatch()` once per event when `q.Held()` is true, work is queued, and an idle connection exists (`internal/proxy/fairness.go`). Holding a request back adds no polling timer, no pop, no unpop, and no checkout until an event makes it eligible.
 - **Pool demand and invariants:** `Engine.corePump()` passes `e.releasable()` to `pool.Demand`. When `q.Limit() < e.cfg.Connections`, `CorePool.Checkout` also refreshes demand via `Engine.checkoutDemand()` before `Pool.Checkout` checks whether to dial. `Engine.Invariants()` runs `fairnessCheck()` after every simulator step, verifying that `q.InFlight() == LeasesStarted - LeasesEnded`, every lent tenant's in-flight count equals the engine's lent connections for that tenant, and `Fair.States()` equals the number of distinct tenants holding leases.
 
-`internal/obs/admsrc/fair.go` exports twelve component-level metrics (`limit`, `in_flight`, `in_flight_peak`, `active_tenants`, `active_tenants_peak`, `fair_states`, `fair_states_peak`, `rounds`, `held{reason="limit"|"share"}`, `lease_starts`, `lease_ends`, `saturated_time`) and three per-tenant metrics under `obs.detail` (`tenant_in_flight`, `tenant_share`, `tenant_time_at_share`) through Chapter 8's bounded tenant label (capped at 32 in Prometheus, 4,096 in CSV). No new health rule is added: share binding is expected behaviour under saturation, while sustained queueing that causes shedding already sets the `admission` health rule to `degraded`.
+`internal/obs/admsrc/fair.go` exports twelve component-level metrics (`limit`, `in_flight`, `in_flight_peak`, `active_tenants`, `active_tenants_peak`, `fair_states`, `fair_states_peak`, `rounds`, `held{reason="limit"|"share"}`, `lease_starts`, `lease_ends`, `saturated_time`) and three per-tenant metrics under `obs.detail` (`tenant_in_flight`, `tenant_share`, `tenant_time_at_share`) through [Chapter 8](08-admission-queues.md)'s bounded tenant label (capped at 32 in Prometheus, 4,096 in CSV). No new health rule is added: share binding is expected behaviour under saturation, while sustained queueing that causes shedding already sets the `admission` health rule to `degraded`.
 
 ---
 
