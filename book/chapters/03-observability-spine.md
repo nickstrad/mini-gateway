@@ -252,18 +252,18 @@ Measured from intended arrival time (`latency`), p50 is 507.5 ms and p99 is 998.
 
 All hot-path recording operations are gated by [`TestRecordingAllocatesNothing`](../../internal/obs/cost_test.go) using `testing.AllocsPerRun(1000, ...)`—requiring strictly 0 allocations for `Counter.Inc`, `Gauge.Add`, `Histogram.Record`, and `DetailHistogram.Record` (detail on and off).
 
-Measured on vm-1 (4 vCPU shared DigitalOcean `DO-Regular`, Go 1.26.8; shared-host timings vary roughly ±30% run to run):
+Measured on a shared 4-vCPU virtual machine (`DO-Regular`, Go 1.26.8; shared-host timings vary by ±30% or more under host load). The middle column is one `500×` run of `go test -run '^$' -bench 'Record|Publish' -benchtime 500x -benchmem ./internal/obs/` and `go test -run '^$' -bench FlushFixture -benchtime 500x -benchmem ./internal/obs/csvflush/`, shown alongside the earlier `2000×` reference range:
 
-| Operation | Builder 2000× run (`NOTES.md`) | Prose 500× run | Memory / allocations |
+| Operation | Reference `2000×` range | Single `500×` run | Memory / allocations (`500×` run) |
 | --- | --- | --- | --- |
-| `obs.Counter.Inc` | ~2 ns | 2.36 ns | 0 allocs (hard gate) |
-| `obs.Histogram.Record` (3,302 buckets) | 20–35 ns | 74.8 ns | 0 allocs (hard gate) |
-| `obs.DetailHistogram.Record` (`detail=false`) | 3–5 ns | 4.02 ns | 0 bytes held, 0 allocs |
-| `obs.DetailHistogram.Record` (`detail=true`) | ~20 ns | 74.0 ns | 26,416 bytes held, 0 allocs |
-| `Collector.Publish`, 1 tenant (`detail=false` / `true`) | 30–60 µs / 30–75 µs | 45.5 µs / 32.6 µs | 10.7 KB (14 allocs) / 12.1 KB (22 allocs) |
-| `Collector.Publish`, 32 tenants (`detail=false` / `true`) | 0.24–0.34 ms / 0.5–1.5 ms | 130.5 µs / 510.3 µs | 41.4 KB (18 allocs) / 171.9 KB (187 allocs) |
-| `Collector.Publish`, 1,000 tenants (`detail=false` / `true`) | 3.6–8.7 ms / 15–30 ms | 2.96 ms / 17.15 ms | 1.33 MB (25 allocs) / 4.54 MB (5,040 allocs) |
-| `csvflush` fixture (79 points + 13 histograms), sync / async caller | ~0.33 ms / ~0.03 ms | 287.7 µs / 16.6 µs | 49.5 KB (121 allocs) / 14.3 KB (20 allocs) |
+| `obs.Counter.Inc` | ~2 ns | 6.47 ns | 0 B, 0 allocs (hard gate) |
+| `obs.Histogram.Record` (3,302 buckets) | 20–35 ns | 20.8 ns | 0 B, 0 allocs (hard gate) |
+| `obs.DetailHistogram.Record` (`detail=false`) | 3–5 ns | 5.79 ns | 0 bytes held, 0 B, 0 allocs |
+| `obs.DetailHistogram.Record` (`detail=true`) | ~20 ns | 100.9 ns | 26,416 bytes held, 0 B, 0 allocs |
+| `Collector.Publish`, 1 tenant (`detail=false` / `true`) | 30–60 µs / 30–75 µs | 188.2 µs / 150.4 µs | 20,416 B (15 allocs) / 21,280 B (23 allocs) |
+| `Collector.Publish`, 32 tenants (`detail=false` / `true`) | 0.24–0.34 ms / 0.5–1.5 ms | 583.8 µs / 3.64 ms | 51,136 B (19 allocs) / 180,082 B (188 allocs) |
+| `Collector.Publish`, 1,000 tenants (`detail=false` / `true`) | 3.6–8.7 ms / 15–30 ms | 12.44 ms / 76.47 ms | 1,337,280 B (26 allocs) / 4,542,195 B (5,041 allocs) |
+| `csvflush` fixture (79 points + 13 histograms), sync / async caller | ~0.33 ms / ~0.03 ms | 1.36 ms / 232.4 µs | 71,517 B (122 allocs) / 23,143 B (30 allocs) |
 
 With `obs.detail` enabled, publish time scales linearly with `tenants × histograms × buckets` because each histogram snapshots its 3,302-bucket array.
 
