@@ -26,7 +26,7 @@ commit AS (SELECT coalesce(nullif(max(margins_commit), ''), 'not committed') AS 
 dirs AS (SELECT bench, arm, max(campaign) || ':runs/' || bench || '/' || arm || '/r*' || ' (' || count(*) || ' runs)' AS d FROM r GROUP BY bench, arm),
 exact_ids AS (SELECT * FROM (VALUES
   ('b1', 'connected', 'h1', '12', 'clients'), ('b1', 'refused_at_connect', 'h1', '12', 'clients'), ('b1', 'backends_peak', 'h1', '12', 'backends'),
-  ('b1', 'pool_peak', 'h1', '12', 'connections'), ('b2h', 'hot_reads', 'h2.hot', '13', 'database reads per burst'), ('b2h', 'requests', 'h2.hot', '13', 'requests'),
+  ('b1', 'pool_peak', 'h1', '12', 'connections'), ('b2h', 'hot_reads', 'h2.hot', '13', 'database reads per burst of 300 identical reads over 100 connections (three waves of 100, not chunk 11''s one burst of 1,000 clients)'), ('b2h', 'requests', 'h2.hot', '13', 'requests'),
   ('b2z', 'zipf_reads', 'h2.zipf', '13', 'database reads'), ('b2z', 'read_share_ppm', 'h2.zipf', '13', 'ppm of answered reads'),
   ('b3', 'quiet_ok', 'h3', '14', 'quiet requests answered'), ('b3', 'quiet_intended', 'h3', '14', 'quiet requests intended'),
   ('b3', 'flooder_shed_share_ppm', 'h3', '15', 'ppm of refusals'), ('b3', 'refused', 'h3', '15', 'requests refused'),
@@ -110,10 +110,13 @@ queue_rows AS (
   SELECT 'overload.' || q.component || '.queued_peak' AS id, '17' AS claim, max(q.peak)::VARCHAR AS number,
     'requests at the peak, against a capacity of ' || max(q.cap) AS unit, 'measured-real-exact' AS kind,
     max(c.cond) || '; ' || CASE q.component WHEN 'engine' THEN 'engine requests_queued_peak against queue_capacity'
-      ELSE 'admission queued_peak against capacity' END AS conditions, 'overload' AS arms, count(*)::VARCHAR AS runs_valid, count(*)::VARCHAR AS runs_total,
+      ELSE 'admission queued_peak against capacity' END
+      || CASE WHEN bool_and(v.campaign IN (SELECT campaign FROM queue_gauge_measured_before_fix)) THEN '; measured before the fix of the engine gauge''s ordering' ELSE '' END AS conditions, 'overload' AS arms, count(*)::VARCHAR AS runs_valid, count(*)::VARCHAR AS runs_total,
     'min-max ' || min(q.peak) || '..' || max(q.peak) AS spread, 'n/a' AS aa_floor, 'capacity ' || max(q.cap) AS margin,
     CASE WHEN max(q.peak) <= max(q.cap) THEN 'no difference' ELSE 'against' END AS verdict, max(d.d) AS run_dirs,
-    CASE q.component WHEN 'engine' THEN 'exact gauge; it passes the capacity by one when a push evicts the oldest request (counted before the evicted one is answered); high'
+    CASE WHEN q.component = 'engine' AND bool_and(v.campaign IN (SELECT campaign FROM queue_gauge_measured_before_fix))
+      THEN 'exact gauge, measured before the fix: chunk 8''s engine counted a newcomer before shedding the request its push evicted, so the gauge read capacity + 1 while the queue (admission queued_peak) never passed capacity; fixed in this chunk''s repair, re-measured in row tierr.overload.engine_queued_peak_after_fix; high'
+      WHEN q.component = 'engine' THEN 'exact gauge; high'
       ELSE 'exact gauge of the queue itself; high' END AS confidence, '09-overload.sql' AS source
   FROM (SELECT dir, component, max(value) FILTER (WHERE metric IN ('requests_queued_peak', 'queued_peak')) AS peak,
                max(value) FILTER (WHERE metric IN ('queue_capacity', 'capacity')) AS cap

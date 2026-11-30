@@ -47,8 +47,11 @@ from the earlier chunk's claim.
 
 | Row | Number | Verdict | What it says |
 | --- | --- | --- | --- |
-| `overload.engine.queued_peak` | 257 against queue_capacity 256 (every b5 run) | against | the engine's `requests_queued_peak` passes the capacity by one: a push that evicts the oldest request is counted before the evicted request is answered 53M01; the admission queue's own peak (`overload.admission.queued_peak`) is 256, within it |
-| `tierr.overload.engine_queued_peak` | 33 against 32 (tier R, one run) | against | the same gauge in the short tier R overload test; admission peak 32 of 32 |
+| `overload.engine.queued_peak` | 257 against queue_capacity 256 (every b5 run) | against (measured before the fix) | measured before the repair round fixed chunk 8's ordering fault (`a74be6b`): a push that evicted the oldest request counted the newcomer before the evicted one was shed 53M01, so the gauge read capacity + 1; the queue itself never held more (`overload.admission.queued_peak` 256 of 256). The recorded campaign is kept as measured; no campaign was re-run |
+| `tierr.overload.engine_queued_peak` | 33 against 32 (tier R, one run) | against (measured before the fix) | the same gauge in the short tier R overload test before the fix; admission peak 32 of 32 |
+| `tierr.overload.engine_queued_peak_after_fix` | 32 against 32 (tier R, one run) | no difference | re-measured after the fix: the engine gauge equals the admission queue's peak |
+| `tls.db_leg.not_measured` | none | not measured | the database-leg TLS pair (gateway to Postgres) was not run; every `tls.*` number is the client leg only |
+| `fleet.bench.three_instance_arm.not_measured` | none | not measured | no three-instance benchmark arm was run; the fleet numbers are the carried `fleet.*` rows (chunk 13 and this chunk's tier R), each one run or three tier S seeds |
 | `h2.zipf.off.p50` | 11.99 ms against strict 12.76 ms (floor 0.21 ms, margin 25%) | no difference | coalescing off did not raise the median latency at 12% of calibrated capacity, open loop; off was 6% faster |
 | `h2.zipf.off.p99` | 31.1 ms against strict 34.1 ms (floor 1.3 ms, margin 50%) | no difference | the same for p99 (off 9% faster) |
 | `h2.zipf.relaxed.p50` | 11.91 ms against strict 12.76 ms (margin 10%) | no difference | relaxed 7% below strict, inside the margin |
