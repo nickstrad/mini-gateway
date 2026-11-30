@@ -44,6 +44,8 @@ func profilePlans(t *testing.T) map[string]loadgen.Plan {
 	}
 }
 
+// TestSimpleAndErrorsDigestsAndFingerprintsAreUnchanged proves adding the new
+// benchmark profiles did not alter simple or errors plan digests or fingerprints.
 func TestSimpleAndErrorsDigestsAndFingerprintsAreUnchanged(t *testing.T) {
 	cases := []struct {
 		p           loadgen.Plan
@@ -72,6 +74,8 @@ func hex16(v uint64) string {
 	return string(b)
 }
 
+// TestEveryNewProfileIsValidPureAndStable proves every benchmark profile
+// round-trips its name, produces order-independent operations, and varies its fingerprint with seed.
 func TestEveryNewProfileIsValidPureAndStable(t *testing.T) {
 	for name, p := range profilePlans(t) {
 		if err := p.Validate(); err != nil {
@@ -111,6 +115,8 @@ func TestEveryNewProfileIsValidPureAndStable(t *testing.T) {
 	}
 }
 
+// TestShapeParametersChangeTheFingerprint proves changing any profile-specific
+// shape parameter alters both the plan fingerprint and operation digest.
 func TestShapeParametersChangeTheFingerprint(t *testing.T) {
 	plans := profilePlans(t)
 	z := plans["zipf"]
@@ -135,6 +141,8 @@ func TestShapeParametersChangeTheFingerprint(t *testing.T) {
 	}
 }
 
+// TestFanInAndZipfAreReadsOnlyFromTheDeclaredRelation proves fan-in and zipf
+// emit only SELECT statements targeting the configured relation.
 func TestFanInAndZipfAreReadsOnlyFromTheDeclaredRelation(t *testing.T) {
 	plans := profilePlans(t)
 	for _, name := range []string{"fan-in", "zipf"} {
@@ -152,6 +160,8 @@ func TestFanInAndZipfAreReadsOnlyFromTheDeclaredRelation(t *testing.T) {
 	}
 }
 
+// TestNoisyTenantRatesAreExactOverThePlan proves ProfileNoisy delivers each
+// tenant's exact per-second rate evenly spaced with the expected sleep SQL.
 func TestNoisyTenantRatesAreExactOverThePlan(t *testing.T) {
 	loads := []loadgen.TenantLoad{{Rate: 700, SleepMicros: 5000}, {Rate: 250, SleepMicros: 0}, {Rate: 50, SleepMicros: 10000}}
 	noisy := noisySchedule(t, loads)
@@ -226,6 +236,8 @@ func zipfShareErrors(z *loadgen.ZipfTable, declared int64) []string {
 	return bad
 }
 
+// TestTheZipfTableSharesAreExactAgainstTheDeclaredExponent proves integer
+// Zipf weights match k^-s / sum within 1e-9 and that a mismatched exponent fails the check.
 func TestTheZipfTableSharesAreExactAgainstTheDeclaredExponent(t *testing.T) {
 	for _, milli := range []int64{500, 1000, 1100, 2000} {
 		z := zipfTable(t, milli, 200)
@@ -242,6 +254,8 @@ func TestTheZipfTableSharesAreExactAgainstTheDeclaredExponent(t *testing.T) {
 	}
 }
 
+// TestTheZipfPlanReportsItsShape proves KeyShape matches the Zipf table's
+// hottest-key share and distinguishes skewed plans from uniform reads.
 func TestTheZipfPlanReportsItsShape(t *testing.T) {
 	z := zipfTable(t, 1100, 200)
 	p := loadgen.Plan{Seed: 11, Rate: 1000, DurationNs: 3 * sec, Tenants: 4, Keys: 200, Profile: loadgen.ProfileZipf, Zipf: z}
@@ -262,6 +276,8 @@ func TestTheZipfPlanReportsItsShape(t *testing.T) {
 	}
 }
 
+// TestShapeValidationNamesItsFlag proves invalid profile parameters wrap
+// ErrPlan and identify the offending CLI flag.
 func TestShapeValidationNamesItsFlag(t *testing.T) {
 	plans := profilePlans(t)
 	bad := func(name string, edit func(*loadgen.Plan), flag string) {
@@ -354,6 +370,9 @@ func sendBlockedServer(t *testing.T, tr *loadgen.Tracker, end int64, blockFrom, 
 	return tr.Snapshot()
 }
 
+// TestEveryOpenLoopProfileShowsABlockedSendInLatencyAndNotInLatencyFromSend
+// proves a 1 s send stall appears in intended-time latency (not send-time
+// latency) across all open-loop profiles and that the canary plant catches omission.
 func TestEveryOpenLoopProfileShowsABlockedSendInLatencyAndNotInLatencyFromSend(t *testing.T) {
 	for name, p := range profilePlans(t) {
 		if p.Profile.ClosedLoop() {
@@ -386,6 +405,8 @@ func TestEveryOpenLoopProfileShowsABlockedSendInLatencyAndNotInLatencyFromSend(t
 	}
 }
 
+// TestPerTenantCountsConserveAgainstTheTotalsInEveryProfile proves per-tenant
+// counters sum to global totals and that a dropped tenant send trips ErrConservation.
 func TestPerTenantCountsConserveAgainstTheTotalsInEveryProfile(t *testing.T) {
 	for name, p := range profilePlans(t) {
 		if p.Profile.ClosedLoop() {
@@ -418,6 +439,8 @@ func TestPerTenantCountsConserveAgainstTheTotalsInEveryProfile(t *testing.T) {
 	}
 }
 
+// TestNoisyTenantsGetTheirOwnLabelledRows proves obs publishing exports
+// separate tenant-labelled counters and histograms that sum to the totals.
 func TestNoisyTenantsGetTheirOwnLabelledRows(t *testing.T) {
 	p := profilePlans(t)["noisy"]
 	tr := tracker(t, p, loadgen.TrackerConfig{Conns: 4, MaxOutstanding: 64, UserPrefix: "tenant"})
@@ -447,6 +470,9 @@ func TestNoisyTenantsGetTheirOwnLabelledRows(t *testing.T) {
 	}
 }
 
+// TestTheStormIsClosedLoopAndMeasuresFromTheCycleStart proves ProfileStorm
+// ignores Tick, advances only via StartCycle/DispatchCycle, and measures latency
+// from cycle start while latency_from_send measures only the statement.
 func TestTheStormIsClosedLoopAndMeasuresFromTheCycleStart(t *testing.T) {
 	p := profilePlans(t)["storm"]
 	if !p.Profile.ClosedLoop() || loadgen.ProfileFanIn.ClosedLoop() || loadgen.ProfileSimple.ClosedLoop() {
@@ -505,6 +531,8 @@ func TestTheStormIsClosedLoopAndMeasuresFromTheCycleStart(t *testing.T) {
 	}
 }
 
+// TestZipfTableRefusesWeightsWhoseSumOverflows proves NewZipfTable rejects
+// weight slices whose cumulative sum overflows uint64 while accepting MaxUint64.
 func TestZipfTableRefusesWeightsWhoseSumOverflows(t *testing.T) {
 	for _, w := range [][]uint64{{1 << 63, 1 << 63}, {math.MaxUint64, 1}, {math.MaxUint64, math.MaxUint64, 2}} {
 		z, err := loadgen.NewZipfTable(1100, w)
@@ -520,6 +548,8 @@ func TestZipfTableRefusesWeightsWhoseSumOverflows(t *testing.T) {
 	}
 }
 
+// TestZipfFingerprintCoversTheTableWeights proves two Zipf tables with the
+// same exponent but different weights produce distinct plan fingerprints.
 func TestZipfFingerprintCoversTheTableWeights(t *testing.T) {
 	table := func(w ...uint64) *loadgen.ZipfTable {
 		z, err := loadgen.NewZipfTable(1100, w)
@@ -542,6 +572,8 @@ func TestZipfFingerprintCoversTheTableWeights(t *testing.T) {
 	}
 }
 
+// TestTheStormNeverGivesOneConnectionTwoStatementsInACycle proves failed storm
+// connections count as CouldNotSend instead of redirecting work onto other connections.
 func TestTheStormNeverGivesOneConnectionTwoStatementsInACycle(t *testing.T) {
 	p := profilePlans(t)["storm"]
 	failed := [][]int{{}, {1, 3, 4}, {0, 2, 4, 6}}

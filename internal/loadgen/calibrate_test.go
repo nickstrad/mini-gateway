@@ -48,6 +48,8 @@ func calibrateAgainst(t *testing.T, cfg loadgen.CalibrationConfig, conns int, se
 	}
 }
 
+// TestCalibrationFindsTheServersCapacityWithinOneStep proves the geometric ramp
+// finds a fixed-service-time server's capacity within one step factor below it.
 func TestCalibrationFindsTheServersCapacityWithinOneStep(t *testing.T) {
 	cfg := loadgen.CalibrationConfig{StartRate: 50, FactorPermille: 1250, MaxRate: 100_000, MaxSteps: 30, P99BoundNs: 50 * ms}
 	if err := cfg.Validate(); err != nil {
@@ -75,6 +77,8 @@ func TestCalibrationFindsTheServersCapacityWithinOneStep(t *testing.T) {
 	}
 }
 
+// TestCalibrationStopsAtTheP99BoundAndTheCapacityIsTheHighestValidStep proves
+// p99 rejection, retry handling, max-rate/max-steps caps, and contiguous capacity selection.
 func TestCalibrationStopsAtTheP99BoundAndTheCapacityIsTheHighestValidStep(t *testing.T) {
 	cfg := loadgen.CalibrationConfig{StartRate: 10, FactorPermille: 2000, MaxRate: 100_000, MaxSteps: 30, P99BoundNs: 5 * ms}
 	steps := calibrateAgainst(t, cfg, 4, 8*ms)
@@ -116,6 +120,8 @@ func TestCalibrationStopsAtTheP99BoundAndTheCapacityIsTheHighestValidStep(t *tes
 	}
 }
 
+// TestAStepIsInvalidOnRateLateErrorsAndMissingReplies proves each step-validity
+// rejection reason and CalibrationConfig validation bound triggers at its exact edge.
 func TestAStepIsInvalidOnRateLateErrorsAndMissingReplies(t *testing.T) {
 	cfg := loadgen.CalibrationConfig{StartRate: 10, FactorPermille: 1250, MaxRate: 1000, MaxSteps: 5, P99BoundNs: sec}
 	base := loadgen.Snapshot{Planned: 1000, TargetRate: 100, Intended: 1000, Sent: 1000}

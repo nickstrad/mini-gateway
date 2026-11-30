@@ -5,6 +5,7 @@ import (
 	"fmt"
 )
 
+// Calibration step bounds, default ramp parameters, and validity reason codes.
 const (
 	ValidityPermille       = int64(20)
 	DefaultCalibFactor     = int64(1250)
@@ -23,8 +24,11 @@ const (
 	ReasonConservationFail = "conservation"
 )
 
+// ErrCalibration is wrapped when CalibrationConfig fails validation.
 var ErrCalibration = errors.New("loadgen: invalid calibration")
 
+// CalibrationConfig controls the geometric rate ramp used to find a server's
+// highest valid open-loop throughput under a p99 latency bound.
 type CalibrationConfig struct {
 	StartRate      int64
 	FactorPermille int64
@@ -34,6 +38,7 @@ type CalibrationConfig struct {
 	Retries        int
 }
 
+// Validate checks every calibration ramp bound and names the offending flag on failure.
 func (c CalibrationConfig) Validate() error {
 	switch {
 	case c.StartRate < 1 || c.StartRate > MaxRate:
@@ -52,6 +57,7 @@ func (c CalibrationConfig) Validate() error {
 	return nil
 }
 
+// StepResult summarises one calibration step's counts, latencies, and validity verdict.
 type StepResult struct {
 	Rate           int64
 	Intended       int64
@@ -68,6 +74,9 @@ type StepResult struct {
 	Reason         string
 }
 
+// RateValid checks whether a snapshot conserved its requests, received replies,
+// kept achieved rate within ValidityPermille of TargetRate, and kept late plus
+// unsent requests within ValidityPermille of Intended.
 func RateValid(s Snapshot) (bool, string) {
 	switch {
 	case s.Check() != nil:
@@ -82,6 +91,8 @@ func RateValid(s Snapshot) (bool, string) {
 	return true, ReasonValid
 }
 
+// EvaluateStep grades a single calibration step snapshot against RateValid,
+// the error-rate ceiling (ValidityPermille), and c.P99BoundNs.
 func EvaluateStep(c CalibrationConfig, s Snapshot) StepResult {
 	l := SnapshotLatencies(s.Latency)
 	r := StepResult{Rate: s.TargetRate, Intended: s.Intended, Sent: s.Sent, Late: s.Late, CouldNotSend: s.CouldNotSend,
@@ -98,6 +109,9 @@ func EvaluateStep(c CalibrationConfig, s Snapshot) StepResult {
 	return r
 }
 
+// Next returns the target rate for the next calibration step, retrying a failed
+// rate up to c.Retries times before stopping so a single host hiccup does not
+// cut the ramp short.
 func (c CalibrationConfig) Next(steps []StepResult) (int64, bool) {
 	if len(steps) == 0 {
 		return c.StartRate, true
@@ -127,6 +141,8 @@ func attemptsAt(steps []StepResult) int {
 	return n
 }
 
+// Capacity returns the highest contiguous valid rate before the first rate
+// whose attempts all failed.
 func Capacity(steps []StepResult) int64 {
 	var best int64
 	for i := 0; i < len(steps); {

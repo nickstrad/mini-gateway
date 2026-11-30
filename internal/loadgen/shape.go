@@ -9,6 +9,7 @@ import (
 	"strings"
 )
 
+// Parameter bounds for the benchmark load profiles (Zipf, noisy neighbour, and storm).
 const (
 	MaxZipfKeys       = int64(1 << 20)
 	MinZipfMilli      = int64(1)
@@ -29,11 +30,16 @@ const (
 	noisyFieldsPerArg = 2
 )
 
+// ZipfTable holds a precomputed cumulative integer weight table for drawing
+// Zipf-distributed keys without floating-point arithmetic during plan generation.
 type ZipfTable struct {
 	milli int64
 	cum   []uint64
 }
 
+// NewZipfTable validates and builds a cumulative table from non-increasing,
+// positive integer weights for exponent milli/1000. It rejects zero weights
+// (which occur if extreme tail weights round to 0) and uint64 sum overflow.
 func NewZipfTable(milli int64, weights []uint64) (*ZipfTable, error) {
 	if milli < MinZipfMilli || milli > MaxZipfMilli {
 		return nil, fmt.Errorf("%w: -zipf-exponent %d thousandths (want %d to %d)", ErrPlan, milli, MinZipfMilli, MaxZipfMilli)
@@ -56,12 +62,16 @@ func NewZipfTable(milli int64, weights []uint64) (*ZipfTable, error) {
 	return &ZipfTable{milli: milli, cum: cum}, nil
 }
 
+// Exponent returns the declared Zipf exponent in thousandths (e.g. 1100 for s=1.1).
 func (z *ZipfTable) Exponent() int64 { return z.milli }
 
+// Keys returns the number of keys covered by the table.
 func (z *ZipfTable) Keys() int64 { return int64(len(z.cum)) }
 
+// Total returns the cumulative weight across all keys.
 func (z *ZipfTable) Total() uint64 { return z.cum[len(z.cum)-1] }
 
+// Weight returns the integer weight of 1-based key k, or 0 if out of range.
 func (z *ZipfTable) Weight(k int64) uint64 {
 	if k < 1 || k > z.Keys() {
 		return 0
@@ -88,11 +98,15 @@ func (z *ZipfTable) draw(u uint64) int64 {
 	return int64(sort.Search(len(z.cum), func(i int) bool { return z.cum[i] > r }))
 }
 
+// TenantLoad specifies one tenant's per-second request rate and optional
+// pg_sleep duration in microseconds (0 selects a normal read) for ProfileNoisy.
 type TenantLoad struct {
 	Rate        int64
 	SleepMicros int64
 }
 
+// NoisySchedule maps every slot within a one-second cycle to a tenant so each
+// tenant receives its exact per-second rate spread evenly across the second.
 type NoisySchedule struct {
 	loads []TenantLoad
 	slots []uint16
@@ -100,6 +114,8 @@ type NoisySchedule struct {
 	total int64
 }
 
+// NewNoisySchedule validates per-tenant rates and sleep durations (plus an
+// optional FROM relation for pg_sleep) and builds the interleaved slot table.
 func NewNoisySchedule(loads []TenantLoad, sleepFrom string) (*NoisySchedule, error) {
 	if len(loads) < 1 || len(loads) > MaxNoisyTenants {
 		return nil, fmt.Errorf("%w: -noisy lists %d tenants (want 1 to %d)", ErrPlan, len(loads), MaxNoisyTenants)
@@ -123,6 +139,8 @@ func NewNoisySchedule(loads []TenantLoad, sleepFrom string) (*NoisySchedule, err
 	return &NoisySchedule{loads: slices.Clone(loads), slots: interleave(loads, total), from: sleepFrom, total: total}, nil
 }
 
+// interleave uses smooth weighted round-robin so every tenant hits its exact
+// per-second rate without bunching its operations together.
 func interleave(loads []TenantLoad, total int64) []uint16 {
 	slots := make([]uint16, total)
 	current := make([]int64, len(loads))
@@ -140,6 +158,8 @@ func interleave(loads []TenantLoad, total int64) []uint16 {
 	return slots
 }
 
+// ParseNoisy parses a comma-separated list of "rate:sleep-microseconds" entries
+// from the -noisy flag.
 func ParseNoisy(spec string) ([]TenantLoad, error) {
 	var out []TenantLoad
 	for _, part := range strings.Split(spec, shapeListSep) {
@@ -157,10 +177,13 @@ func ParseNoisy(spec string) ([]TenantLoad, error) {
 	return out, nil
 }
 
+// Loads returns a defensive copy of the per-tenant load specifications.
 func (n *NoisySchedule) Loads() []TenantLoad { return slices.Clone(n.loads) }
 
+// Total returns the combined per-second request rate across all tenants.
 func (n *NoisySchedule) Total() int64 { return n.total }
 
+// String formats the schedule in the canonical -noisy syntax for plan fingerprints and output.
 func (n *NoisySchedule) String() string {
 	parts := make([]string, len(n.loads))
 	for i, l := range n.loads {
@@ -173,12 +196,16 @@ func (n *NoisySchedule) String() string {
 	return s
 }
 
+// StormShape configures the closed-loop connection-storm profile: Conns clients
+// reconnect together Cycles times, paced at PeriodNs per cycle.
 type StormShape struct {
 	Conns    int
 	Cycles   int64
 	PeriodNs int64
 }
 
+// StormRate computes the nominal per-second rate (Conns / Period) used to
+// populate Plan.Rate for a storm plan.
 func StormRate(s StormShape) int64 {
 	return max(1, int64(s.Conns)*NsPerSecond/max(s.PeriodNs, 1))
 }
@@ -322,6 +349,7 @@ func (p Plan) shapeFingerprint() string {
 	return b.String()
 }
 
+// KeyShape summarises the key-popularity skew realised by a Plan.
 type KeyShape struct {
 	Ops          int64
 	KeysUsed     int64
@@ -330,8 +358,10 @@ type KeyShape struct {
 	Top10Count   int64
 }
 
+// HottestPPM returns the share of operations targeting the hottest key in parts per million.
 func (k KeyShape) HottestPPM() int64 { return ratePPM(k.HottestCount, k.Ops) }
 
+// Top10PPM returns the combined share of the ten hottest keys in parts per million.
 func (k KeyShape) Top10PPM() int64 { return ratePPM(k.Top10Count, k.Ops) }
 
 func ratePPM(n, of int64) int64 {
@@ -341,6 +371,7 @@ func ratePPM(n, of int64) int64 {
 	return n * shareScale / of
 }
 
+// KeyShape scans the plan's key draws to report distinct keys hit and top-key concentration.
 func (p Plan) KeyShape() KeyShape {
 	if p.Keys > MaxZipfKeys {
 		return KeyShape{}
@@ -349,6 +380,7 @@ func (p Plan) KeyShape() KeyShape {
 	out := KeyShape{Ops: p.Count()}
 	for i := int64(0); i < out.Ops; i++ {
 		d := p.stream(i)
+		// Advance past the tenant draw so drawKey sees the exact same PRNG step as Plan.Op.
 		d.below(int64(p.Tenants))
 		counts[p.drawKey(&d)]++
 	}

@@ -71,7 +71,8 @@ type TrackerConfig struct {
 // Plant selects an optional test-only defect injected into Tracker to verify open-loop checks.
 type Plant uint8
 
-// Plant values; PlantSlowSchedule turns the tracker closed-loop for canary tests only.
+// Plant values; each injects a single test-only defect so open-loop and
+// per-tenant conservation checks can be proved to fail when broken.
 const (
 	PlantNone Plant = iota
 	PlantSlowSchedule
@@ -79,6 +80,7 @@ const (
 	PlantTenantSentDropped
 )
 
+// DefaultUserPrefix is the tenant login prefix used when TrackerConfig.UserPrefix is empty.
 const DefaultUserPrefix = "t"
 
 type slot struct {
@@ -141,6 +143,8 @@ type Snapshot struct {
 	Cycles          int64
 }
 
+// TenantSnapshot holds one tenant's request counters and latency histograms at
+// the moment Snapshot was taken.
 type TenantSnapshot struct {
 	Name            string
 	Intended        int64
@@ -151,6 +155,7 @@ type TenantSnapshot struct {
 	LatencyFromSend obs.HistogramSnapshot
 }
 
+// CompletedTotal returns the sum of completed requests for this tenant across all outcomes.
 func (t TenantSnapshot) CompletedTotal() int64 {
 	var n int64
 	for _, v := range t.Completed {
@@ -473,8 +478,12 @@ func (t *Tracker) intendedAt(i, now int64) int64 {
 		return now
 	}
 	if t.plan.Profile.ClosedLoop() {
+		// Closed-loop storm latency is measured from the cycle's actual start
+		// (covering reconnect, TLS, login, and the single statement).
 		return t.cycleAt
 	}
+	// Open-loop sends are timed against the scheduled slot, not the previous
+	// reply, so any server stall shows up in latency rather than slowing the schedule.
 	return t.plan.At(i)
 }
 

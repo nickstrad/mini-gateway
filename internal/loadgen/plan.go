@@ -54,7 +54,7 @@ const (
 	profileCount
 )
 
-// String returns the CLI name of the profile ("simple" or "errors").
+// String returns the CLI name of the profile.
 func (p Profile) String() string {
 	switch p {
 	case ProfileErrors:
@@ -71,6 +71,8 @@ func (p Profile) String() string {
 	return "simple"
 }
 
+// ClosedLoop reports whether p drives its next cycle from completion of the
+// previous one rather than from a fixed open-loop arrival schedule.
 func (p Profile) ClosedLoop() bool { return p == ProfileStorm }
 
 // ParseProfile parses a profile flag value; the empty string defaults to ProfileSimple.

@@ -75,6 +75,8 @@ func (s Snapshot) checkTenants() error {
 	return errors.Join(errs...)
 }
 
+// StartCycle records the actual start timestamp of the next closed-loop storm
+// cycle and returns false once all planned cycles have been dispatched or stopped.
 func (t *Tracker) StartCycle(now int64) bool {
 	if !t.plan.Profile.ClosedLoop() || t.Done() {
 		return false
@@ -83,6 +85,8 @@ func (t *Tracker) StartCycle(now int64) bool {
 	return true
 }
 
+// DispatchCycle intends one cycle's worth of storm operations (one per
+// connection), timestamped at the preceding StartCycle call.
 func (t *Tracker) DispatchCycle(out []Dispatch) []Dispatch {
 	if !t.plan.Profile.ClosedLoop() || t.Done() {
 		return out
@@ -96,6 +100,10 @@ func (t *Tracker) connFor(op Op) (int, bool) {
 	if !t.plan.Profile.ClosedLoop() {
 		return t.choose(op.Tenant)
 	}
+	// Each storm cycle sends at most one statement per connection on its fixed
+	// slot (op.Index % conns). If that connection failed to reconnect or still
+	// holds an earlier statement, the op counts as CouldNotSend rather than
+	// spilling onto another connection.
 	c := int(op.Index % int64(len(t.conns)))
 	if cs := &t.conns[c]; !cs.up || cs.outstanding() > 0 {
 		return 0, false
