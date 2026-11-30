@@ -263,6 +263,7 @@ func (s *Shell) closeWithStop(stop context.Context) error {
 			live = append(live, c)
 		}
 		s.mu.Unlock()
+		// Store closeStop before closing s.stop so engineExit sees it in closeObs.
 		s.closeStop = stop
 		close(s.stop)
 		_ = s.cfg.Listener.Close()

@@ -32,6 +32,8 @@ func CapacityRows() []proxy.CapacityRow {
 	}
 }
 
+// TimeoutRows returns the OTLP push, backoff, and shutdown wait rows appended
+// to proxy.TimeoutRows when generating docs/timeout-budget.md.
 func TimeoutRows() []proxy.TimeoutRow {
 	iv := 10 * time.Second
 	return []proxy.TimeoutRow{

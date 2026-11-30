@@ -67,6 +67,8 @@ func otlpShell(t *testing.T, rec *receiver, endpoint bool) *Shell {
 
 func publishedSeq(s *Shell) int64 { return s.pub.Load().seq }
 
+// TestPublishingKeepsItsCadenceWhileTheReceiverHangs proves that a hanging OTLP
+// receiver does not slow periodic publishing and adds only one runner goroutine.
 func TestPublishingKeepsItsCadenceWhileTheReceiverHangs(t *testing.T) {
 	seqs := map[bool]int64{}
 	for _, on := range []bool{false, true} {
@@ -97,6 +99,8 @@ func TestPublishingKeepsItsCadenceWhileTheReceiverHangs(t *testing.T) {
 	}
 }
 
+// TestTheShellPushesTheFinalSnapshotLast proves that shell shutdown queues and
+// delivers the final publish carrying the final obs.publishes count, then stops.
 func TestTheShellPushesTheFinalSnapshotLast(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rec := &receiver{}
@@ -122,6 +126,9 @@ func TestTheShellPushesTheFinalSnapshotLast(t *testing.T) {
 	})
 }
 
+// TestShellCloseBoundsAHangingFinalPush proves that Close finishes within
+// otlp.FinalPushBound with empty queue and zero in-flight pushes when the
+// receiver hangs.
 func TestShellCloseBoundsAHangingFinalPush(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rec := &receiver{hang: true}
@@ -139,6 +146,8 @@ func TestShellCloseBoundsAHangingFinalPush(t *testing.T) {
 	})
 }
 
+// TestASecondSignalEndsTheFinalPushAtOnce proves that cancelling the shutdown
+// stop context immediately aborts a hanging final push and stops all goroutines.
 func TestASecondSignalEndsTheFinalPushAtOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rec := &receiver{hang: true}
@@ -160,6 +169,8 @@ func TestASecondSignalEndsTheFinalPushAtOnce(t *testing.T) {
 	})
 }
 
+// TestCloseBeforeStartClosesTheAdapter proves that closing a Shell before Start
+// still closes the attached OTLP adapter cleanly.
 func TestCloseBeforeStartClosesTheAdapter(t *testing.T) {
 	cfg := testConfig(newPipeListener())
 	cfg.Obs.OTLPEndpoint = "http://127.0.0.1:1/v1/metrics"
@@ -176,6 +187,8 @@ func TestCloseBeforeStartClosesTheAdapter(t *testing.T) {
 	}
 }
 
+// TestTheAdapterIsAttachedOnlyWithAnEndpoint proves that the OTLP adapter is
+// attached and reports a non-zero obs.otlp_interval only when OTLPEndpoint is set.
 func TestTheAdapterIsAttachedOnlyWithAnEndpoint(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		for _, on := range []bool{false, true} {
@@ -266,6 +279,9 @@ func a1Check(control, otlp a1Result) error {
 	return nil
 }
 
+// TestAClientStatementAndThePublishesKeepTheirTimeWhileTheReceiverHangs proves
+// that client replies and publish cadence match the control arm even when the
+// OTLP receiver accepts connections and never responds.
 func TestAClientStatementAndThePublishesKeepTheirTimeWhileTheReceiverHangs(t *testing.T) {
 	control := a1Run(t, false)
 	hanging := a1Run(t, true)
@@ -275,6 +291,9 @@ func TestAClientStatementAndThePublishesKeepTheirTimeWhileTheReceiverHangs(t *te
 	}
 }
 
+// TestTheSyncSendPlantMakesTheStatementLateAndStallsPublishing proves that
+// sending OTLP synchronously on the engine goroutine stalls publishing and
+// makes client statements fail the timing check.
 func TestTheSyncSendPlantMakesTheStatementLateAndStallsPublishing(t *testing.T) {
 	control := a1Run(t, false)
 	defer setOTLPSyncSend()()

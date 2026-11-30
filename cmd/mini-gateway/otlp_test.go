@@ -13,6 +13,8 @@ const otlpConfig = `{
   "obs": {"otlp": {"endpoint": "http://127.0.0.1:4318/v1/metrics", "interval": "3s"}}
 }`
 
+// TestShellConfigCarriesTheOTLPKeys proves that shellConfig forwards
+// obs.otlp.endpoint and obs.otlp.interval when set and leaves both zero when unset.
 func TestShellConfigCarriesTheOTLPKeys(t *testing.T) {
 	f, err := config.Parse([]byte(otlpConfig))
 	if err != nil {

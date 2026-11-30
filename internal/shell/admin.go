@@ -49,6 +49,8 @@ func (s *Shell) wireObs() error {
 		}
 	}
 	s.json = jsonstats.New(nil)
+	// Share one promtext.Config between both adapters so tenant folding and
+	// histogram bounds match across Prometheus scrape and OTLP push routes.
 	labels := promtext.Config{}
 	s.prom = promtext.New(s.collector.Registry(), nil, labels)
 	adapters := []obs.Adapter{s.json, s.prom}
@@ -92,6 +94,8 @@ func (s *Shell) CSVRunDir() string {
 
 func (s *Shell) closeObs() error {
 	var errs []error
+	// Close CSV before OTLP so the final CSV flush finishes even if a second
+	// signal aborts the final OTLP push.
 	if s.csv != nil {
 		errs = append(errs, s.csv.Close())
 	}
