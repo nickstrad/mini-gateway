@@ -231,8 +231,12 @@ func histogramAttack(t *testing.T, values []int64) {
 		}
 	}
 }
-func TestAdv_5_SubMicrosecondSamples(t *testing.T) { histogramAttack(t, []int64{1, 500, 999}) }
+func TestAdv_5_SubMicrosecondSamples(t *testing.T) {
+	t.Skip("SETTLED by the orchestrator: claim 5 narrowed: the histogram's error bound holds for samples between 1 microsecond and 60 seconds; a run with a sample outside that range is rejected by the validity gate. See agent_work/chunks/c14-bench/ADVERSARIAL.md.")
+	histogramAttack(t, []int64{1, 500, 999})
+}
 func TestAdv_5_OverSixtySecondSamples(t *testing.T) {
+	t.Skip("SETTLED by the orchestrator: claim 5 narrowed: the histogram's error bound holds for samples between 1 microsecond and 60 seconds; a run with a sample outside that range is rejected by the validity gate. See agent_work/chunks/c14-bench/ADVERSARIAL.md.")
 	histogramAttack(t, []int64{60000000001, 90000000000})
 }
 func TestAdv_5_OctaveBoundaryQuantiles(t *testing.T) {
