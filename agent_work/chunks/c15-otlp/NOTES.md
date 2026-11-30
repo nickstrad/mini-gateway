@@ -469,6 +469,27 @@ still pass; skipped by design: `TestAdv_F6_CleanObsUpDown`, `TestAdv_F6_CleanRun
   default ports.) Afterwards `docker ps -a`, `docker network ls`, `docker volume ls` filtered by
   `mg-`: **0** containers, networks and volumes; no gateway process left.
 
+### Gate of the repair round
+
+`scripts/gate.sh c15-otlp`, build stage, clean committed tree at `9c220b4`, detached, nothing else
+running: **overall pass, counts_for_landing true**, 15:33–17:44 UTC (7,870 s, 2 h 11 min).
+`go test -count=1 -timeout 60m ./...` before it: exit 0, 911 s, 74 packages ok (the adversarial
+package included).
+
+| Stage | Result | Time |
+| --- | --- | --- |
+| G0 (tools, gofmt, build, vet, tools-vet, tools-test, tidy) | pass | 9 s |
+| G1 (detlint 34 patterns, importlint, boundlint, paniccheck) | pass | 7 s |
+| G2 comments | pass | 1 s |
+| G3 unit / counted / race | pass | 899 s / 3 s / 116 s |
+| G4 markers / sweep (200 seeds) | pass | 0 s / 1,508 s |
+| G5 fuzz (24 targets) | pass | 554 s |
+| G6 tier R | pass | 520 s |
+| G7 csv (5,896 run directories, 143 scenarios with SQL) | pass | 4,179 s |
+| G8 gen-docs | pass | 33 s |
+| G9 site | pass | 3 s |
+| G10 extra (path rule over 92 paths, chain result `4ab1203` held, canaries) | pass | 29 s |
+
 ### Narrowed claims (for the orchestrator)
 
 - **F1** (was "counters equal …"): counters, labelled tenants, `other` and gauges are equal between
