@@ -5,10 +5,3 @@
 │ oracle input present                                                                                 │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────┘
 Invalid Input Error: inspector error or unchecked catalog
-┌──────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ CASE  WHEN ((count_star() = 0)) THEN ("error"('empty oracle input')) ELSE 'oracle input present' END │
-│                                               varchar                                                │
-├──────────────────────────────────────────────────────────────────────────────────────────────────────┤
-│ oracle input present                                                                                 │
-└──────────────────────────────────────────────────────────────────────────────────────────────────────┘
-Invalid Input Error: inspector error or unchecked catalog
