@@ -280,6 +280,9 @@ func value(rows []flushRow, seq int64, metric, reason string) (int64, bool) {
 	return 0, false
 }
 
+// TestObsChain drives the end-to-end gateway -> Collector -> Prometheus chain
+// under single-instance outage/pause faults and a three-instance fleet,
+// comparing Prometheus against the final CSV flushes and writing ChainResult.
 func TestObsChain(t *testing.T) {
 	e := chainEnvFrom(t)
 	started := time.Now()

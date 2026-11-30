@@ -252,6 +252,9 @@ func runOTLPArm(t *testing.T, env *RealEnv, b otlpBehaviour) otlpArm {
 	return a
 }
 
+// TestTierROTLPCollectorFaultsLeaveTheDataPathAlone proves against real gateway
+// and Postgres processes that refused, 503, hanging, and stalled-body OTLP
+// receivers leave client query goodput and conservation unchanged.
 func TestTierROTLPCollectorFaultsLeaveTheDataPathAlone(t *testing.T) {
 	env := tierR(t)
 	control := runOTLPArm(t, env, otlpNone)
@@ -304,6 +307,9 @@ func TestTierROTLPCollectorFaultsLeaveTheDataPathAlone(t *testing.T) {
 	}
 }
 
+// TestTierROTLPSecondSignalEndsAHangingFinalPush proves on a real gateway
+// process that a second SIGTERM aborts a hanging final OTLP push before
+// FinalPushBound while preserving the completed CSV flush.
 func TestTierROTLPSecondSignalEndsAHangingFinalPush(t *testing.T) {
 	env := tierR(t)
 	rec, endpoint := startOTLPReceiver(t, otlpNeverAnswers)

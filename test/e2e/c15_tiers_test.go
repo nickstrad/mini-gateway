@@ -184,6 +184,9 @@ func nonObs(s obs.InstanceSnapshot) obs.InstanceSnapshot {
 
 var tierSSeeds = []int64{1, 2, 3, 4, 5}
 
+// TestOTLPLeavesTheSimulatedDataPathUntouched proves across five seeds and
+// eight scripted receiver behaviours that attaching the OTLP core produces
+// identical simulation digests and non-obs final snapshots as the control run.
 func TestOTLPLeavesTheSimulatedDataPathUntouched(t *testing.T) {
 	if testing.Short() {
 		t.Skip("tier S data-path comparison: 5 seeds x 9 runs")
@@ -269,6 +272,8 @@ func increasingSeqs(s []int64) bool {
 	return true
 }
 
+// TestChargingTheReceiverDelayToTheEngineChangesTheDigests proves that tracing
+// OTLP receiver activity into the simulation kernel alters its digests.
 func TestChargingTheReceiverDelayToTheEngineChangesTheDigests(t *testing.T) {
 	sc := simScripts()[len(simScripts())-1]
 	base := runTierS(t, 1, nil, false)

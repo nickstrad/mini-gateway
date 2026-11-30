@@ -28,6 +28,8 @@ func chainFixtureSnapshot(t *testing.T, instance string) (obs.InstanceSnapshot, 
 	return s, reg
 }
 
+// TestRecordObsChainCSV regenerates the CSV fixture runs under
+// testdata/obs-chain/csv when -record-obs-chain-csv is passed.
 func TestRecordObsChainCSV(t *testing.T) {
 	if !*recordChainCSV {
 		t.Skip("records the fixture CSV runs only with -record-obs-chain-csv")
@@ -108,6 +110,8 @@ func failedNames(cs []ChainCheck) []string {
 	return out
 }
 
+// TestTheChainComparatorPassesOnTheRecordedRun proves that CompareChain passes
+// all checks on the recorded single-instance CSV and Prometheus fixture.
 func TestTheChainComparatorPassesOnTheRecordedRun(t *testing.T) {
 	cs := CompareChain(fixtureInput(t))
 	if f := failing(cs); len(f) != 0 {
@@ -141,6 +145,9 @@ func mutate(samples []PromSample, f func(s *PromSample) bool) []PromSample {
 	return out
 }
 
+// TestEveryChainRuleFailsOnAMutation proves that each comparator check fails
+// closed on value mismatches, missing or extra series, undeclared labels,
+// nonzero or orphan _sum series, wrong instances, and values beyond 2^53.
 func TestEveryChainRuleFailsOnAMutation(t *testing.T) {
 	cases := []struct {
 		name string
@@ -296,6 +303,9 @@ func fleetInput(t *testing.T, sum, maxs []PromSample, instances []string) ChainI
 	return ChainInput{Registry: reg, Instance: "fleet", TenantMax: 4, Prom: prom, CSV: merged, Fleet: true, Labelled: LabelledTenants(recordedProm(t, "instance.json"))}
 }
 
+// TestTheFleetMergeAgreesAndFailsOnMutations proves that fleet-level PromQL
+// sum/max aggregation matches obs.Merge across three instances and catches
+// missing instances or wrong merge rules.
 func TestTheFleetMergeAgreesAndFailsOnMutations(t *testing.T) {
 	sum, maxs := recordedProm(t, "fleet-sum.json"), recordedProm(t, "fleet-max.json")
 	if f := failing(CompareChain(fleetInput(t, sum, maxs, chainFixtureInstances))); len(f) != 0 {
@@ -324,6 +334,8 @@ func TestTheFleetMergeAgreesAndFailsOnMutations(t *testing.T) {
 	}
 }
 
+// TestTheChainSQLGivesTheReaderRows proves that the DuckDB SQL queries under
+// test/analysis/obs-chain/sql produce the exact rows read by csvflush.Read.
 func TestTheChainSQLGivesTheReaderRows(t *testing.T) {
 	duck := DuckDBPath()
 	if _, err := exec.LookPath(duck); err != nil {
@@ -364,6 +376,8 @@ func sameRows[T any](a, b []T) bool {
 	return slices.Equal(ka, kb) && len(a) > 0
 }
 
+// TestParsePromVectorRefusesNonVectors proves that ParsePromVector rejects
+// error responses, non-vector result types, and malformed JSON.
 func TestParsePromVectorRefusesNonVectors(t *testing.T) {
 	for _, b := range [][]byte{[]byte(`{"status":"error"}`), []byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`), []byte(`x`)} {
 		if _, err := ParsePromVector(b); err == nil {

@@ -14,12 +14,16 @@ import (
 	"time"
 )
 
+// Schema constants and timeouts for the observability chain verification harness.
 const (
-	ChainResultSchema  = "mini-gateway/obs-chain-result"
+	// ChainResultSchema is the JSON schema identifier written into chain result files.
+	ChainResultSchema = "mini-gateway/obs-chain-result"
+	// ChainResultVersion is the schema version of ChainResult.
 	ChainResultVersion = 1
 	chainHTTPTimeout   = 5 * time.Second
 )
 
+// DuckDBPath locates the DuckDB CLI binary from DUCKDB, PATH, or the local install path.
 func DuckDBPath() string {
 	if p := os.Getenv("DUCKDB"); p != "" {
 		return p
@@ -46,6 +50,8 @@ func quoteList(paths []string) string {
 	return "[" + strings.Join(q, ", ") + "]"
 }
 
+// ChainSQL runs the named SQL query under test/analysis/obs-chain/sql against
+// the CSV files in runDirs via DuckDB and decodes the JSON rows into T.
 func ChainSQL[T any](duck, file string, runDirs ...string) ([]T, error) {
 	dir, err := chainSQLDir()
 	if err != nil {
@@ -89,6 +95,8 @@ func ChainSQL[T any](duck, file string, runDirs ...string) ([]T, error) {
 	return rows, nil
 }
 
+// PromQuery executes an instant PromQL query against base/api/v1/query and
+// returns the parsed vector samples.
 func PromQuery(base, query string) ([]PromSample, error) {
 	c := http.Client{Timeout: chainHTTPTimeout}
 	resp, err := c.PostForm(strings.TrimSuffix(base, "/")+"/api/v1/query", url.Values{"query": {query}})
@@ -106,11 +114,14 @@ func PromQuery(base, query string) ([]PromSample, error) {
 	return ParsePromVector(b)
 }
 
+// ChainImages records the container image references and resolved digests used
+// in an observability chain run.
 type ChainImages struct {
 	Refs    []string `json:"refs"`
 	Digests []string `json:"digests"`
 }
 
+// ChainResult is the machine-readable report written by TestObsChain.
 type ChainResult struct {
 	Schema          string            `json:"schema"`
 	Version         int               `json:"version"`
@@ -130,6 +141,8 @@ type ChainResult struct {
 	Checks          []ChainCheck      `json:"checks"`
 }
 
+// LoadAverage returns the 1-, 5-, and 15-minute load averages from /proc/loadavg,
+// or "" if unavailable.
 func LoadAverage() string {
 	b, err := os.ReadFile("/proc/loadavg")
 	if err != nil {

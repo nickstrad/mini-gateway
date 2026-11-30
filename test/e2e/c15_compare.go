@@ -12,26 +12,37 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs/promtext"
 )
 
+// Constants shared by the Prometheus-vs-CSV chain comparator.
 const (
+	// ChainFamilyLabel is the temporary label used in FleetQuery to preserve __name__ across PromQL aggregations.
 	ChainFamilyLabel = "mg_family"
-	ChainJob         = "mini-gateway"
+	// ChainJob is the expected Prometheus job label set by the Collector's service.name conversion.
+	ChainJob = "mini-gateway"
+	// ChainSumSuffix identifies histogram _sum series synthesized by the Collector.
 	ChainSumSuffix   = "_sum"
 	chainOtherTenant = promtext.OtherTenant
-	ChainExactLimit  = 1 << 53
+	// ChainExactLimit is 2^53, the largest integer magnitude representable exactly in a float64 Prometheus sample.
+	ChainExactLimit = 1 << 53
 )
 
+// FleetQuery builds a PromQL aggregation query (sum or max) across instances
+// that preserves each metric's __name__ in ChainFamilyLabel.
 func FleetQuery(agg, instances string) string {
 	return agg + ` without (instance, service_instance_id) (label_replace({__name__=~"mg_.+",instance=~"` + instances + `"}, "` + ChainFamilyLabel + `", "$1", "__name__", "(.+)"))`
 }
 
+// ChainCollectorLabels lists labels added by the OTLP Collector and Prometheus
+// beyond the gateway's promtext label set.
 var ChainCollectorLabels = []string{"job", "instance", "otel_scope_name", "otel_scope_version", "otel_scope_schema_url", "service_name", "service_instance_id"}
 
+// PromSample is one decoded sample from a Prometheus instant vector response.
 type PromSample struct {
 	Name   string
 	Labels map[string]string
 	Value  float64
 }
 
+// ChainCheck records the outcome of one comparator assertion in a ChainResult.
 type ChainCheck struct {
 	Name     string   `json:"name"`
 	Claim    string   `json:"claim"`
@@ -42,8 +53,10 @@ type ChainCheck struct {
 	Problems []string `json:"problems,omitempty"`
 }
 
+// Pass reports whether c passed without problems.
 func (c ChainCheck) Pass() bool { return c.Verdict == "pass" }
 
+// ParsePromVector decodes a Prometheus /api/v1/query JSON vector response into PromSamples.
 func ParsePromVector(b []byte) ([]PromSample, error) {
 	var r struct {
 		Status string `json:"status"`
@@ -134,6 +147,8 @@ func foldTenant(t string, labelled map[string]bool) string {
 	return chainOtherTenant
 }
 
+// ChainExpected projects a raw CSV snapshot into the Prometheus series expected
+// after folding unlabelled tenants into "other" and rebucketing histograms.
 func ChainExpected(reg *obs.Registry, s obs.InstanceSnapshot, labelled map[string]bool) (map[string]expectedSeries, error) {
 	out := map[string]expectedSeries{}
 	add := func(key string, k obs.Kind, v int64, rule obs.MergeRule) {
@@ -206,6 +221,8 @@ func normLe(v string) (string, error) {
 	return strconv.FormatInt(int64(f), 10), nil
 }
 
+// LabelledTenants returns the set of non-"other" tenant labels present on mg_
+// series in samples.
 func LabelledTenants(samples []PromSample) map[string]bool {
 	out := map[string]bool{}
 	for _, s := range samples {
@@ -319,6 +336,8 @@ func stripCollector(reg *obs.Registry, samples []PromSample, instance string, fl
 	return p
 }
 
+// ChainInput supplies the Prometheus samples and CSV ground truth for one
+// instance or fleet comparison in CompareChain.
 type ChainInput struct {
 	Registry  *obs.Registry
 	Instance  string
@@ -329,6 +348,9 @@ type ChainInput struct {
 	Labelled  map[string]bool
 }
 
+// CompareChain compares Prometheus samples against the CSV flush for counters,
+// gauges, histograms, tenant folding, and series membership. Values beyond 2^53
+// fail closed because float64 Prometheus samples lose integer precision there.
 func CompareChain(in ChainInput) []ChainCheck {
 	scope := in.Instance
 	p := stripCollector(in.Registry, in.Prom, in.Instance, in.Fleet)
@@ -442,6 +464,8 @@ func CompareChain(in ChainInput) []ChainCheck {
 	}
 	slices.Sort(extra)
 	join.Problems = append(join.Problems, extra...)
+	// The adapter omits histogram sums; the Collector synthesizes a zero _sum
+	// series per histogram, so accept _sum only when value == 0 beside its _count.
 	for _, s := range p.sums {
 		count := seriesKey(strings.TrimSuffix(s.name, ChainSumSuffix)+"_count", s.labels)
 		if _, ok := p.values[count]; !ok {
@@ -477,6 +501,8 @@ func verdict(c ChainCheck) ChainCheck {
 	return c
 }
 
+// FleetProm combines sum-aggregated and max-aggregated PromQL results by
+// selecting each metric family according to its registry MergeRule.
 func FleetProm(reg *obs.Registry, sum, maxs []PromSample) ([]PromSample, error) {
 	var out []PromSample
 	for _, s := range sum {
@@ -513,6 +539,8 @@ func familyRule(reg *obs.Registry, name string) (obs.MergeRule, error) {
 	return 0, fmt.Errorf("family %s is not declared", name)
 }
 
+// SnapshotFromRows reconstructs an obs.InstanceSnapshot for instance from
+// DuckDB-exported metric and histogram CSV rows.
 func SnapshotFromRows(instance string, metrics []ChainMetricRow, hists []ChainHistRow) obs.InstanceSnapshot {
 	s := obs.InstanceSnapshot{Instance: instance}
 	for _, m := range metrics {
@@ -539,12 +567,14 @@ func SnapshotFromRows(instance string, metrics []ChainMetricRow, hists []ChainHi
 			idx[key] = i
 			s.Hists = append(s.Hists, obs.HistPoint{Component: h.Component, Metric: h.Metric, Labels: l, Unit: obs.Unit(h.Unit)})
 		}
+		// CSV stores half-open [bucket_lo, bucket_hi) bounds; obs.Bucket.Hi is inclusive.
 		s.Hists[i].Buckets = append(s.Hists[i].Buckets, obs.Bucket{Lo: h.BucketLo, Hi: h.BucketHi - 1, Count: h.Count})
 	}
 	s.Sort()
 	return s
 }
 
+// ChainMetricRow mirrors one row returned by the obs-chain DuckDB metrics query.
 type ChainMetricRow struct {
 	Instance  string `json:"instance"`
 	Component string `json:"component"`
@@ -557,6 +587,7 @@ type ChainMetricRow struct {
 	Value     int64  `json:"value"`
 }
 
+// ChainHistRow mirrors one row returned by the obs-chain DuckDB histograms query.
 type ChainHistRow struct {
 	Instance  string `json:"instance"`
 	Component string `json:"component"`
