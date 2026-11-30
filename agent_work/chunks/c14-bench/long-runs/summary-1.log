@@ -1,0 +1,20 @@
+== tierr start 2026-11-29T21:26:44Z load 1.84 2.28 5.23 disk 57G
+== tierr end 2026-11-29T21:37:21Z rc 1 duration 637 s load 1.48 1.94 3.58
+== L3-race start 2026-11-29T21:37:21Z load 1.48 1.94 3.58 disk 56G
+== L3-race end 2026-11-29T21:45:24Z rc 1 duration 483 s load 1.89 2.38 3.31
+== L2-fuzz start 2026-11-29T21:45:24Z load 1.89 2.38 3.31 disk 56G
+== L2-fuzz end 2026-11-29T22:10:50Z rc 0 duration 1526 s load 5.76 5.60 5.15
+== L1-sweep start 2026-11-29T22:10:50Z load 5.76 5.60 5.15 disk 56G
+== L1-sweep end 2026-11-29T22:34:43Z rc 0 duration 1433 s load 3.61 3.93 4.16
+== L1-csv start 2026-11-29T22:34:43Z load 3.61 3.93 4.16 disk 50G
+== L1-csv end 2026-11-29T23:42:08Z rc 1 duration 4045 s load 1.38 1.65 1.84
+== L4-soak start 2026-11-29T23:42:12Z load 1.38 1.65 1.84 disk 56G
+== L4-soak end 2026-11-30T00:11:08Z rc 1 duration 1736 s load 2.27 2.78 3.27
+clean clone at 78cfdfbb713a8422567f4ec839b4143f22ff7b67
+== make-test start 2026-11-30T00:11:09Z load 2.16 2.75 3.26 disk 54G
+== make-test end 2026-11-30T00:17:52Z rc 2 duration 403 s load 5.17 7.54 5.61
+== make-bench start 2026-11-30T00:17:52Z load 5.17 7.54 5.61 disk 54G
+== make-bench end 2026-11-30T00:38:21Z rc 2 duration 1229 s load 2.30 3.59 4.48
+== make-chaos start 2026-11-30T00:38:21Z load 2.30 3.59 4.48 disk 54G
+== make-chaos end 2026-11-30T01:33:45Z rc 2 duration 3324 s load 1.53 1.88 1.86
+ALLDONE

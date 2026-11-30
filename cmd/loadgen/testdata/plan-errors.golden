@@ -1,0 +1,22 @@
+plan: seed 7 profile errors rate 1000/s, 3000 operations planned; first 20:
+0	at 0ns	tenant 1	missing-relation	SELECT v FROM mg_load_missing WHERE k = 'k75'
+1	at 1.0ms	tenant 3	division-by-zero	SELECT 1 / 0
+2	at 2.0ms	tenant 2	division-by-zero	SELECT 1 / 0
+3	at 3.0ms	tenant 4	write	UPDATE kv SET v = 'f64922d1ddba007000961786e54a06b9532cea78df0accbedc646420a9941d' WHERE k = 'k47'
+4	at 4.0ms	tenant 1	read	SELECT v FROM kv WHERE k = 'k49'
+5	at 5.0ms	tenant 2	proxy-refusal	LISTEN mg_load
+6	at 6.0ms	tenant 3	missing-relation	SELECT v FROM mg_load_missing WHERE k = 'k4'
+7	at 7.0ms	tenant 2	read	SELECT v FROM kv WHERE k = 'k95'
+8	at 8.0ms	tenant 1	read	SELECT v FROM kv WHERE k = 'k44'
+9	at 9.0ms	tenant 3	read	SELECT v FROM kv WHERE k = 'k87'
+10	at 10.0ms	tenant 3	read	SELECT v FROM kv WHERE k = 'k4'
+11	at 11.0ms	tenant 4	read	SELECT v FROM kv WHERE k = 'k3'
+12	at 12.0ms	tenant 0	read	SELECT v FROM kv WHERE k = 'k83'
+13	at 13.0ms	tenant 3	division-by-zero	SELECT 1 / 0
+14	at 14.0ms	tenant 0	read	SELECT v FROM kv WHERE k = 'k81'
+15	at 15.0ms	tenant 4	read	SELECT v FROM kv WHERE k = 'k65'
+16	at 16.0ms	tenant 3	unique-violation	INSERT INTO kv VALUES ('k1', '65209d46fe70657075')
+17	at 17.0ms	tenant 3	read	SELECT v FROM kv WHERE k = 'k84'
+18	at 18.0ms	tenant 4	unique-violation	INSERT INTO kv VALUES ('k1', 'bb3d6235ee53e')
+19	at 19.0ms	tenant 2	read	SELECT v FROM kv WHERE k = 'k55'
+digest 037b26de0fb1b80a

@@ -1,0 +1,8 @@
+clean clone at 888a554a475c75eee38d1eff98c2bf5df4425c35
+== L4-soak start 2026-11-30T01:33:48Z load 1.53 1.88 1.86 disk 54G
+== L4-soak end 2026-11-30T02:03:09Z rc 0 duration 1761 s load 1.88 2.42 2.76
+== make-test start 2026-11-30T02:03:09Z load 1.88 2.42 2.76 disk 53G
+== make-test end 2026-11-30T02:09:08Z rc 0 duration 359 s load 4.52 6.09 4.52
+== make-bench start 2026-11-30T02:09:08Z load 4.52 6.09 4.52 disk 53G
+== make-bench end 2026-11-30T02:22:51Z rc 0 duration 823 s load 2.27 3.43 3.99
+ALLDONE

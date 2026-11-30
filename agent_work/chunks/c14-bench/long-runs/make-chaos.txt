@@ -1,0 +1,274 @@
+S  TestScenario/echo-chunk-1    seeds 7    pass      ./internal/sim/simtoy
+S  TestScenario/echo-clean      seeds 7    pass      ./internal/sim/simtoy
+S  TestScenario/echo-dial-stall seeds 7    pass      ./internal/sim/simtoy
+S  TestScenario/echo-half-close seeds 7    pass      ./internal/sim/simtoy
+S  TestScenario/echo-half-open  seeds 7    pass      ./internal/sim/simtoy
+S  TestScenario/echo-random-split seeds 7    pass      ./internal/sim/simtoy
+S  TestScenario/echo-refuse     seeds 7    pass      ./internal/sim/simtoy
+S  TestScenario/echo-reset      seeds 7    pass      ./internal/sim/simtoy
+S  TestScenario/echo-silence    seeds 7    pass      ./internal/sim/simtoy
+S  TestScenario/echo-stall      seeds 7    pass      ./internal/sim/simtoy
+S  TestScenario/echo-stall-timeout seeds 7    pass      ./internal/sim/simtoy
+S  TestScenarioAdmissionAntiBloat seeds -    pass      ./test/e2e
+S  TestScenarioAdmissionFirstBurst/control-law seeds 5    pass      ./test/e2e
+S  TestScenarioAdmissionFirstBurst/timeout seeds 5    pass      ./test/e2e
+S  TestScenarioAdmissionHeadToHead seeds -    pass      ./test/e2e
+S  TestScenarioArmAndRunIDFlagsNameTheRun seeds -    pass      ./internal/loadgen/live
+S  TestScenarioChunk2BaselineThroughTheProxy seeds -    pass      ./test/e2e
+S  TestScenarioClassifierRejectList seeds 7    pass      ./internal/pgwire
+S  TestScenarioClassifierRejectOnly seeds 7    pass      ./internal/pgwire
+S  TestScenarioFairHeldTransactions seeds -    pass      ./test/e2e
+S  TestScenarioFairManyTenants  seeds -    pass      ./test/e2e
+S  TestScenarioFairNarrowedQuietIsShedOnceAFlooderLeaseReachesTheAllowedWait seeds -    pass      ./test/e2e
+S  TestScenarioFairNarrowedQuietWaitIsBoundedByOneFlooderLease seeds -    pass      ./test/e2e
+S  TestScenarioFairNarrowedSynchronizedQuietTenantsWithinCapacity seeds -    pass      ./test/e2e
+S  TestScenarioFairNoisyNeighbour seeds -    pass      ./test/e2e
+S  TestScenarioFairNoisyNeighbourAblation seeds -    pass      ./test/e2e
+S  TestScenarioFairResultsEqualDirect seeds 5    pass      ./test/e2e
+S  TestScenarioFleetColdStart   seeds 2    pass      ./test/e2e
+S  TestScenarioFleetFairShare   seeds 2    pass      ./test/e2e
+S  TestScenarioFleetHotKey/relaxed seeds 2    pass      ./test/e2e
+S  TestScenarioFleetHotKey/strict seeds 2    pass      ./test/e2e
+S  TestScenarioFleetKill        seeds 2    pass      ./test/e2e
+S  TestScenarioFleetRateGate    seeds 2    pass      ./test/e2e
+S  TestScenarioFleetResultsEqualDirect seeds 2    pass      ./test/e2e
+S  TestScenarioFleetRetryStorm  seeds 2    pass      ./test/e2e
+S  TestScenarioFleetRollingRestart seeds 2    pass      ./test/e2e
+S  TestScenarioFleetStall       seeds 2    pass      ./test/e2e
+S  TestScenarioFleetSteadyState seeds -    pass      ./test/e2e
+S  TestScenarioFleetStorm       seeds 2    pass      ./test/e2e
+S  TestScenarioLimitAndTheControlLawDoNotFight seeds -    pass      ./test/e2e
+S  TestScenarioLimitFallsOnTheStallAndRecoversAfterIt seeds -    pass      ./test/e2e
+S  TestScenarioLimitNoisyNeighbourBackendStall seeds -    pass      ./test/e2e
+S  TestScenarioLimitRateGateRefusesWith53M02AndNeverWhenOff seeds -    pass      ./test/e2e
+S  TestScenarioLimitReRunAdmissionHeadToHead seeds -    pass      ./test/e2e
+S  TestScenarioLimitReRunNoisyNeighbourFairness seeds -    pass      ./test/e2e
+S  TestScenarioLimitReRunResultsEqualDirect seeds -    pass      ./test/e2e
+S  TestScenarioLimitSlowStatementsHoldTheLimitAtItsFloorUnlessTheThresholdIsAboveThem seeds -    pass      ./test/e2e
+S  TestScenarioLimitSlowStatementsUnderTheShippedDefaultsShedAndTheLimitRecovers seeds -    pass      ./test/e2e
+S  TestScenarioLimitUnderTheBinaryDefaultsProtectsBOnlyThroughAStallShorterThanTheQueueInterval seeds -    pass      ./test/e2e
+S  TestScenarioRandomFaultSchedules seeds 7    pass      ./internal/sim/world
+S  TestScenarioRetry/retry-no-double-apply/everything seeds 5    pass      ./test/e2e
+S  TestScenarioRetry/retry-no-double-apply/off seeds 5    pass      ./test/e2e
+S  TestScenarioRetry/retry-no-double-apply/on seeds 5    pass      ./test/e2e
+S  TestScenarioRetry/retry-storm/everything seeds 5    pass      ./test/e2e
+S  TestScenarioRetry/retry-storm/off seeds 5    pass      ./test/e2e
+S  TestScenarioRetry/retry-storm/on seeds 5    pass      ./test/e2e
+S  TestScenarioRetryRerunsKillRowsAndResultsWithThePolicyOn seeds -    pass      ./test/e2e
+S  TestScenarioRetryStormTwoTenantsOfUnequalWeight seeds 3    pass      ./test/e2e
+S  classifier-reject-list       seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/classifier-reject-list
+S  classifier-reject-only       seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/classifier-reject-only
+S  coalesce-cancel-99-relaxed   seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-cancel-99-relaxed
+S  coalesce-cancel-99-strict    seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-cancel-99-strict
+S  coalesce-cancel-all-relaxed  seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-cancel-all-relaxed
+S  coalesce-cancel-all-strict   seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-cancel-all-strict
+S  coalesce-caps-relaxed        seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-caps-relaxed
+S  coalesce-caps-strict         seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-caps-strict
+S  coalesce-hinted              seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-hinted
+S  coalesce-hot-key-relaxed     seeds 3    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-hot-key-relaxed
+S  coalesce-hot-key-retry-relaxed seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-hot-key-retry-relaxed
+S  coalesce-hot-key-retry-strict seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-hot-key-retry-strict
+S  coalesce-hot-key-strict      seeds 3    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-hot-key-strict
+S  coalesce-hot-key-weighted-relaxed seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-hot-key-weighted-relaxed
+S  coalesce-hot-key-weighted-strict seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-hot-key-weighted-strict
+S  coalesce-marked-write-hinted seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-marked-write-hinted
+S  coalesce-read-your-write-relaxed seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-read-your-write-relaxed
+S  coalesce-read-your-write-strict seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-read-your-write-strict
+S  coalesce-results-relaxed     seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-results-relaxed
+S  coalesce-results-strict      seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-results-strict
+S  coalesce-shared-error-relaxed seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-shared-error-relaxed
+S  coalesce-shared-error-strict seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-shared-error-strict
+S  coalesce-slow-follower-relaxed seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-slow-follower-relaxed
+S  coalesce-slow-follower-strict seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-slow-follower-strict
+S  coalesce-tenant-scope        seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-tenant-scope
+S  coalesce-vanish-all-relaxed  seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-vanish-all-relaxed
+S  coalesce-vanish-all-strict   seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-vanish-all-strict
+S  coalesce-writes-relaxed      seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-writes-relaxed
+S  coalesce-writes-strict       seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/coalesce-writes-strict
+S  direct-1000-identical-reads  seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/direct-1000-identical-reads
+S  direct-1000-identical-reads  seeds 7    pass      /tmp/zgw-c14/chaos2/sweep/direct-1000-identical-reads
+S  direct-500-connections       seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/direct-500-connections
+S  direct-500-connections       seeds 7    pass      /tmp/zgw-c14/chaos2/sweep/direct-500-connections
+S  direct-mixed-transactions    seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/direct-mixed-transactions
+S  direct-mixed-transactions    seeds 7    pass      /tmp/zgw-c14/chaos2/sweep/direct-mixed-transactions
+S  direct-open-loop-overload    seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/direct-open-loop-overload
+S  direct-open-loop-overload    seeds 7    pass      /tmp/zgw-c14/chaos2/sweep/direct-open-loop-overload
+S  direct-reconnect-burst       seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/direct-reconnect-burst
+S  direct-reconnect-burst       seeds 7    pass      /tmp/zgw-c14/chaos2/sweep/direct-reconnect-burst
+S  e2e-client-vanish            seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-client-vanish
+S  e2e-fragment                 seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-fragment
+S  e2e-kill-after-reply         seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-kill-after-reply
+S  e2e-kill-before-read         seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-kill-before-read
+S  e2e-kill-before-write        seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-kill-before-write
+S  e2e-kill-during-reply        seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-kill-during-reply
+S  e2e-kill-mid-transaction     seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-kill-mid-transaction
+S  e2e-queue-full               seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-queue-full
+S  e2e-reject-list              seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-reject-list
+S  e2e-reset-drop               seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-reset-drop
+S  e2e-reset-error              seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-reset-error
+S  e2e-reset-late               seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-reset-late
+S  e2e-reset-silent             seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-reset-silent
+S  e2e-reset-status-t           seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-reset-status-t
+S  e2e-reset-wrong-tag          seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-reset-wrong-tag
+S  e2e-results                  seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-results
+S  e2e-session-state            seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-session-state
+S  e2e-silent-db-query          seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-silent-db-query
+S  e2e-silent-db-startup        seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-silent-db-startup
+S  e2e-slow-reader              seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-slow-reader
+S  e2e-tx-integrity             seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/e2e-tx-integrity
+S  pool-admission-restart       seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/pool-admission-restart
+S  pool-cancel                  seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/pool-cancel
+S  pool-check-hangs             seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/pool-check-hangs
+S  pool-cold-start              seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/pool-cold-start
+S  pool-db-restart              seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/pool-db-restart
+S  pool-hard-cap                seeds 3    pass      /tmp/zgw-c14/chaos2/sweep/pool-hard-cap
+S  pool-idle-in-tx              seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/pool-idle-in-tx
+S  pool-lifetimes               seeds 3    pass      /tmp/zgw-c14/chaos2/sweep/pool-lifetimes
+S  pool-mass-blackhole          seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/pool-mass-blackhole
+S  pool-mass-peer-forgot        seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/pool-mass-peer-forgot
+S  pool-night-keepalive-idle-check seeds 3    pass      /tmp/zgw-c14/chaos2/sweep/pool-night-keepalive-idle-check
+S  pool-polite-close            seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/pool-polite-close
+S  pool-results                 seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/pool-results
+S  pool-session-always          seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/pool-session-always
+S  pool-session-always-reseed   seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/pool-session-always-reseed
+S  pool-session-on-switch       seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/pool-session-on-switch
+S  pool-session-on-switch-reseed seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/pool-session-on-switch-reseed
+S  pool-slots-held              seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/pool-slots-held
+S  pool-slow-reader             seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/pool-slow-reader
+S  pool-storm                   seeds 3    pass      /tmp/zgw-c14/chaos2/sweep/pool-storm
+S  pool-tx-integrity            seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/pool-tx-integrity
+S  pool-vanish                  seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/pool-vanish
+S  wire-client-bad-hello        seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/wire-client-bad-hello
+S  wire-client-bad-hello        seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/wire-client-bad-hello
+S  wire-client-plaintext-refused seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/wire-client-plaintext-refused
+S  wire-client-plaintext-refused seeds 6    pass      /tmp/zgw-c14/chaos2/sweep/wire-client-plaintext-refused
+S  wire-client-second-request   seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/wire-client-second-request
+S  wire-client-second-request   seeds 6    pass      /tmp/zgw-c14/chaos2/sweep/wire-client-second-request
+S  wire-client-smuggle          seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/wire-client-smuggle
+S  wire-client-smuggle          seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/wire-client-smuggle
+S  wire-client-tls-stall        seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/wire-client-tls-stall
+S  wire-client-tls-stall        seeds 6    pass      /tmp/zgw-c14/chaos2/sweep/wire-client-tls-stall
+S  wire-client-unknown-user     seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/wire-client-unknown-user
+S  wire-client-unknown-user     seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/wire-client-unknown-user
+S  wire-client-wrong-password   seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/wire-client-wrong-password
+S  wire-client-wrong-password   seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/wire-client-wrong-password
+S  wire-db-bad-certificate      seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/wire-db-bad-certificate
+S  wire-db-bad-certificate      seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/wire-db-bad-certificate
+S  wire-db-connect-stall        seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/wire-db-connect-stall
+S  wire-db-connect-stall        seeds 6    pass      /tmp/zgw-c14/chaos2/sweep/wire-db-connect-stall
+S  wire-db-garbage              seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/wire-db-garbage
+S  wire-db-garbage              seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/wire-db-garbage
+S  wire-db-handshake-stall      seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/wire-db-handshake-stall
+S  wire-db-handshake-stall      seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/wire-db-handshake-stall
+S  wire-db-max-connections      seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/wire-db-max-connections
+S  wire-db-max-connections      seeds 6    pass      /tmp/zgw-c14/chaos2/sweep/wire-db-max-connections
+S  wire-db-reset-mid-handshake  seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/wire-db-reset-mid-handshake
+S  wire-db-reset-mid-handshake  seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/wire-db-reset-mid-handshake
+S  wire-db-silent-startup       seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/wire-db-silent-startup
+S  wire-db-silent-startup       seeds 6    pass      /tmp/zgw-c14/chaos2/sweep/wire-db-silent-startup
+S  wire-db-tls-refused          seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/wire-db-tls-refused
+S  wire-db-tls-refused          seeds 6    pass      /tmp/zgw-c14/chaos2/sweep/wire-db-tls-refused
+S  wire-one-byte                seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/wire-one-byte
+S  wire-one-byte                seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/wire-one-byte
+S  wire-one-byte-plain          seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/wire-one-byte-plain
+S  wire-one-byte-plain          seeds 6    pass      /tmp/zgw-c14/chaos2/sweep/wire-one-byte-plain
+S  wire-startup-plain           seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/wire-startup-plain
+S  wire-startup-plain           seeds 6    pass      /tmp/zgw-c14/chaos2/sweep/wire-startup-plain
+S  wire-startup-tls             seeds 2    pass      /tmp/zgw-c14/chaos2/sweep/wire-startup-tls
+S  wire-startup-tls             seeds 5    pass      /tmp/zgw-c14/chaos2/sweep/wire-startup-tls
+S  admission-anti-bloat (SQL)              pass      /tmp/zgw-c14/chaos2/sweep/admission-anti-bloat
+S  admission-first-burst-control-law (SQL) pass      /tmp/zgw-c14/chaos2/sweep/admission-first-burst-control-law
+S  admission-first-burst-timeout (SQL)     pass      /tmp/zgw-c14/chaos2/sweep/admission-first-burst-timeout
+S  admission-h2h-l1000 (SQL)               pass      /tmp/zgw-c14/chaos2/sweep/admission-h2h-l1000
+S  admission-h2h-l120 (SQL)                pass      /tmp/zgw-c14/chaos2/sweep/admission-h2h-l120
+S  admission-h2h-l200 (SQL)                pass      /tmp/zgw-c14/chaos2/sweep/admission-h2h-l200
+S  fair-held-transactions (SQL)            pass      /tmp/zgw-c14/chaos2/sweep/fair-held-transactions
+S  fair-many-tenants (SQL)                 pass      /tmp/zgw-c14/chaos2/sweep/fair-many-tenants
+S  fair-noisy-neighbour (SQL)              pass      /tmp/zgw-c14/chaos2/sweep/fair-noisy-neighbour
+S  fair-results (SQL)                      pass      /tmp/zgw-c14/chaos2/sweep/fair-results
+S  fleet-cold-start (SQL)                  pass      /tmp/zgw-c14/chaos2/sweep/fleet-cold-start
+S  fleet-fair (SQL)                        pass      /tmp/zgw-c14/chaos2/sweep/fleet-fair
+S  fleet-gate (SQL)                        pass      /tmp/zgw-c14/chaos2/sweep/fleet-gate
+S  fleet-hot-key-relaxed (SQL)             pass      /tmp/zgw-c14/chaos2/sweep/fleet-hot-key-relaxed
+S  fleet-hot-key-strict (SQL)              pass      /tmp/zgw-c14/chaos2/sweep/fleet-hot-key-strict
+S  fleet-kill (SQL)                        pass      /tmp/zgw-c14/chaos2/sweep/fleet-kill
+S  fleet-results (SQL)                     pass      /tmp/zgw-c14/chaos2/sweep/fleet-results
+S  fleet-retry-storm (SQL)                 pass      /tmp/zgw-c14/chaos2/sweep/fleet-retry-storm
+S  fleet-rolling-restart (SQL)             pass      /tmp/zgw-c14/chaos2/sweep/fleet-rolling-restart
+S  fleet-stall (SQL)                       pass      /tmp/zgw-c14/chaos2/sweep/fleet-stall
+S  fleet-steady-state (SQL)                pass      /tmp/zgw-c14/chaos2/sweep/fleet-steady-state
+S  fleet-storm (SQL)                       pass      /tmp/zgw-c14/chaos2/sweep/fleet-storm
+S  limit-calm-stall (SQL)                  pass      /tmp/zgw-c14/chaos2/sweep/limit-calm-stall
+S  limit-defaults-stall (SQL)              pass      /tmp/zgw-c14/chaos2/sweep/limit-defaults-stall
+S  limit-noisy-stall (SQL)                 pass      /tmp/zgw-c14/chaos2/sweep/limit-noisy-stall
+S  limit-rate-gate (SQL)                   pass      /tmp/zgw-c14/chaos2/sweep/limit-rate-gate
+S  retry-no-double-apply (SQL)             pass      /tmp/zgw-c14/chaos2/sweep/retry-no-double-apply
+S  retry-storm (SQL)                       pass      /tmp/zgw-c14/chaos2/sweep/retry-storm
+R  TestTierRMgctlSeededModelAgainstTheRealBinary      pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRRunTargetsUpLoadDown                      pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRPoolEmptyQueryCheckAndServerKeepalive     pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRPoolSessionStateUnderEachReleasePolicy    pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRPoolCancelReachesTheRightStatementOnly    pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRPoolHeadlineDatabaseConnectionsDirectAgainstProxy pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRPoolReconnectionStormWithClientTLS        pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRAdmissionOverloadWithPgSleep              pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRAdmissionOverloadWithPgSleep              pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRAdmissionOverloadWithPgSleep              pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRFairNoisyNeighbour                        pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRLimitNoisyNeighbourBackendStall           pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRHeadline                                  pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRCoalesceHotKey                            pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRCoalesceCancel                            pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRCoalesceCancel                            pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRCoalesceCancel                            pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRCoalesceAllCancel                         pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRCoalesceReadYourWrite                     pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRCoalesceReadYourWrite                     pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRCoalesceReadYourWrite                     pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRCoalesceResultsEqualDirect                pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRCoalesceHeadlineZipf                      pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRRetryStorm                                pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRRetryStorm                                pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRRetryStorm                                pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRGatewayTimeoutsNestInsideTheDrainBound    pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRFleetStormStaysWithinTheFleetBudget       pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRFleetKillCutsAndTheSurvivorsServe         pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRFleetRollingRestartWithDrainCutsNothing   pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRObservabilityAcceptanceWhatIsSlowAndTimeToDegraded pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierROverloadTenTimesCapacityLevelsOff         pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierROverloadTenTimesCapacityLevelsOff         pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRResultsThroughTheProxyEqualDirect         pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRFragmentationChangesNothing               pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRTransactionIntegrity                      pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRRejectListAndExtendedProtocol             pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRSessionStateNeverCrossesClients           pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRSessionAblationWithoutResetCrosses        pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRClientVanishes                            pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRDatabaseKilled                            pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRSlowReader                                pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRQueueFull                                 pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRSilentDatabase                            pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRTLS                                       pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRDatabaseLegTLSModes                       pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  TestTierRSmokePsqlAndPgbench                       pass      /tmp/zgw-c14/chaos2/tier-r.log
+R  tierr-admission-overload (SQL)                     pass      /tmp/zgw-c14/chaos2/tier-r/tierr-admission-overload
+R  tierr-backend-tls (SQL)                            pass      /tmp/zgw-c14/chaos2/tier-r/tierr-backend-tls
+R  tierr-client-vanish (SQL)                          pass      /tmp/zgw-c14/chaos2/tier-r/tierr-client-vanish
+R  tierr-db-killed (SQL)                              pass      /tmp/zgw-c14/chaos2/tier-r/tierr-db-killed
+R  tierr-fair-noisy (SQL)                             pass      /tmp/zgw-c14/chaos2/tier-r/tierr-fair-noisy
+R  tierr-fragment (SQL)                               pass      /tmp/zgw-c14/chaos2/tier-r/tierr-fragment
+R  tierr-limit-stall (SQL)                            pass      /tmp/zgw-c14/chaos2/tier-r/tierr-limit-stall
+R  tierr-obs-acceptance (SQL)                         pass      /tmp/zgw-c14/chaos2/tier-r/tierr-obs-acceptance
+R  tierr-obs-degraded (SQL)                           pass      /tmp/zgw-c14/chaos2/tier-r/tierr-obs-degraded
+R  tierr-overload (SQL)                               pass      /tmp/zgw-c14/chaos2/tier-r/tierr-overload
+R  tierr-queue-full (SQL)                             pass      /tmp/zgw-c14/chaos2/tier-r/tierr-queue-full
+R  tierr-reject-list (SQL)                            pass      /tmp/zgw-c14/chaos2/tier-r/tierr-reject-list
+R  tierr-results (SQL)                                pass      /tmp/zgw-c14/chaos2/tier-r/tierr-results
+R  tierr-retry-storm (SQL)                            pass      /tmp/zgw-c14/chaos2/tier-r/tierr-retry-storm
+R  tierr-session-state (SQL)                          pass      /tmp/zgw-c14/chaos2/tier-r/tierr-session-state
+R  tierr-silent-db (SQL)                              pass      /tmp/zgw-c14/chaos2/tier-r/tierr-silent-db
+R  tierr-slow-reader (SQL)                            pass      /tmp/zgw-c14/chaos2/tier-r/tierr-slow-reader
+R  tierr-smoke (SQL)                                  pass      /tmp/zgw-c14/chaos2/tier-r/tierr-smoke
+R  tierr-tls (SQL)                                    pass      /tmp/zgw-c14/chaos2/tier-r/tierr-tls
+R  tierr-tx-integrity (SQL)                           pass      /tmp/zgw-c14/chaos2/tier-r/tierr-tx-integrity
+chaos: all green; runs under /tmp/zgw-c14/chaos2

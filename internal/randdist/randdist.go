@@ -5,6 +5,7 @@
 package randdist
 
 import (
+	"math"
 	"math/rand/v2"
 	"time"
 )
@@ -31,4 +32,24 @@ func ExpGap(r *rand.Rand, mean time.Duration) time.Duration {
 // configuration structs inside internal/sim carry no float fields.
 func NewZipf(r *rand.Rand, thousandths int64, n int) *rand.Zipf {
 	return rand.NewZipf(r, float64(thousandths)/1000, 1, uint64(n-1))
+}
+
+// ZipfWeightBits is the fixed-point bit shift applied by ZipfWeights so
+// relative probabilities k^-s fit in uint64 values with ~1e-9 precision.
+const ZipfWeightBits = 32
+
+// ZipfWeights returns integer weights proportional to (k+1)^(-s) for k in
+// [0, n-1], where s = thousandths/1000, scaled by 2^ZipfWeightBits and rounded.
+// Isolating the pow calls here lets callers draw Zipf keys with integer
+// arithmetic and binary search. When n^s exceeds 2^(ZipfWeightBits+1), tail
+// weights round to 0; callers that require every key to remain reachable must
+// reject zero entries.
+func ZipfWeights(thousandths int64, n int) []uint64 {
+	scale := float64(uint64(1) << ZipfWeightBits)
+	s := float64(thousandths) / 1000
+	out := make([]uint64, n)
+	for k := range out {
+		out[k] = uint64(math.Round(scale * math.Pow(float64(k+1), -s)))
+	}
+	return out
 }

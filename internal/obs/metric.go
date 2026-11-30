@@ -157,13 +157,14 @@ const (
 	ComponentSimnet     = "simnet"
 	ComponentSim        = "sim"
 	ComponentFleet      = "fleet"
+	ComponentProcess    = "process"
 )
 
 // Components returns the complete, fixed component list in canonical rank order.
 func Components() []string {
 	return []string{ComponentPool, ComponentAdmission, ComponentCoalescer, ComponentRetry, ComponentWire,
 		ComponentClassifier, ComponentEngine, ComponentObs, ComponentFakepg, ComponentWorkload, ComponentLoadgen,
-		ComponentSimnet, ComponentSim, ComponentFleet}
+		ComponentSimnet, ComponentSim, ComponentFleet, ComponentProcess}
 }
 
 // KnownComponent reports whether c is one of the fixed component names.

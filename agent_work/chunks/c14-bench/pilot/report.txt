@@ -1,0 +1,188 @@
+bench: phase pilot, 10 runs per arm, scale 100%, seed 14, lock wait 7 ms, campaign /tmp/zgw-c14/pilot
+
+# Benchmark report: pilot
+
+How the data was collected: host load at setup 1.45 1.93 2.33, 4 CPUs shared with other work; Postgres 17 on its bridge address; a fresh gateway and re-seeded tables per run; lock wait 7390406 ns.
+Calibration calib-start: capacity 4651/s, stopped by errors, sha256:a1a4e074e6fd5e12410741699eed1966b0cae55fcebfd0756fd8e81dac913849
+
+## Checks
+FAIL inputs (00-inputs.sql):
+  too-few-valid,b1,proxy-aa,"proxy-aa has 9 valid runs of 10, fewer than 10"
+  too-few-valid,b3,full-timeout,"full-timeout has 9 valid runs of 10, fewer than 10"
+  too-few-valid,b4,tls-off,"tls-off has 9 valid runs of 10, fewer than 10"
+  too-few-valid,b4,tls-off-aa,"tls-off-aa has 9 valid runs of 10, fewer than 10"
+ok   interleaving (10-interleave.sql)
+ok   generator against proxy (11-generator-proxy.sql)
+FAIL comparison arms (12-exact.sql):
+  no-valid-run,b1,direct,-1,0,0
+ok   overload levels (09-overload.sql)
+ok   soak levels (14-soak.sql)
+
+## Invalid runs and why
+   The invalid runs and why: each row is one run and one failed rule (a run can fail several). Invalid runs are dropped from every
+   median and counted per arm in 02-arms.sql.
+┌───────┬──────────────┬─────┬─────────────┬──────────────────────────────────────────────────────────────┬─────────────────────────┐
+│ bench │     arm      │ rep │   reason    │                            detail                            │           dir           │
+├───────┼──────────────┼─────┼─────────────┼──────────────────────────────────────────────────────────────┼─────────────────────────┤
+│ b1    │ proxy-aa     │ 6   │ foreign-cpu │ average 527 mc (bound 500), worst 10 s 1124 mc (bound 1500)  │ runs/b1/proxy-aa/r6     │
+│ b3    │ full-timeout │ 7   │ foreign-cpu │ average 511 mc (bound 500), worst 10 s 805 mc (bound 1500)   │ runs/b3/full-timeout/r7 │
+│ b4    │ tls-off      │ 1   │ foreign-cpu │ average 1517 mc (bound 500), worst 10 s 2038 mc (bound 1500) │ runs/b4/tls-off/r1      │
+│ b4    │ tls-off-aa   │ 6   │ foreign-cpu │ average 612 mc (bound 500), worst 10 s 922 mc (bound 1500)   │ runs/b4/tls-off-aa/r6   │
+└───────┴──────────────┴─────┴─────────────┴──────────────────────────────────────────────────────────────┴─────────────────────────┘
+
+## Arms
+   Per benchmark, arm and timed metric over the valid runs: the median of the per-run values (each the median of its windows), the
+   spread (min-max and IQR) and the worst window; beside it the arm's valid and total runs.
+┌───────┬─────────────────┬──────────────────┬────────────┬────────────┬────────────┬───────────┬────────────┬───────────┬────────────┬──────────────┐
+│ bench │       arm       │      metric      │ runs_valid │ runs_total │   median   │    min    │    max     │    q25    │    q75     │ worst_window │
+├───────┼─────────────────┼──────────────────┼────────────┼────────────┼────────────┼───────────┼────────────┼───────────┼────────────┼──────────────┤
+│ b1    │ proxy           │ goodput_per_s    │ 10         │ 10         │ 278        │ 278       │ 279        │ 278       │ 279        │ 279          │
+│ b1    │ proxy-aa        │ goodput_per_s    │ 9          │ 10         │ 279        │ 278       │ 279        │ 279       │ 279        │ 279          │
+│ b1    │ proxy           │ p50_ns           │ 10         │ 10         │ 1957888    │ 1798144   │ 3145728    │ 1901568   │ 2033664    │ 8454144      │
+│ b1    │ proxy-aa        │ p50_ns           │ 9          │ 10         │ 1974272    │ 1789952   │ 2351104    │ 1908736   │ 2101248    │ 5013504      │
+│ b1    │ proxy           │ p99_ns           │ 10         │ 10         │ 13991936   │ 11272192  │ 26935296   │ 13762560  │ 14958592   │ 130023424    │
+│ b1    │ proxy-aa        │ p99_ns           │ 9          │ 10         │ 13697024   │ 10780672  │ 20905984   │ 12713984  │ 14876672   │ 182452224    │
+│ b2z   │ strict          │ goodput_per_s    │ 10         │ 10         │ 557        │ 557       │ 557        │ 557       │ 557        │ 557          │
+│ b2z   │ strict-aa       │ goodput_per_s    │ 10         │ 10         │ 557        │ 557       │ 558        │ 557       │ 557        │ 558          │
+│ b2z   │ strict          │ p50_ns           │ 10         │ 10         │ 12795904   │ 12288000  │ 13893632   │ 12541952  │ 13385728   │ 16711680     │
+│ b2z   │ strict-aa       │ p50_ns           │ 10         │ 10         │ 12681216   │ 12320768  │ 14712832   │ 12558336  │ 13025280   │ 26607616     │
+│ b2z   │ strict          │ p99_ns           │ 10         │ 10         │ 35389440   │ 32243712  │ 39845888   │ 34766848  │ 37650432   │ 167772160    │
+│ b2z   │ strict-aa       │ p99_ns           │ 10         │ 10         │ 33914880   │ 32309248  │ 47448064   │ 32686080  │ 35438592   │ 111673344    │
+│ b3    │ full-timeout    │ goodput_per_s    │ 9          │ 10         │ 356        │ 336       │ 367        │ 349       │ 363        │ 367          │
+│ b3    │ full-timeout-aa │ goodput_per_s    │ 10         │ 10         │ 364        │ 326       │ 370        │ 360       │ 365        │ 370          │
+│ b3    │ full-timeout    │ p50_ns           │ 9          │ 10         │ 261095424  │ 117178368 │ 1082130432 │ 232259584 │ 471859200  │ 1811939328   │
+│ b3    │ full-timeout-aa │ p50_ns           │ 10         │ 10         │ 289406976  │ 176685056 │ 2059403264 │ 204865536 │ 552861696  │ 2365587456   │
+│ b3    │ full-timeout    │ p99_ns           │ 9          │ 10         │ 1040187392 │ 458227712 │ 1879048192 │ 832569344 │ 1245708288 │ 2852126720   │
+│ b3    │ full-timeout-aa │ p99_ns           │ 10         │ 10         │ 993001472  │ 698351616 │ 3414163456 │ 834142208 │ 1445986304 │ 3657433088   │
+│ b3    │ full-timeout    │ quiet_p99_ns     │ 9          │ 10         │ 37486592   │ 25231360  │ 66060288   │ 37355520  │ 46792704   │ 240123904    │
+│ b3    │ full-timeout-aa │ quiet_p99_ns     │ 10         │ 10         │ 41025536   │ 29229056  │ 62783488   │ 36896768  │ 41844736   │ 79167488     │
+│ b4    │ tls-off         │ goodput_per_s    │ 9          │ 10         │ 1161       │ 1143      │ 1162       │ 1161      │ 1161       │ 1162         │
+│ b4    │ tls-off-aa      │ goodput_per_s    │ 9          │ 10         │ 1161       │ 1159      │ 1161       │ 1161      │ 1161       │ 1161         │
+│ b4    │ tls-off         │ p50_ns           │ 9          │ 10         │ 1208320    │ 1126400   │ 4284416    │ 1138688   │ 1302528    │ 120586240    │
+│ b4    │ tls-off-aa      │ p50_ns           │ 9          │ 10         │ 1392640    │ 1134592   │ 1867776    │ 1282048   │ 1589248    │ 3850240      │
+│ b4    │ tls-off         │ p99_ns           │ 9          │ 10         │ 24969216   │ 18677760  │ 73400320   │ 23527424  │ 28573696   │ 553648128    │
+│ b4    │ tls-off-aa      │ p99_ns           │ 9          │ 10         │ 26017792   │ 21692416  │ 33488896   │ 23461888  │ 31195136   │ 90177536     │
+│ b4s   │ tls-off         │ reconnect_p50_ns │ 10         │ 10         │ 166199296  │ 145752064 │ 201326592  │ 162791424 │ 169869312  │ 201326592    │
+│ b4s   │ tls-off-aa      │ reconnect_p50_ns │ 10         │ 10         │ 171442176  │ 149946368 │ 185597952  │ 168034304 │ 175898624  │ 185597952    │
+│ b4s   │ tls-off         │ reconnect_p99_ns │ 10         │ 10         │ 228589568  │ 203423744 │ 272629760  │ 223608832 │ 240648192  │ 272629760    │
+│ b4s   │ tls-off-aa      │ reconnect_p99_ns │ 10         │ 10         │ 228589568  │ 190840832 │ 278921216  │ 196870144 │ 248512512  │ 278921216    │
+│ b4s   │ tls-off         │ statement_p50_ns │ 10         │ 10         │ 23527424   │ 22413312  │ 31457280   │ 23199744  │ 25460736   │ 31457280     │
+│ b4s   │ tls-off-aa      │ statement_p50_ns │ 10         │ 10         │ 24707072   │ 21626880  │ 28966912   │ 23560192  │ 26411008   │ 28966912     │
+└───────┴─────────────────┴──────────────────┴────────────┴────────────┴────────────┴───────────┴────────────┴───────────┴────────────┴──────────────┘
+
+## A/A noise floor
+   The A/A noise floor per benchmark and metric: F = |median(A/A arm) - median(baseline)|, and F as a share of the baseline.
+┌───────┬──────────────────┬──────────────┬─────────────────┬───────────┬───────────┬─────────┬─────────────┬────────┬─────────┬───────────┬───────────┬───────────┬───────────┐
+│ bench │      metric      │ baseline_arm │     aa_arm      │ baseline  │    aa     │  floor  │ floor_ratio │ x_runs │ aa_runs │   x_lo    │   x_hi    │   aa_lo   │   aa_hi   │
+├───────┼──────────────────┼──────────────┼─────────────────┼───────────┼───────────┼─────────┼─────────────┼────────┼─────────┼───────────┼───────────┼───────────┼───────────┤
+│ b1    │ p50_ns           │ proxy        │ proxy-aa        │ 1957888   │ 1974272   │ 16384   │ 0.008       │ 10     │ 9       │ 1798144   │ 3145728   │ 1789952   │ 2351104   │
+│ b1    │ p99_ns           │ proxy        │ proxy-aa        │ 13991936  │ 13697024  │ 294912  │ 0.021       │ 10     │ 9       │ 11272192  │ 26935296  │ 10780672  │ 20905984  │
+│ b2z   │ p50_ns           │ strict       │ strict-aa       │ 12795904  │ 12681216  │ 114688  │ 0.009       │ 10     │ 10      │ 12288000  │ 13893632  │ 12320768  │ 14712832  │
+│ b2z   │ p99_ns           │ strict       │ strict-aa       │ 35389440  │ 33914880  │ 1474560 │ 0.042       │ 10     │ 10      │ 32243712  │ 39845888  │ 32309248  │ 47448064  │
+│ b3    │ quiet_p99_ns     │ full-timeout │ full-timeout-aa │ 37486592  │ 41025536  │ 3538944 │ 0.094       │ 9      │ 10      │ 25231360  │ 66060288  │ 29229056  │ 62783488  │
+│ b4    │ p50_ns           │ tls-off      │ tls-off-aa      │ 1208320   │ 1392640   │ 184320  │ 0.153       │ 9      │ 9       │ 1126400   │ 4284416   │ 1134592   │ 1867776   │
+│ b4    │ p99_ns           │ tls-off      │ tls-off-aa      │ 24969216  │ 26017792  │ 1048576 │ 0.042       │ 9      │ 9       │ 18677760  │ 73400320  │ 21692416  │ 33488896  │
+│ b4s   │ reconnect_p50_ns │ tls-off      │ tls-off-aa      │ 166199296 │ 171442176 │ 5242880 │ 0.032       │ 10     │ 10      │ 145752064 │ 201326592 │ 149946368 │ 185597952 │
+│ b4s   │ reconnect_p99_ns │ tls-off      │ tls-off-aa      │ 228589568 │ 228589568 │ 0       │ 0.0         │ 10     │ 10      │ 203423744 │ 272629760 │ 190840832 │ 278921216 │
+└───────┴──────────────────┴──────────────┴─────────────────┴───────────┴───────────┴─────────┴─────────────┴────────┴─────────┴───────────┴───────────┴───────────┴───────────┘
+
+## Headline 1
+   Headline 1: per arm over valid runs, clients connected and refused, the peak of database backends Postgres saw (pg_stat_activity,
+   sampled every 100 ms), the pool's high-water mark and goodput; each count's spread over runs (0 expected).
+┌──────────┬────────────────────┬────────────┬────────┬──────┬──────┬────────┐
+│   arm    │       metric       │ runs_valid │ median │ min  │ max  │ spread │
+├──────────┼────────────────────┼────────────┼────────┼──────┼──────┼────────┤
+│ proxy    │ backends_peak      │ 10         │ 7      │ 6    │ 12   │ 6      │
+│ proxy-aa │ backends_peak      │ 9          │ 7      │ 6    │ 9    │ 3      │
+│ proxy    │ connected          │ 10         │ 500    │ 500  │ 500  │ 0      │
+│ proxy-aa │ connected          │ 9          │ 500    │ 500  │ 500  │ 0      │
+│ proxy    │ goodput_per_s      │ 10         │ 278    │ 278  │ 279  │ 1      │
+│ proxy-aa │ goodput_per_s      │ 9          │ 279    │ 278  │ 279  │ 1      │
+│ proxy    │ ok                 │ 10         │ 5580   │ 5580 │ 5580 │ 0      │
+│ proxy-aa │ ok                 │ 9          │ 5580   │ 5580 │ 5580 │ 0      │
+│ proxy    │ pool_peak          │ 10         │ 7      │ 6    │ 12   │ 6      │
+│ proxy-aa │ pool_peak          │ 9          │ 7      │ 6    │ 9    │ 3      │
+│ proxy    │ refused_at_connect │ 10         │ 0      │ 0    │ 0    │ 0      │
+│ proxy-aa │ refused_at_connect │ 9          │ 0      │ 0    │ 0    │ 0      │
+└──────────┴────────────────────┴────────────┴────────┴──────┴──────┴────────┘
+
+## Headline 2
+   Headline 2: database reads for one burst of identical reads per arm, exact per run; under Zipf, database reads as a share of
+   answered reads per arm; then the timed verdicts.
+┌──────┬───────────┬────────────────┬────────────┬────────┬────────┬────────┬────────┐
+│ part │    arm    │     metric     │ runs_valid │ median │  min   │  max   │ spread │
+├──────┼───────────┼────────────────┼────────────┼────────┼────────┼────────┼────────┤
+│ zipf │ strict    │ goodput_per_s  │ 10         │ 557    │ 557    │ 557    │ 0      │
+│ zipf │ strict-aa │ goodput_per_s  │ 10         │ 557    │ 557    │ 558    │ 1      │
+│ zipf │ strict    │ ok             │ 10         │ 8254   │ 8198   │ 8273   │ 75     │
+│ zipf │ strict-aa │ ok             │ 10         │ 8250   │ 8232   │ 8283   │ 51     │
+│ zipf │ strict    │ read_share_ppm │ 10         │ 891994 │ 883444 │ 901245 │ 17801  │
+│ zipf │ strict-aa │ read_share_ppm │ 10         │ 894922 │ 875727 │ 898545 │ 22818  │
+│ zipf │ strict    │ zipf_reads     │ 10         │ 7360   │ 7284   │ 7456   │ 172    │
+│ zipf │ strict-aa │ zipf_reads     │ 10         │ 7374   │ 7223   │ 7437   │ 214    │
+└──────┴───────────┴────────────────┴────────────┴────────┴────────┴────────┴────────┘
+
+## Headline 3 and shed attribution
+   Headline 3 and shed attribution: per arm the quiet tenant's answered and intended requests (exact per run), the flooder's share of
+   refusals in parts per million, goodput; the quiet tenant's p99 ratio FIFO / full stack per queue rule comes from 04-verdict.sql.
+┌─────────────────┬────────────────────────┬────────────┬─────────┬─────────┬─────────┬────────┐
+│       arm       │         metric         │ runs_valid │ median  │   min   │   max   │ spread │
+├─────────────────┼────────────────────────┼────────────┼─────────┼─────────┼─────────┼────────┤
+│ full-timeout    │ flooder_shed_share_ppm │ 9          │ 1000000 │ 1000000 │ 1000000 │ 0      │
+│ full-timeout-aa │ flooder_shed_share_ppm │ 10         │ 1000000 │ 1000000 │ 1000000 │ 0      │
+│ full-timeout    │ goodput_per_s          │ 9          │ 356     │ 336     │ 367     │ 31     │
+│ full-timeout-aa │ goodput_per_s          │ 10         │ 364     │ 326     │ 370     │ 44     │
+│ full-timeout    │ limit_lowest           │ 9          │ 8       │ 7       │ 8       │ 1      │
+│ full-timeout-aa │ limit_lowest           │ 10         │ 8       │ 7       │ 8       │ 1      │
+│ full-timeout    │ quiet_intended         │ 9          │ 300     │ 300     │ 300     │ 0      │
+│ full-timeout-aa │ quiet_intended         │ 10         │ 300     │ 300     │ 300     │ 0      │
+│ full-timeout    │ quiet_ok               │ 9          │ 300     │ 300     │ 300     │ 0      │
+│ full-timeout-aa │ quiet_ok               │ 10         │ 300     │ 300     │ 300     │ 0      │
+│ full-timeout    │ refused                │ 9          │ 6809    │ 6178    │ 6964    │ 786    │
+│ full-timeout-aa │ refused                │ 10         │ 6874    │ 6078    │ 6962    │ 884    │
+└─────────────────┴────────────────────────┴────────────┴─────────┴─────────┴─────────┴────────┘
+
+## TLS
+   TLS on against off: cost per statement (b4, p50 and p99 of latency from the intended send) and per reconnect (b4s, closed loop,
+   latency from the cycle start), y - x with the A/A floor and the verdict; the certificate's key type.
+┌───────┬──────────────────┬──────────────┬───────────┬─────────────┬─────────┬─────────┬────────┬────────┬────────┬─────────┬─────────────┐
+│ bench │      metric      │   verdict    │  tls_off  │ tls_require │ cost_ns │  floor  │ margin │ x_runs │ y_runs │ aa_runs │  key_type   │
+├───────┼──────────────────┼──────────────┼───────────┼─────────────┼─────────┼─────────┼────────┼────────┼────────┼─────────┼─────────────┤
+│ b4    │ p50_ns           │ invalid      │ 1208320   │ 1392640     │ 184320  │ 184320  │ 0      │ 9      │ 9      │ 9       │ ECDSA P-256 │
+│ b4    │ p99_ns           │ invalid      │ 24969216  │ 26017792    │ 1048576 │ 1048576 │ 0      │ 9      │ 9      │ 9       │ ECDSA P-256 │
+│ b4s   │ reconnect_p50_ns │ inconclusive │ 166199296 │ 171442176   │ 5242880 │ 5242880 │ 0      │ 10     │ 10     │ 10      │ ECDSA P-256 │
+│ b4s   │ reconnect_p99_ns │ inconclusive │ 228589568 │ 228589568   │ 0       │ 0       │ 0      │ 10     │ 10     │ 10      │ ECDSA P-256 │
+└───────┴──────────────────┴──────────────┴───────────┴─────────────┴─────────┴─────────┴────────┴────────┴────────┴─────────┴─────────────┘
+
+## Verdicts
+   One verdict per margins row, first match wins: fewer valid runs than declared in any of the three arms -> invalid; margin M =
+   margin_ratio x baseline median <= 2 F -> inconclusive; |y - x| < M -> no difference; the difference in the declared direction
+   (higher, lower, or for not-higher a lower y) -> in our favour; otherwise against.
+┌───────┬──────────────────┬──────────────┬─────────────────┬────────────┬──────────────┬───────────┬───────────┬───────┬──────────┬────────┬─────────┬────────┬────────┬─────────┬───────────┬───────────┬───────────┬───────────┬───────────┬───────────┬─────────────┐
+│ bench │      metric      │ baseline_arm │  candidate_arm  │ direction  │   verdict    │ baseline  │ candidate │ ratio │   diff   │ margin │  floor  │ x_runs │ y_runs │ aa_runs │   x_lo    │   x_hi    │   y_lo    │   y_hi    │  x_worst  │  y_worst  │    claim    │
+├───────┼──────────────────┼──────────────┼─────────────────┼────────────┼──────────────┼───────────┼───────────┼───────┼──────────┼────────┼─────────┼────────┼────────┼─────────┼───────────┼───────────┼───────────┼───────────┼───────────┼───────────┼─────────────┤
+│ b1    │ p50_ns           │ proxy        │ proxy-aa        │ higher     │ invalid      │ 1957888   │ 1974272   │ 1.008 │ 16384    │ 0      │ 16384   │ 10     │ 9      │ 9       │ 1798144   │ 3145728   │ 1789952   │ 2351104   │ 8454144   │ 5013504   │ pilot floor │
+│ b1    │ p99_ns           │ proxy        │ proxy-aa        │ higher     │ invalid      │ 13991936  │ 13697024  │ 0.979 │ -294912  │ 0      │ 294912  │ 10     │ 9      │ 9       │ 11272192  │ 26935296  │ 10780672  │ 20905984  │ 130023424 │ 182452224 │ pilot floor │
+│ b2z   │ p50_ns           │ strict       │ strict-aa       │ higher     │ inconclusive │ 12795904  │ 12681216  │ 0.991 │ -114688  │ 0      │ 114688  │ 10     │ 10     │ 10      │ 12288000  │ 13893632  │ 12320768  │ 14712832  │ 16711680  │ 26607616  │ pilot floor │
+│ b2z   │ p99_ns           │ strict       │ strict-aa       │ higher     │ inconclusive │ 35389440  │ 33914880  │ 0.958 │ -1474560 │ 0      │ 1474560 │ 10     │ 10     │ 10      │ 32243712  │ 39845888  │ 32309248  │ 47448064  │ 167772160 │ 111673344 │ pilot floor │
+│ b3    │ quiet_p99_ns     │ full-timeout │ full-timeout-aa │ higher     │ invalid      │ 37486592  │ 41025536  │ 1.094 │ 3538944  │ 0      │ 3538944 │ 9      │ 10     │ 10      │ 25231360  │ 66060288  │ 29229056  │ 62783488  │ 240123904 │ 79167488  │ pilot floor │
+│ b4    │ p50_ns           │ tls-off      │ tls-off-aa      │ not-higher │ invalid      │ 1208320   │ 1392640   │ 1.153 │ 184320   │ 0      │ 184320  │ 9      │ 9      │ 9       │ 1126400   │ 4284416   │ 1134592   │ 1867776   │ 120586240 │ 3850240   │ pilot floor │
+│ b4    │ p99_ns           │ tls-off      │ tls-off-aa      │ not-higher │ invalid      │ 24969216  │ 26017792  │ 1.042 │ 1048576  │ 0      │ 1048576 │ 9      │ 9      │ 9       │ 18677760  │ 73400320  │ 21692416  │ 33488896  │ 553648128 │ 90177536  │ pilot floor │
+│ b4s   │ reconnect_p50_ns │ tls-off      │ tls-off-aa      │ not-higher │ inconclusive │ 166199296 │ 171442176 │ 1.032 │ 5242880  │ 0      │ 5242880 │ 10     │ 10     │ 10      │ 145752064 │ 201326592 │ 149946368 │ 185597952 │ 201326592 │ 185597952 │ pilot floor │
+│ b4s   │ reconnect_p99_ns │ tls-off      │ tls-off-aa      │ not-higher │ inconclusive │ 228589568 │ 228589568 │ 1.0   │ 0        │ 0      │ 0       │ 10     │ 10     │ 10      │ 203423744 │ 272629760 │ 190840832 │ 278921216 │ 272629760 │ 278921216 │ pilot floor │
+└───────┴──────────────────┴──────────────┴─────────────────┴────────────┴──────────────┴───────────┴───────────┴───────┴──────────┴────────┴─────────┴────────┴────────┴─────────┴───────────┴───────────┴───────────┴───────────┴───────────┴───────────┴─────────────┘
+
+Go benchmark format: /tmp/zgw-c14/pilot/bench.txt (10 lines)
+
+VERDICT: b1 p50_ns proxy-aa against proxy: invalid
+VERDICT: b1 p99_ns proxy-aa against proxy: invalid
+VERDICT: b2z p50_ns strict-aa against strict: inconclusive
+VERDICT: b2z p99_ns strict-aa against strict: inconclusive
+VERDICT: b3 quiet_p99_ns full-timeout-aa against full-timeout: invalid
+VERDICT: b4 p50_ns tls-off-aa against tls-off: invalid
+VERDICT: b4 p99_ns tls-off-aa against tls-off: invalid
+VERDICT: b4s reconnect_p50_ns tls-off-aa against tls-off: inconclusive
+VERDICT: b4s reconnect_p99_ns tls-off-aa against tls-off: inconclusive
+bench-archive: /tmp/zgw-c14/pilot.tar.gz 9.0M from 1.4G
+VERDICT: FAIL
+pilot exit 1 after 2147 s

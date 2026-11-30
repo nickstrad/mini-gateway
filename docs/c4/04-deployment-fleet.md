@@ -1,6 +1,6 @@
 # C4 Deployment: Deployment: three instances, one database
 
-**Built so far: chunks 0–13. Dashed parts are planned.** In this diagram 8 of 10 elements and 6 of 9 relationships are built. Model: diagram `deployment` in [model.json](model.json). Source of this page: [gen.py](gen.py).
+**Built so far: chunks 0–14. Dashed parts are planned.** In this diagram 8 of 10 elements and 6 of 9 relationships are built. Model: diagram `deployment` in [model.json](model.json). Source of this page: [gen.py](gen.py).
 
 Each instance enforces its own limits. The config declares the instance count and divides the fleet budgets. The table in PLAN.md section 8.2 lists what multiplies, weakens, or survives at N instances. Chunk 13 measured each row in three-instance scenarios, on the simulator and with three real processes; the numbers are in docs/fleet-guarantees.md, which is generated from those runs. Nothing is coordinated at run time, so no arrow joins two instances.
 

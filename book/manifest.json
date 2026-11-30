@@ -110,9 +110,9 @@
     {
       "number": 14,
       "chunk": 14,
-      "title": "How much to trust these numbers (the trade-offs write-up)",
+      "title": "How much to trust these numbers",
       "file": "book/chapters/14-benchmarks-and-trade-offs.md",
-      "status": "planned"
+      "status": "live"
     },
     {
       "number": 15,

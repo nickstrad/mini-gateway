@@ -34,7 +34,7 @@ func runCmd(t *testing.T, args ...string) (int, string, string) {
 func TestTheSeedIsPrintedFirstAndAServedRunExitsZero(t *testing.T) {
 	f := loadgentest.Start(t, loadgentest.Options{})
 	code, out, errs := runCmd(t, "-addr", f.Addr(), "-rate", "50", "-duration", "2500ms", "-conns", "2", "-tenants", "2",
-		"-password", "-", "-late-after", "250ms", "-seed", "123")
+		"-password", "-", "-late-after", "2s", "-seed", "123")
 	if code != exitOK {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errs)
 	}

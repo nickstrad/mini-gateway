@@ -1,0 +1,13 @@
+bench: phase main, 11 runs per arm, scale 100%, seed 14, lock wait 6 ms, campaign /tmp/zgw-c14/mb2
+bench: the report reads the reduced campaign /tmp/zgw-c14/mb2/reduced/mb2
+Calibration calib-end: capacity 4651/s, stopped by errors, sha256:45b93a6746a7120bf364df38de138481003e0e0e26afec24c25efb3b54e333ef
+Calibration calib-start: capacity 3721/s, stopped by errors, sha256:9dd82f56cdaf75b7293c915b84d12328eeeb01393cce771177ccbb8aba5f4c44
+ok   inputs (00-inputs.sql)
+ok   interleaving (10-interleave.sql)
+ok   generator against proxy (11-generator-proxy.sql)
+ok   comparison arms (12-exact.sql)
+ok   overload levels (09-overload.sql)
+ok   soak levels (14-soak.sql)
+VERDICT: b4 p50_ns tls-require against tls-off: no difference
+VERDICT: b4 p99_ns tls-require against tls-off: no difference
+VERDICT: PASS (every check ran and every validity rule held over 33 runs)

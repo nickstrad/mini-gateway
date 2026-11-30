@@ -1,0 +1,22 @@
+BenchmarkB1/direct 1 196 backends-peak 196 connected 279 goodput-per-s 1413120 p50-ns 6373376 p99-ns 304 refused-at-connect
+BenchmarkB1/proxy 1 7 backends-peak 500 connected 279 goodput-per-s 1902592 p50-ns 12058624 p99-ns 0 refused-at-connect
+BenchmarkB1/proxy-aa 1 8 backends-peak 500 connected 279 goodput-per-s 2054144 p50-ns 13221888 p99-ns 0 refused-at-connect
+BenchmarkB2h/off 1 16 backends-peak 100 connected 300 hot-reads 0 refused-at-connect
+BenchmarkB2h/relaxed 1 2 backends-peak 100 connected 4 hot-reads 0 refused-at-connect
+BenchmarkB2h/strict 1 2 backends-peak 100 connected 8 hot-reads 0 refused-at-connect
+BenchmarkB2z/off 1 16 backends-peak 100 connected 557 goodput-per-s 11993088 p50-ns 31129600 p99-ns 0 refused-at-connect 8202 zipf-reads
+BenchmarkB2z/relaxed 1 16 backends-peak 100 connected 557 goodput-per-s 11911168 p50-ns 28573696 p99-ns 0 refused-at-connect 6462 zipf-reads
+BenchmarkB2z/strict 1 16 backends-peak 100 connected 557 goodput-per-s 12763136 p50-ns 34078720 p99-ns 0 refused-at-connect 7383 zipf-reads
+BenchmarkB2z/strict-aa 1 15 backends-peak 100 connected 557 goodput-per-s 12550144 p50-ns 32735232 p99-ns 0 refused-at-connect 7400 zipf-reads
+BenchmarkB3/fifo 1 8 backends-peak 64 connected 374 goodput-per-s 5695864832 p50-ns 6559891456 p99-ns 300 quiet-ok 105906176 quiet-p99-ns 0 refused-at-connect
+BenchmarkB3/full-control-law 1 8 backends-peak 64 connected 1000000 flooder-shed-share-ppm 366 goodput-per-s 2457862144 p50-ns 3170893824 p99-ns 300 quiet-ok 36536320 quiet-p99-ns 0 refused-at-connect
+BenchmarkB3/full-control-law-aa 1 8 backends-peak 64 connected 1000000 flooder-shed-share-ppm 365 goodput-per-s 2411724800 p50-ns 3154116608 p99-ns 300 quiet-ok 32768000 quiet-p99-ns 0 refused-at-connect
+BenchmarkB3/full-timeout 1 8 backends-peak 64 connected 1000000 flooder-shed-share-ppm 361 goodput-per-s 429916160 p50-ns 1172307968 p99-ns 300 quiet-ok 37617664 quiet-p99-ns 0 refused-at-connect
+BenchmarkB3/full-timeout-aa 1 8 backends-peak 64 connected 1000000 flooder-shed-share-ppm 365 goodput-per-s 301989888 p50-ns 1135607808 p99-ns 300 quiet-ok 32210944 quiet-p99-ns 0 refused-at-connect
+BenchmarkB4/tls-off 1 16 backends-peak 32 connected 1161 goodput-per-s 1374208 p50-ns 26542080 p99-ns 0 refused-at-connect
+BenchmarkB4/tls-off-aa 1 16 backends-peak 32 connected 1161 goodput-per-s 1249280 p50-ns 22577152 p99-ns 0 refused-at-connect
+BenchmarkB4/tls-require 1 16 backends-peak 32 connected 1161 goodput-per-s 1343488 p50-ns 23363584 p99-ns 0 refused-at-connect
+BenchmarkB4s/tls-off 1 5 backends-peak 100 connected 168296448 reconnect-p50-ns 217055232 reconnect-p99-ns 0 refused-at-connect 23658496 statement-p50-ns
+BenchmarkB4s/tls-off-aa 1 5 backends-peak 100 connected 168296448 reconnect-p50-ns 222822400 reconnect-p99-ns 0 refused-at-connect 24379392 statement-p50-ns
+BenchmarkB4s/tls-require 1 5 backends-peak 100 connected 222298112 reconnect-p50-ns 315621376 reconnect-p99-ns 0 refused-at-connect 23920640 statement-p50-ns
+BenchmarkB5/overload 1 16 backends-peak 512 connected 682 goodput-per-s 25886720 p50-ns 100401152 p99-ns 0 refused-at-connect

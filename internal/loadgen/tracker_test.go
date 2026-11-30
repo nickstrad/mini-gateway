@@ -366,12 +366,16 @@ func TestSnapshotCountersMoveAndTheMappingExportsEveryMetric(t *testing.T) {
 	}
 	for _, d := range loadgen.Metrics() {
 		if d.Kind == obs.KindHistogram {
-			if h, ok := snap.Hist(obs.ComponentLoadgen, d.Name, obs.Labels{}); !ok || h.Count() == 0 {
+			var l obs.Labels
+			if d.Labels.Has(obs.LabelTenant) {
+				l.Tenant = "t0"
+			}
+			if h, ok := snap.Hist(obs.ComponentLoadgen, d.Name, l); !ok || h.Count() == 0 {
 				t.Errorf("histogram %s did not move", d.Name)
 			}
 			continue
 		}
-		if d.Name == "queued" || d.Name == "in_flight" {
+		if d.Name == "queued" || d.Name == "in_flight" || d.Name == "cycles" {
 			continue
 		}
 		if snap.Sum(obs.ComponentLoadgen, d.Name) == 0 {

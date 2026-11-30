@@ -26,14 +26,15 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/testclient"
 )
 
-// Default timeouts and periodic status interval for Run.
+// Default timeouts, periodic status interval, and the closed-loop arm prefix for Run.
 const (
-	DefaultDrain       = 5 * time.Second
-	DefaultStatusEvery = time.Second
-	DefaultDialTimeout = 10 * time.Second
-	eventsPerConn      = 4
-	nonceBytes         = 18
-	instanceName       = "loadgen"
+	DefaultDrain        = 5 * time.Second
+	DefaultStatusEvery  = time.Second
+	DefaultDialTimeout  = 10 * time.Second
+	eventsPerConn       = 4
+	nonceBytes          = 18
+	instanceName        = "loadgen"
+	ClosedLoopArmPrefix = "closed-loop-"
 )
 
 // Options configures a live load run against a real TCP/TLS target.
@@ -48,7 +49,11 @@ type Options struct {
 	Drain       time.Duration
 	StatusEvery time.Duration
 	DialTimeout time.Duration
+	DialAtOnce  int
 	CSVDir      string
+	Scenario    string
+	Arm         string
+	RunID       string
 	Build       string
 	Status      io.Writer
 }
@@ -120,6 +125,9 @@ func (o *Options) defaults() {
 // final snapshot if o.CSVDir is set.
 func Run(ctx context.Context, o Options) (Result, error) {
 	o.defaults()
+	if o.Tracker.UserPrefix == "" {
+		o.Tracker.UserPrefix = o.UserPrefix
+	}
 	tr, err := loadgen.NewTracker(o.Plan, o.Tracker)
 	if err != nil {
 		return Result{}, err
@@ -129,6 +137,9 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	r.events = make(chan event, cfg.Conns*cfg.MaxOutstanding*eventsPerConn)
 	if err := r.observe(); err != nil {
 		return Result{}, err
+	}
+	if o.Plan.Profile.ClosedLoop() {
+		return r.storm(ctx)
 	}
 	r.connect(ctx)
 	if tr.Snapshot().ConnsOpen == 0 {
@@ -158,18 +169,36 @@ func (r *runner) observe() error {
 	if r.o.CSVDir == "" {
 		return nil
 	}
-	p := r.o.Plan
-	scenario := "load-" + p.Profile.String()
-	runID := scenario + "/" + strconv.FormatInt(p.Seed, 10) + "/" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	scenario, arm, runID := r.o.runNames(time.Now().UnixNano())
 	base := time.Now()
 	w, err := csvflush.New(csvflush.Config{Dir: r.o.CSVDir, Async: true, Clock: func() int64 { return int64(time.Since(base)) },
-		Run: csvflush.RunInfo{RunID: runID, Scenario: scenario, Tier: csvflush.TierReal, Seed: p.Seed,
-			Arm: "rate-" + strconv.FormatInt(p.Rate, 10), Instances: 1, Build: r.o.Build, ConfigFingerprint: p.Fingerprint()}})
+		Run: csvflush.RunInfo{RunID: runID, Scenario: scenario, Tier: csvflush.TierReal, Seed: r.o.Plan.Seed,
+			Arm: arm, Instances: 1, Build: r.o.Build, ConfigFingerprint: r.o.Plan.Fingerprint()}})
 	if err != nil {
 		return err
 	}
 	r.csv = w
 	return r.col.Attach(w)
+}
+
+func (o Options) runNames(nanos int64) (string, string, string) {
+	p := o.Plan
+	scenario := o.Scenario
+	if scenario == "" {
+		scenario = "load-" + p.Profile.String()
+	}
+	arm := o.Arm
+	if arm == "" {
+		arm = "rate-" + strconv.FormatInt(p.Rate, 10)
+		if p.Profile.ClosedLoop() {
+			arm = ClosedLoopArmPrefix + arm
+		}
+	}
+	runID := o.RunID
+	if runID == "" {
+		runID = scenario + "/" + strconv.FormatInt(p.Seed, 10) + "/" + strconv.FormatInt(nanos, 10)
+	}
+	return scenario, arm, runID
 }
 
 func (r *runner) connect(ctx context.Context) {
@@ -178,11 +207,14 @@ func (r *runner) connect(ctx context.Context) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	results := make([]*conn, cfg.Conns)
+	slots := make(chan struct{}, r.dialSlots())
 	for i := range r.conns {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
+			slots <- struct{}{}
 			c, err := r.dial(ctx, i)
+			<-slots
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -203,8 +235,16 @@ func (r *runner) connect(ctx context.Context) {
 	}
 }
 
+func (r *runner) dialSlots() int {
+	n := r.tr.Config().Conns
+	if r.o.DialAtOnce > 0 {
+		n = min(n, r.o.DialAtOnce)
+	}
+	return n
+}
+
 func (r *runner) user(i int) string {
-	return loadgen.TenantUser(r.o.UserPrefix, r.tr.ConnTenant(i))
+	return loadgen.TenantUser(r.o.UserPrefix, r.tr.ConnTenant(i)+r.tr.Config().TenantOffset)
 }
 
 func (r *runner) dial(ctx context.Context, i int) (*conn, error) {
@@ -234,6 +274,8 @@ func (r *runner) dial(ctx context.Context, i int) (*conn, error) {
 	_ = nc.SetDeadline(time.Time{})
 	return &conn{idx: i, nc: nc, sess: sess, jobs: make(chan string, r.tr.Config().MaxOutstanding)}, nil
 }
+
+func testclientQuery(sql string) []byte { return testclient.EncodeQuery(nil, sql) }
 
 func nonce() string {
 	b := make([]byte, nonceBytes)

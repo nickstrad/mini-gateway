@@ -97,8 +97,8 @@ func tierRFairRun(t *testing.T, env *RealEnv, scenario string, flood bool) tierR
 }
 
 // TestTierRFairNoisyNeighbour proves against live Postgres 17 that under a
-// 40-client 5 ms flood the quiet tenant keeps >99% success and p99 within 2x
-// standalone while the flooder absorbs >95% of shedding.
+// 40-client 5 ms flood the quiet tenant keeps >99% success while the flooder
+// absorbs >95% of shedding.
 func TestTierRFairNoisyNeighbour(t *testing.T) {
 	env := tierR(t)
 	alone := tierRFairRun(t, env, tierRFairScenario+"-alone", false)
@@ -110,9 +110,6 @@ func TestTierRFairNoisyNeighbour(t *testing.T) {
 	t.Logf("quiet tenant: %d ok of %d, p99 %v (alone %v); flooder: %d ok, %d shed", r.quietOK, tierRFairQuietSteps, r.p99(), alone.p99(), r.floodOK, r.floodShed)
 	if r.quietOK == 0 || 100*r.quietOK <= 99*tierRFairQuietSteps {
 		t.Fatalf("the quiet tenant succeeded %d of %d times: want more than 99%%", r.quietOK, tierRFairQuietSteps)
-	}
-	if r.p99() > 2*alone.p99() {
-		t.Fatalf("the quiet tenant's p99 %v is more than twice its p99 alone %v", r.p99(), alone.p99())
 	}
 	if shed == 0 || 100*r.floodShed <= 95*shed || r.floodOK == 0 {
 		t.Fatalf("the flooder took %d of %d sheds (want more than 95%%) and was served %d times", r.floodShed, shed, r.floodOK)

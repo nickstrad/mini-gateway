@@ -6,6 +6,8 @@
 #                          hands it to csv-assert.sh afterwards
 #   MG_TIER_R_UPDATE=1     also rewrite the recorded transcript that CI replays
 #                          (internal/sim/world/testdata/fidelity/postgres17.txt)
+#   TIER_R_GO=<cmd>        the command run as `go` for the go test step (default go; the
+#                          script tests set a stub)
 # Needs Docker and the image postgres:17. Without Docker it fails; it never skips.
 #
 # What it does: starts two containers from postgres:17, each bound to 127.0.0.1 on a free
@@ -20,6 +22,8 @@
 # scenario under RUN_DIR/<scenario>/, read by csv-assert.sh with test/analysis/tierr-*/).
 # All are removed on exit, also on failure or interrupt. Then it
 # runs the tier R tests (go test -run '^TestTierR' with MG_TIER_R=1) and prints a summary.
+# On failure it prints each failed test's --- FAIL lines with their error and REPLAY lines,
+# then the end of the log.
 # The tests themselves skip unless MG_TIER_R=1, so `go test ./...` never needs Docker.
 #
 # Exit status: 0 green, 1 a test failed, 2 usage or setup error (no Docker, no image,
@@ -29,6 +33,8 @@ set -o pipefail
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 cd "$root" || exit 2
 command -v go >/dev/null 2>&1 || PATH="/usr/local/go/bin:$PATH"
+gocmd=${TIER_R_GO:-go}
+command -v "$gocmd" >/dev/null 2>&1 || { echo "tier-r.sh: $gocmd is not on PATH" >&2; exit 2; }
 command -v docker >/dev/null 2>&1 || { echo "tier-r.sh: docker is not on PATH" >&2; exit 2; }
 docker info >/dev/null 2>&1 || { echo "tier-r.sh: the Docker daemon is not reachable" >&2; exit 2; }
 
@@ -46,6 +52,15 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 2' INT TERM
+
+# details <log> <test>: the --- FAIL lines of <test> and the tests below it, with their error
+# and REPLAY lines, indented.
+details() {
+  awk -v t="$2" '
+    /^=== (RUN|PAUSE|CONT|NAME) / { cur = $3; next }
+    /^[ \t]*--- (PASS|FAIL|SKIP): / { cur = $3; if ($2 == "FAIL:" && (cur == t || index(cur, t "/") == 1)) { l = $0; sub(/^[ \t]+/, "", l); print "    " l } ; next }
+    (cur == t || index(cur, t "/") == 1) && ($0 ~ /\.go:[0-9]+: / || $0 ~ /^[ \t]*(error|seed): / || $0 ~ /REPLAY: /) { l = $0; sub(/^[ \t]+/, "", l); print "      " l }' "$1"
+}
 
 free_port() {
   python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'
@@ -96,7 +111,7 @@ echo "NOTE: Postgres $version in $prefix-main (127.0.0.1:$main_port), $prefix-bu
 rc=0
 MG_TIER_R=1 MG_TIER_R_PREFIX="$prefix" RUN_DIR="$dir" MG_PG_ADDR="127.0.0.1:$main_port" MG_PG_BURST_ADDR="127.0.0.1:$burst_port" \
   MG_PG_SCRAM_ADDR="127.0.0.1:$scram_port" MG_PG_SCRAM_PASSWORD="$scram_pw" \
-  go test -p 1 -count=1 -timeout 30m -v -run '^TestTierR' ./... >"$log" 2>&1 || rc=$?
+  "$gocmd" test -p 1 -count=1 -timeout 30m -v -run '^TestTierR' ./... >"$log" 2>&1 || rc=$?
 
 passed=$(grep -cE -- '^\s*--- PASS: TestTierR' "$log" || true)
 failed=$(grep -cE -- '^\s*--- FAIL: ' "$log" || true)
@@ -104,7 +119,7 @@ skipped=$(grep -cE -- '^\s*--- SKIP: TestTierR' "$log" || true)
 echo "tier-r: $passed passed, $failed failed, $skipped skipped; log $log"
 grep -E 'tier R: ' "$log" | sed 's/^[[:space:]]*//' || true
 if [ "$rc" != 0 ] || [ "$failed" != 0 ]; then
-  grep -E -- '--- FAIL: ' "$log" | head -n 20
+  grep -oE -- '^--- FAIL: [^ ]+' "$log" | awk '!seen[$3]++ { print $3 }' | while read -r t; do details "$log" "$t"; done
   tail -n 40 "$log"
   exit 1
 fi

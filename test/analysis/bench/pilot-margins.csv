@@ -1,0 +1,10 @@
+bench,metric,baseline_arm,aa_arm,candidate_arm,direction,margin_ratio,min_valid_runs,window_ns,foreign_avg_mc,foreign_window_mc,claim
+b1,p50_ns,proxy,proxy-aa,proxy-aa,higher,0,10,1000000000,500,1500,pilot floor
+b1,p99_ns,proxy,proxy-aa,proxy-aa,higher,0,10,1000000000,500,1500,pilot floor
+b2z,p50_ns,strict,strict-aa,strict-aa,higher,0,10,1000000000,500,1500,pilot floor
+b2z,p99_ns,strict,strict-aa,strict-aa,higher,0,10,1000000000,500,1500,pilot floor
+b3,quiet_p99_ns,full-timeout,full-timeout-aa,full-timeout-aa,higher,0,10,3000000000,500,1500,pilot floor
+b4,p50_ns,tls-off,tls-off-aa,tls-off-aa,not-higher,0,10,1000000000,500,1500,pilot floor
+b4,p99_ns,tls-off,tls-off-aa,tls-off-aa,not-higher,0,10,1000000000,500,1500,pilot floor
+b4s,reconnect_p50_ns,tls-off,tls-off-aa,tls-off-aa,not-higher,0,10,1000000000,500,1500,pilot floor
+b4s,reconnect_p99_ns,tls-off,tls-off-aa,tls-off-aa,not-higher,0,10,1000000000,500,1500,pilot floor
