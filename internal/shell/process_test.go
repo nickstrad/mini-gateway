@@ -12,7 +12,7 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs"
 	"github.com/nickstrad/mini-gateway/internal/obs/csvflush"
 	"github.com/nickstrad/mini-gateway/internal/obs/jsonstats"
-	"github.com/nickstrad/mini-gateway/internal/obs/procsrc"
+	"github.com/nickstrad/mini-gateway/internal/shell/procsrc"
 )
 
 func TestShellPublishesTheProcessSource(t *testing.T) {

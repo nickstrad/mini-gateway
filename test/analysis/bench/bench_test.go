@@ -148,7 +148,7 @@ func (c *campaign) queries(files ...string) map[string][][]string {
 		c.t.Fatal(err)
 	}
 	var in strings.Builder
-	fmt.Fprintf(&in, "SET memory_limit = '1GB';\nSET threads = 2;\n")
+	fmt.Fprintf(&in, "SET memory_limit = '1GB';\nSET threads = 1;\n")
 	fmt.Fprintf(&in, "SET VARIABLE root = '%s';\nSET VARIABLE margins = '%s';\nSET VARIABLE carried = '%s';\n", c.dir, c.margins, carried)
 	if c.plant != "" {
 		fmt.Fprintf(&in, "SET VARIABLE plant = '%s';\n", c.plant)

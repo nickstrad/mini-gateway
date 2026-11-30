@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/nickstrad/mini-gateway/internal/config"
-	"github.com/nickstrad/mini-gateway/internal/obs/procsrc"
+	"github.com/nickstrad/mini-gateway/internal/shell/procsrc"
 )
 
 func TestTheBinaryCarriesTheProcessHealthRule(t *testing.T) {

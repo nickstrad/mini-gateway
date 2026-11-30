@@ -13,7 +13,7 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs"
 	"github.com/nickstrad/mini-gateway/internal/obs/catalog"
 	"github.com/nickstrad/mini-gateway/internal/obs/obstest"
-	"github.com/nickstrad/mini-gateway/internal/obs/procsrc"
+	"github.com/nickstrad/mini-gateway/internal/shell/procsrc"
 )
 
 const (

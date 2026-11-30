@@ -16,10 +16,10 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs/enginesrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/fleetsrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/poolsrc"
-	"github.com/nickstrad/mini-gateway/internal/obs/procsrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/retrysrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/simsrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/wiresrc"
+	"github.com/nickstrad/mini-gateway/internal/shell/procsrc"
 )
 
 // DocPath is the repository-relative path of the generated CSV schema document.

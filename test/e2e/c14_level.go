@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/nickstrad/mini-gateway/internal/obs"
-	"github.com/nickstrad/mini-gateway/internal/obs/procsrc"
+	"github.com/nickstrad/mini-gateway/internal/shell/procsrc"
 )
 
 type ProcessLevel struct {

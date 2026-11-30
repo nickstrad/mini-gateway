@@ -18,10 +18,10 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs"
 	"github.com/nickstrad/mini-gateway/internal/obs/enginesrc"
 	"github.com/nickstrad/mini-gateway/internal/obs/fleetsrc"
-	"github.com/nickstrad/mini-gateway/internal/obs/procsrc"
 	"github.com/nickstrad/mini-gateway/internal/pgwire"
 	"github.com/nickstrad/mini-gateway/internal/proxy"
 	"github.com/nickstrad/mini-gateway/internal/shell"
+	"github.com/nickstrad/mini-gateway/internal/shell/procsrc"
 )
 
 const usage = `gwarm runs the gateway's shell and engine from a configuration file with one arm edit applied,
