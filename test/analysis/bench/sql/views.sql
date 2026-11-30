@@ -693,9 +693,10 @@ FROM r WHERE bench IN (SELECT bench FROM r WHERE client_tls = 'require') GROUP B
 HAVING count(DISTINCT key_type) FILTER (WHERE key_type <> '') <> 1 OR count(*) FILTER (WHERE key_type = '') > 0
 UNION ALL
 SELECT 'exact-value-missing', v.bench, v.arm, v.dir || ' has no value for ' || q.metric
-FROM good v JOIN required_exact q ON q.bench = v.bench AND (q.kind = '' OR q.kind = v.kind OR (q.kind = 'gateway' AND v.kind <> 'direct')
+FROM r v JOIN required_exact q ON q.bench = v.bench AND (q.kind = '' OR q.kind = v.kind OR (q.kind = 'gateway' AND v.kind <> 'direct')
   OR (q.kind = 'refused' AND coalesce((SELECT refused FROM lg_totals t WHERE t.dir = v.dir), 0) > 0))
-WHERE NOT EXISTS (SELECT 1 FROM exact_values e WHERE e.dir = v.dir AND e.metric = q.metric)
+WHERE (q.metric <> 'goodput_per_s' OR v.dir IN (SELECT dir FROM good))
+ AND NOT EXISTS (SELECT 1 FROM exact_values e WHERE e.dir = v.dir AND e.metric = q.metric)
 UNION ALL
 SELECT 'not-interleaved', bench, '', detail FROM interleave
 UNION ALL

@@ -84,3 +84,10 @@ The corrected independent MINOR reproduction uses the old `09-overload.sql` from
 08bd13b over the fixture after deleting process.goroutines observations: it returns
 three `goroutines-after-load` rows with NULL detail (`minor-before.log`: 3). The retained
 regression checks the repaired rows contain `missing`.
+
+The existing per-file diagnostics are preserved: `09-overload.sql` inspects raw run
+inputs, and `12-exact.sql` inspects missing values for all runs while keeping numerical
+comparisons restricted to valid runs. Exact input diagnostics likewise survive a run's
+exclusion. `TestTheRecordedCampaignPassesEveryCheckAndMatchesItsGolden` (45.44 s) and
+`TestMissingHeadlineAndOverloadEvidenceFailsItsGate` (52.86 s) both pass with these
+changes (`gate-diagnostics.jsonl`).
