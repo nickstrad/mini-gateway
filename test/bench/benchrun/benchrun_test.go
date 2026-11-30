@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+// TestEveryBenchmarkPlansAValidLoadAndItsFingerprintIsTheLoadToolsOwn proves
+// every benchmark and soak arm constructs a valid loadgen.Plan with a non-empty fingerprint.
 func TestEveryBenchmarkPlansAValidLoadAndItsFingerprintIsTheLoadToolsOwn(t *testing.T) {
 	for _, b := range append(benches(), soakBench()) {
 		for _, a := range b.Arms {
@@ -27,6 +29,8 @@ func TestEveryBenchmarkPlansAValidLoadAndItsFingerprintIsTheLoadToolsOwn(t *test
 	}
 }
 
+// TestEveryBenchmarkHasOneBaselineAndItsAACopyNamesIt proves benchmark IDs and
+// arm names are unique, A/A copies name existing arms, and pilot mode picks baseline + A/A.
 func TestEveryBenchmarkHasOneBaselineAndItsAACopyNamesIt(t *testing.T) {
 	ids := map[string]bool{}
 	for _, b := range benches() {
@@ -56,6 +60,8 @@ func TestEveryBenchmarkHasOneBaselineAndItsAACopyNamesIt(t *testing.T) {
 	}
 }
 
+// TestTheOrderInterleavesEveryArmOncePerRep proves seeded repetition orders
+// visit every arm once per repetition and vary the starting arm across reps.
 func TestTheOrderInterleavesEveryArmOncePerRep(t *testing.T) {
 	r := rand.New(rand.NewPCG(5, 14))
 	arms := 4
@@ -74,6 +80,8 @@ func TestTheOrderInterleavesEveryArmOncePerRep(t *testing.T) {
 	}
 }
 
+// TestDeparturesListOnlyTheSettingsThatDifferFromTheDefaults proves departures
+// formats only keys whose resolved values differ from defaults, in sorted order.
 func TestDeparturesListOnlyTheSettingsThatDifferFromTheDefaults(t *testing.T) {
 	got := departures(map[string]string{"pool.connections": "16", "queue.rule": "timeout", "limit.threshold": "2.5s"},
 		map[string]string{"pool.connections": "4", "queue.rule": "timeout", "limit.threshold": "100ms"})
@@ -85,6 +93,8 @@ func TestDeparturesListOnlyTheSettingsThatDifferFromTheDefaults(t *testing.T) {
 	}
 }
 
+// TestUsageAndSetupErrorsExit2 proves invalid flags and a missing MG_BENCH=1
+// environment variable both exit with exitSetup (2).
 func TestUsageAndSetupErrorsExit2(t *testing.T) {
 	t.Setenv(benchEnv, "1")
 	for _, args := range [][]string{{}, {"-out", "x"}, {"-out", "x", "-gateway", "g", "-gwarm", "a", "-loadgen", "l", "-phase", "other"},
@@ -103,6 +113,8 @@ func TestUsageAndSetupErrorsExit2(t *testing.T) {
 	}
 }
 
+// TestLoadArgsCarryEveryShapeFlag proves loadArgs emits every profile-specific
+// flag required by each benchmark arm and omits conflicting flags.
 func TestLoadArgsCarryEveryShapeFlag(t *testing.T) {
 	for _, b := range benches() {
 		for _, a := range b.Arms {
@@ -117,6 +129,8 @@ func TestLoadArgsCarryEveryShapeFlag(t *testing.T) {
 	}
 }
 
+// TestAReplacedProcessKeepsItsCPUInTheOwnTotal proves retiring and replacing a
+// tracked process name preserves its accumulated CPU time in ownMs.
 func TestAReplacedProcessKeepsItsCPUInTheOwnTotal(t *testing.T) {
 	s := &cpuSampler{procs: map[string]*tracked{}}
 	s.procs["gateway"] = &tracked{pid: -1, last: 700}
@@ -130,6 +144,8 @@ func TestAReplacedProcessKeepsItsCPUInTheOwnTotal(t *testing.T) {
 	}
 }
 
+// TestAnArmsObsSettingsMergeIntoTheCSVSettings proves arm-level obs overrides
+// merge into the base obs map without clobbering the csv directory configuration.
 func TestAnArmsObsSettingsMergeIntoTheCSVSettings(t *testing.T) {
 	pg := &pgEnv{addr: "127.0.0.1:5432"}
 	cfg := gatewayConfig(pg, map[string]string{}, soakBench().Arms[0], "/tmp/x", "bench-soak")

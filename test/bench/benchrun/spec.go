@@ -91,6 +91,8 @@ func aa(a armSpec) armSpec {
 }
 
 func benches() []benchSpec {
+	// DialAtOnce 64 stays below limits.max_startup (128) so opening 500 client
+	// connections succeeds without startup throttling.
 	fan := loadSpec{Profile: "fan-in", Conns: 500, Tenants: 4, Keys: benchKeys, RatePermille: 60, Duration: 20 * time.Second,
 		LateAfter: 25 * time.Millisecond, MaxOutstanding: 64, DialAtOnce: 64, Drain: 5 * time.Second, TLS: tlsOff}
 	proxy := armSpec{Name: "proxy", Kind: kindBinary, Gateway: gw(16, nil), Load: fan, Baseline: true}
@@ -100,6 +102,8 @@ func benches() []benchSpec {
 
 	hot := loadSpec{Profile: "fan-in", Conns: 100, Tenants: 4, Keys: 1, ReadFrom: "bench_hot", Rate: 2000, Duration: 150 * time.Millisecond,
 		LateAfter: 25 * time.Millisecond, MaxOutstanding: 64, Drain: 20 * time.Second, TLS: tlsOff}
+	// Relax queue and limit thresholds so the uncoalesced "off" arm serves all
+	// 300 reads instead of shedding them under the 200 ms hot-key burst.
 	hotGW := func(mode, join string) map[string]any {
 		return gw(16, map[string]any{"coalesce": map[string]any{"mode": mode, "join": join}, "queue": relaxedQueue(),
 			"limit": map[string]any{"threshold": "2500ms"}})
@@ -121,6 +125,8 @@ func benches() []benchSpec {
 			{Name: "relaxed", Kind: kindBinary, Gateway: zgw("auto", "relaxed"), Load: zl}, aa(strict)},
 		Warmup: 3 * time.Second, Settle: 2 * time.Second, Capacity: "calib", Counter: "zipf-reads", Pilot: true}
 
+	// Pool of 8 at 20 ms per flooder query gives 400/s capacity; 800/s keeps a
+	// standing queue while tenant1 sends 20/s of 10 ms queries.
 	noisy := loadSpec{Profile: "noisy", Conns: 64, Noisy: "800:20000,20:10000", SleepFrom: stalledRelation, Duration: 15 * time.Second,
 		LateAfter: 25 * time.Millisecond, MaxOutstanding: 1024, Drain: 5 * time.Second, TLS: tlsOff}
 	full := armSpec{Name: "full-timeout", Kind: kindArm, Edit: editFull, Gateway: gw(8, nil), Load: noisy, Baseline: true}

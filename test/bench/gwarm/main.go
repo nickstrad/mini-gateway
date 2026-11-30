@@ -1,3 +1,6 @@
+// Command gwarm runs mini-gateway's shell and proxy engine with a single
+// benchmark-arm modification (-arm full or -arm fifo) so comparison arms run as
+// identical process types from the same build. It requires MG_BENCH=1.
 package main
 
 import (
@@ -64,6 +67,8 @@ func edit(arm string) (func(*proxy.Config), error) {
 	case armFull:
 		return func(*proxy.Config) {}, nil
 	case armFIFO:
+		// Zeroing Admission and Limit strips per-tenant queues, shedding, and
+		// adaptive concurrency so all traffic falls back to a single FIFO wait.
 		return func(pc *proxy.Config) {
 			pc.Admission = admission.Config{}
 			pc.Limit = admission.LimitConfig{}

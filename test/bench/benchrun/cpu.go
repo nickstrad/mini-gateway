@@ -82,6 +82,8 @@ func (s *cpuSampler) loop() {
 func (s *cpuSampler) track(name string, pid int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Fold any prior process under the same role name into retired so ownMs stays
+	// monotonic when a new gateway or loadgen starts in the next run.
 	if old, ok := s.procs[name]; ok {
 		s.retired += old.cpu()
 	}
@@ -190,6 +192,8 @@ func hostBusyMs() (int64, int64) {
 		n, _ := strconv.ParseInt(fields[i], 10, 64)
 		return n
 	}
+	// Count only user + nice + system ticks; irq and softirq are omitted because
+	// softirq from the benchmark's own loopback/bridge traffic cannot be attributed per process.
 	busy := v(1) + v(2) + v(3)
 	return busy * milliPerCore / clockTicks, v(8) * milliPerCore / clockTicks
 }

@@ -53,6 +53,8 @@ func verifiers(n int) (map[string]string, error) {
 	return out, nil
 }
 
+// defaultsConfig builds the shipped-defaults baseline used by departures();
+// dropping obs ensures benchmark overrides like obs.detail=true are reported.
 func defaultsConfig(pg *pgEnv, ver map[string]string) map[string]any {
 	cfg := baseConfig(pg, ver, "", "")
 	delete(cfg, "obs")

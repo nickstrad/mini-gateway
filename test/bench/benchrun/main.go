@@ -1,3 +1,7 @@
+// Command benchrun drives a benchmark or soak campaign against a dedicated
+// Postgres 17 container: it runs calibration, interleaves arms per repetition
+// from a recorded seed, gates runs on foreign host CPU, and writes bench.csv.
+// It requires MG_BENCH=1 and is normally invoked through scripts/bench.sh.
 package main
 
 import (
