@@ -21,7 +21,8 @@
 # failed scenario is followed by its --- FAIL lines, error lines and REPLAY lines; a failed SQL
 # assertion by the FAIL lines and violating rows of its .sql.log (csv-assert.sh prints up to
 # 20 rows per file; scripts/report.sh prints all of them). A run folder that no scenario line
-# names gets a line `<scenario> (SQL)` of its own. A skipped scenario is listed, not failed.
+# names gets a line `<scenario> (SQL)` of its own. A skipped scenario is listed, not failed. A tier R run
+# folder with no test/analysis/<scenario>/*.sql has nothing to assert and gets no SQL line.
 # Exit status: 0 green, 1 a scenario or an assertion failed, 2 usage or setup error.
 set -u
 set -o pipefail
@@ -195,6 +196,7 @@ if [ "${CHAOS_TIER_R:-1}" != 0 ] && command -v docker >/dev/null 2>&1 && docker 
   for s in "$dir"/tier-r/tierr-*; do
     [ -d "$s" ] || continue
     sc=$(basename "$s")
+    compgen -G "test/analysis/$sc/*.sql" >/dev/null || continue
     verdict=pass
     if ! scripts/csv-assert.sh "$s" test/analysis/"$sc"/*.sql >"$s.sql.log" 2>&1; then verdict="FAIL(sql)"; failed=$((failed + 1)); fi
     show "$s.sql.log"
