@@ -38,6 +38,9 @@ One rule holds for every deadline: time passes before the event. When an event a
 | No-share list: a key whose reply passed coalesce.max_reply_bytes is not shared again for this long | coalescer, no-share list (swept at the expiry) | `coalesce.no_share_for` | 10s | The key is shared again |
 | A request's deadline for a retry by the proxy (from the request's arrival) | engine, retry at the loss of a statement | `timeouts.statement` | 30s | No retry at or after it; a retry's queue wait and statement deadline end at it (ERROR 53M01, or 08006/08007) |
 | Drain, from the instant draining begins (SIGTERM or SIGINT) | engine, drain stage (the shell holds the same bound on its clock) | `timeouts.statement + 1s` | 31s | Every client still holding an accepted request or an open transaction is closed and counted cut mid-answer; idle clients are closed; the process exits 0 |
+| One OTLP push: connect, request body, answer headers and answer body together | OTLP runner (request context) | `obs.otlp.interval / 2, at most 5s` | 5s | The push ends as deadline, counted; the next push is due on schedule |
+| Backoff before an OTLP retry (doubling from 250ms, jittered by instance) | OTLP core | `obs.otlp.interval / 2, at most 5s` | 5s | The retry, or the next due snapshot supersedes it |
+| Final OTLP push: at most 2s after the final publish; a second signal ends it at once | shell shutdown, after the final publish | `(constant)` | 2s | Anything still unsent is dropped and counted (closed) |
 
 ## Nesting checked at config load
 

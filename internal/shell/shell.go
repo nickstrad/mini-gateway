@@ -19,6 +19,7 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs/jsonstats"
 	"github.com/nickstrad/mini-gateway/internal/obs/promtext"
 	"github.com/nickstrad/mini-gateway/internal/proxy"
+	"github.com/nickstrad/mini-gateway/internal/shell/otlphttp"
 )
 
 const (
@@ -72,6 +73,9 @@ type ObsConfig struct {
 	CSVDir            string
 	CSVMaxBytes       int64
 	CSVScenario       string
+	OTLPEndpoint      string
+	OTLPInterval      time.Duration
+	OTLPTransport     http.RoundTripper
 }
 
 // Config configures a Shell instance.
@@ -117,6 +121,8 @@ type Shell struct {
 	json      *jsonstats.Adapter
 	prom      *promtext.Adapter
 	csv       *csvflush.Writer
+	otlp      *otlphttp.Exporter
+	closeStop context.Context
 	pub       atomic.Pointer[published]
 	admin     *http.Server
 
@@ -210,6 +216,9 @@ func (s *Shell) Start() error {
 	s.listenerUp.Store(true)
 	s.spawn(s.engineLoop, nil)
 	s.spawn(s.acceptLoop, nil)
+	if s.otlp != nil {
+		s.otlp.Start(func(f func()) { s.spawn(f, nil) })
+	}
 	if s.cfg.AdminListener != nil {
 		s.startAdmin()
 	}
@@ -254,6 +263,8 @@ func (s *Shell) closeWithStop(stop context.Context) error {
 			live = append(live, c)
 		}
 		s.mu.Unlock()
+		// Store closeStop before closing s.stop so engineExit sees it in closeObs.
+		s.closeStop = stop
 		close(s.stop)
 		_ = s.cfg.Listener.Close()
 		s.stopAdmin(stop)

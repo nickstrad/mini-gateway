@@ -766,6 +766,246 @@
   },
   {
    "component": "obs",
+   "metric": "otlp_in_flight",
+   "kind": "gauge",
+   "tenant": "",
+   "outcome": "",
+   "reason": "",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_interval",
+   "kind": "gauge",
+   "tenant": "",
+   "outcome": "",
+   "reason": "",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_points_rejected",
+   "kind": "counter",
+   "tenant": "",
+   "outcome": "",
+   "reason": "",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_push_failures",
+   "kind": "counter",
+   "tenant": "",
+   "outcome": "",
+   "reason": "client_error",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_push_failures",
+   "kind": "counter",
+   "tenant": "",
+   "outcome": "",
+   "reason": "deadline",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_push_failures",
+   "kind": "counter",
+   "tenant": "",
+   "outcome": "",
+   "reason": "other_status",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_push_failures",
+   "kind": "counter",
+   "tenant": "",
+   "outcome": "",
+   "reason": "server_error",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_push_failures",
+   "kind": "counter",
+   "tenant": "",
+   "outcome": "",
+   "reason": "throttled",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_push_failures",
+   "kind": "counter",
+   "tenant": "",
+   "outcome": "",
+   "reason": "transport",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_push_failures",
+   "kind": "counter",
+   "tenant": "",
+   "outcome": "",
+   "reason": "unavailable",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_push_latency_last",
+   "kind": "gauge",
+   "tenant": "",
+   "outcome": "",
+   "reason": "",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_pushes",
+   "kind": "counter",
+   "tenant": "",
+   "outcome": "",
+   "reason": "",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_queue_bytes",
+   "kind": "gauge",
+   "tenant": "",
+   "outcome": "",
+   "reason": "",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_queue_depth",
+   "kind": "gauge",
+   "tenant": "",
+   "outcome": "",
+   "reason": "",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_responses_garbage",
+   "kind": "counter",
+   "tenant": "",
+   "outcome": "",
+   "reason": "",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_retries",
+   "kind": "counter",
+   "tenant": "",
+   "outcome": "",
+   "reason": "",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_snapshots_delivered",
+   "kind": "counter",
+   "tenant": "",
+   "outcome": "",
+   "reason": "",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_snapshots_dropped",
+   "kind": "counter",
+   "tenant": "",
+   "outcome": "",
+   "reason": "closed",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_snapshots_dropped",
+   "kind": "counter",
+   "tenant": "",
+   "outcome": "",
+   "reason": "queue_full",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_snapshots_dropped",
+   "kind": "counter",
+   "tenant": "",
+   "outcome": "",
+   "reason": "superseded",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_snapshots_dropped",
+   "kind": "counter",
+   "tenant": "",
+   "outcome": "",
+   "reason": "too_large",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_snapshots_offered",
+   "kind": "counter",
+   "tenant": "",
+   "outcome": "",
+   "reason": "",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_snapshots_rejected",
+   "kind": "counter",
+   "tenant": "",
+   "outcome": "",
+   "reason": "",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
+   "metric": "otlp_tenants_tracked",
+   "kind": "gauge",
+   "tenant": "",
+   "outcome": "",
+   "reason": "",
+   "mode": "",
+   "value": 0
+  },
+  {
+   "component": "obs",
    "metric": "prom_tenants_tracked",
    "kind": "gauge",
    "tenant": "",

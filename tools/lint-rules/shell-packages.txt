@@ -3,3 +3,5 @@
 # lists this one is set from the start: a pattern whose directory does not exist yet is
 # skipped, so the lint starts working the moment the shell is created.
 internal/shell/...
+# Chunk 15: the OTLP runner's channels (wake bell, close and done signals).
+internal/shell/otlphttp

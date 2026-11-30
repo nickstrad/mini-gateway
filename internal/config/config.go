@@ -27,6 +27,8 @@ const (
 	DefaultBackendTLS      = "disable"
 	DefaultLeaseReset      = "always"
 	DefaultPublishInterval = time.Second
+	DefaultOTLPInterval    = 10 * time.Second
+	MaxOTLPInterval        = time.Hour
 	DefaultFleetInstances  = 1
 	DefaultConnectRate     = 10
 	DefaultBackendMax      = 100
@@ -195,6 +197,14 @@ type Obs struct {
 	PublishInterval Duration `json:"publish_interval"`
 	Detail          bool     `json:"detail"`
 	CSV             CSV      `json:"csv"`
+	OTLP            OTLP     `json:"otlp,omitzero"`
+}
+
+// OTLP configures the optional OTLP/HTTP metrics push adapter. Both fields use
+// omitzero so configs without OTLP keep their existing fingerprint unchanged.
+type OTLP struct {
+	Endpoint string   `json:"endpoint,omitzero"`
+	Interval Duration `json:"interval,omitzero"`
 }
 
 // CSV configures the real-process CSV flush adapter.

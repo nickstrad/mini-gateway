@@ -36,5 +36,9 @@ One row per bounded thing in the walking skeleton (chunk 6), with its default. C
 | Unprocessed reads per connection | proxy memory: a pause takes effect before the next read | 1 read of 16384 bytes | `(constant)` | The reader waits until the engine has taken the read | `-` | `-` |
 | Write queue per connection | proxy memory if the engine's own bound were broken | 69206016 bytes, 65536 items | `(constant)` | Connection closed | `timeouts.client_write per write` | `engine.shell_write_queue_overflows` |
 | Live sockets | file descriptors | 69632 | `(constant)` | New sockets closed at once | `-` | `engine.shell_accept_refused` |
+| OTLP push queue | proxy memory while the Collector is slow or down | 4 snapshots and 4194304 encoded bytes | `(constant)` | The oldest waiting snapshot is dropped and counted (queue_full); the publish that dropped reports an export error | `-` | `obs.otlp_queue_depth` |
+| One OTLP payload | proxy memory and the Collector's request limit | 4194304 bytes | `(constant)` | The snapshot is dropped unsent (too_large) | `-` | `obs.otlp_snapshots_dropped` |
+| OTLP answer body read | proxy memory against a huge answer | 65536 bytes | `(constant)` | The rest is not read; the answer is counted as garbage | `-` | `obs.otlp_responses_garbage` |
+| OTLP retries | the Collector against a retry storm | 2 banked, one more per obs.otlp.interval | `(constant)` | The retry waits for a token or is superseded by the next snapshot | `-` | `obs.otlp_retries` |
 
 Not yet built: active-tenant states for fairness (chunk 9).

@@ -1,6 +1,6 @@
 #!/bin/bash
 # make run-down: stop the dev gateway and remove the stack's containers, network and
-# volumes. CSV runs under $MG_DEV_DIR/csv and $MG_DEV_DIR/load are kept for `make report`;
+# volumes, the OTLP=1 Collector and Prometheus included. CSV runs under $MG_DEV_DIR/csv and $MG_DEV_DIR/load are kept for `make report`;
 # binaries, configs and the pid file are removed. Safe to run when nothing is up.
 # Exit status: 0 nothing is left, 1 something could not be removed or Docker could not list
 # what is there.
@@ -31,6 +31,8 @@ listed() {
 }
 if command -v docker >/dev/null 2>&1; then
   "${dev_compose[@]}" down -v --remove-orphans --timeout 10 >/dev/null 2>&1 || echo "run-down: docker compose down failed; removing what is left one by one" >&2
+  MG_OBS_PROJECT=${MG_OBS_PROJECT:-$MG_DEV_PROJECT-obs}
+  ( . "$dev_root/deploy/obs-dev/env.sh" && obs_down ) || rc=1
   if left=$(listed containers docker ps -aq --filter "name=^${MG_DEV_PROJECT}-"); then
     [ -n "$left" ] && { docker rm -f -v $left >/dev/null 2>&1 || rc=1; }
   else

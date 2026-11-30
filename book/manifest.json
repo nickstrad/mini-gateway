@@ -119,7 +119,7 @@
       "chunk": 15,
       "title": "Adding an exporter without touching a component",
       "file": "book/chapters/15-otlp-exporter.md",
-      "status": "planned"
+      "status": "live"
     }
   ]
 }

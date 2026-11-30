@@ -264,6 +264,13 @@ Record: `chunks/c13-fleet-drain/` (notes, gate extra).
 | `chunks/c13-fleet-drain/gate/extra.sh` | G10: the drain, fleet and merge canaries and the 300-sequence randomized drain test on their own | Opus | — |
 | `../docs/knowledge/fleet-drain.md` | Facts for later chunks: the fleet block, the engine's drain and its classes, the pool's draining, the shell's `RunDrain`, the simulator fleet, scenario pitfalls | Opus | — |
 
+## Chunk 15 — OTLP push exporter (Opus, 2026-11-30)
+
+| Path | Purpose | Author seat | What it proved / last result |
+| --- | --- | --- | --- |
+| `../scripts/obs-chain.sh` (built) | The chain check: the real binary's OTLP push through a pinned Collector into Prometheus, compared with the CSV flush of the same run (one instance with the Collector stopped and paused, then three); result JSON; `VERBOSE=1` raw | Opus | See `chunks/c15-otlp/obs-chain/summary.md` |
+| `../deploy/obs-dev/` (`make obs-up`, `make obs-down`) | Collector contrib 0.145.0 + Prometheus v3.9.1 pinned by digest, ports on 127.0.0.1 | Opus | Up in about 10 s, down leaves nothing |
+| `chunks/c15-otlp/gate/extra.sh` | G10: the path rule (`allowed-paths.txt`) with its canary, the recorded chain result's hold, the OTLP canaries | Opus | Green on the branch; red on a planted `internal/pool/pool.go` |
 ## Chunk 14 — Benchmarks and the long runs (Opus, 2026-11-29)
 
 Record: `chunks/c14-bench/`.

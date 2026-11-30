@@ -46,7 +46,8 @@ schema and every metric: `docs/csv-schema.md` (generated).
   list: no locks, so a reader on another goroutine (the admin listener, chunk 6) needs the
   shell to hand the copy over.
 - The `obs` component's own counters are filled from adapters that implement
-  `obs.FlushReporter` (CSV) and `obs.TenantReporter` (Prometheus); the values in snapshot N
+  `obs.FlushReporter` (CSV), `obs.TenantReporter` (Prometheus) and `obs.PushReporter` (OTLP,
+  chunk 15: `obs.otlp_*`, see `otlp-chain.md`); the values in snapshot N
   describe the adapters' state before publish N.
 - Health: `c.Health(table)` evaluates the rules over the last snapshot with the `obs` points
   refreshed to now (`adapter_failing`, `emit_failing` of the latest publish), so it shows a
@@ -59,6 +60,9 @@ schema and every metric: `docs/csv-schema.md` (generated).
   with every adapter attached and a background timer publishing every `Interval` (default
   100 ms) of virtual time, plus `FlushAt` instants, plus a final publish at the end; then
   closes the CSV writer. `run.Check()` is the round trip + adapter sanity check.
+  `simrun.Options.Extra(collector)` attaches further adapters (chunk 15's OTLP tier S test).
+- Tenant folding and re-bucketing live in `promtext.Folder` (chunk 15) so the Prometheus text
+  and OTLP adapters share them; `Folder.Update` must run on every publish.
 
 ## CSV flush
 

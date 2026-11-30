@@ -14,6 +14,7 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs/csvflush"
 	"github.com/nickstrad/mini-gateway/internal/obs/jsonstats"
 	"github.com/nickstrad/mini-gateway/internal/obs/promtext"
+	"github.com/nickstrad/mini-gateway/internal/shell/otlphttp"
 	"github.com/nickstrad/mini-gateway/internal/shell/procsrc"
 )
 
@@ -48,7 +49,10 @@ func (s *Shell) wireObs() error {
 		}
 	}
 	s.json = jsonstats.New(nil)
-	s.prom = promtext.New(s.collector.Registry(), nil, promtext.Config{})
+	// Share one promtext.Config between both adapters so tenant folding and
+	// histogram bounds match across Prometheus scrape and OTLP push routes.
+	labels := promtext.Config{}
+	s.prom = promtext.New(s.collector.Registry(), nil, labels)
 	adapters := []obs.Adapter{s.json, s.prom}
 	if o.CSVDir != "" {
 		w, err := csvflush.New(csvflush.Config{Dir: o.CSVDir, MaxBytes: o.CSVMaxBytes, Async: true,
@@ -60,6 +64,17 @@ func (s *Shell) wireObs() error {
 		}
 		s.csv = w
 		adapters = append(adapters, w)
+	}
+	if o.OTLPEndpoint != "" {
+		base := s.base
+		x, err := otlphttp.New(otlphttp.Config{Endpoint: o.OTLPEndpoint, Interval: o.OTLPInterval, Instance: o.Instance,
+			Registry: s.collector.Registry(), Prom: labels, StartUnixNano: base.UnixNano(),
+			Clock: func() int64 { return int64(time.Since(base)) }, Transport: o.OTLPTransport})
+		if err != nil {
+			return errors.Join(err, s.closeObs())
+		}
+		s.otlp = x
+		adapters = append(adapters, s.otlpAdapter(x, o))
 	}
 	for _, a := range adapters {
 		if err := s.collector.Attach(a); err != nil {
@@ -78,10 +93,20 @@ func (s *Shell) CSVRunDir() string {
 }
 
 func (s *Shell) closeObs() error {
-	if s.csv == nil {
-		return nil
+	var errs []error
+	// Close CSV before OTLP so the final CSV flush finishes even if a second
+	// signal aborts the final OTLP push.
+	if s.csv != nil {
+		errs = append(errs, s.csv.Close())
 	}
-	return s.csv.Close()
+	if s.otlp != nil {
+		stop := s.closeStop
+		if stop == nil {
+			stop = context.Background()
+		}
+		errs = append(errs, s.otlp.Close(stop))
+	}
+	return errors.Join(errs...)
 }
 
 func (s *Shell) publish() {
@@ -196,4 +221,53 @@ func scenarioOf(o ObsConfig) string {
 
 func runID(o ObsConfig, base time.Time) string {
 	return scenarioOf(o) + "/" + o.Instance + "/" + strconv.FormatInt(base.UnixNano(), 10)
+}
+
+var plantOTLPSyncSend bool
+
+func (s *Shell) otlpAdapter(x *otlphttp.Exporter, o ObsConfig) obs.Adapter {
+	if !plantOTLPSyncSend {
+		return x
+	}
+	rt := o.OTLPTransport
+	if rt == nil {
+		rt = http.DefaultTransport
+	}
+	return syncSendOTLP{Exporter: x, rt: rt, url: o.OTLPEndpoint, stop: s.stop}
+}
+
+type syncSendOTLP struct {
+	*otlphttp.Exporter
+	rt   http.RoundTripper
+	url  string
+	stop <-chan struct{}
+}
+
+func (a syncSendOTLP) Export(snap obs.InstanceSnapshot) error {
+	err := a.Exporter.Export(snap)
+	req, rerr := http.NewRequestWithContext(stopContext{Context: context.Background(), done: a.stop}, http.MethodPost, a.url, http.NoBody)
+	if rerr != nil {
+		return errors.Join(err, rerr)
+	}
+	resp, rerr := a.rt.RoundTrip(req)
+	if rerr == nil {
+		_ = resp.Body.Close()
+	}
+	return err
+}
+
+type stopContext struct {
+	context.Context
+	done <-chan struct{}
+}
+
+func (c stopContext) Done() <-chan struct{} { return c.done }
+
+func (c stopContext) Err() error {
+	select {
+	case <-c.done:
+		return context.Canceled
+	default:
+		return nil
+	}
 }

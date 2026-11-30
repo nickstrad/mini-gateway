@@ -1,0 +1,577 @@
+admission	active_tenants	gauge		count	sum
+admission	active_tenants_peak	gauge		count	max
+admission	capacity	gauge		count	sum
+admission	fair_states	gauge		count	sum
+admission	fair_states_peak	gauge		count	max
+admission	gate_allows	counter		count	sum
+admission	gate_arrivals	counter		count	sum
+admission	gate_burst	gauge		count	sum
+admission	gate_max_states	gauge		count	sum
+admission	gate_on	gauge		count	sum
+admission	gate_rate	gauge		count	sum
+admission	gate_refused	counter	reason	count	sum
+admission	gate_states	gauge		count	sum
+admission	gate_states_created	counter		count	sum
+admission	gate_states_evicted	counter		count	sum
+admission	gate_states_peak	gauge		count	max
+admission	held	counter	reason	count	sum
+admission	in_flight	gauge		count	sum
+admission	in_flight_peak	gauge		count	max
+admission	lease_ends	counter		count	sum
+admission	lease_starts	counter		count	sum
+admission	lifo_adaptive	gauge		count	sum
+admission	lifo_switches	counter	mode	count	sum
+admission	lifo_tenants	gauge		count	sum
+admission	limit	gauge		count	sum
+admission	limit_adaptive	gauge		count	sum
+admission	limit_at_floor	gauge		count	sum
+admission	limit_ceiling	gauge		count	sum
+admission	limit_decrease_steps	counter		count	sum
+admission	limit_decreases	counter	reason	count	sum
+admission	limit_floor	gauge		count	sum
+admission	limit_held	counter	reason	count	sum
+admission	limit_increases	counter		count	sum
+admission	limit_lowest	gauge		count	sum
+admission	limit_max_step	gauge		count	sum
+admission	limit_min_interval	gauge		ns	sum
+admission	limit_not_signal	counter	reason	count	sum
+admission	limit_outstanding	gauge		count	sum
+admission	limit_reversals	counter		count	sum
+admission	limit_signals	counter	outcome	count	sum
+admission	limit_statements	counter		count	sum
+admission	limit_threshold	gauge		ns	sum
+admission	limit_time_at_floor	counter		ns	sum
+admission	load	gauge		count	sum
+admission	max_tenants	gauge		count	sum
+admission	oldest_age	gauge		ns	sum
+admission	pending_sheds	gauge		count	sum
+admission	per_tenant_capacity	gauge		count	sum
+admission	pushes	counter		count	sum
+admission	queue_wait	histogram		ns	sum
+admission	queue_wait_clamped_high	counter		count	sum
+admission	queue_wait_clamped_low	counter		count	sum
+admission	queued	gauge		count	sum
+admission	queued_peak	gauge		count	max
+admission	removed	counter		count	sum
+admission	rounds	counter		count	sum
+admission	rule	gauge	mode	count	sum
+admission	rule_states	gauge	mode	count	sum
+admission	saturated_time	counter		ns	sum
+admission	served	counter		count	sum
+admission	shed	counter	reason	count	sum
+admission	shedding	gauge		count	sum
+admission	tenant_capacity	gauge	tenant	count	sum
+admission	tenant_depth	gauge	tenant	count	sum
+admission	tenant_gate_allows	counter	tenant	count	sum
+admission	tenant_gate_arrivals	counter	tenant	count	sum
+admission	tenant_gate_refused	counter	tenant,reason	count	sum
+admission	tenant_in_flight	gauge	tenant	count	sum
+admission	tenant_lifo	gauge	tenant	count	sum
+admission	tenant_lifo_switches	counter	tenant,mode	count	sum
+admission	tenant_load	gauge	tenant	count	sum
+admission	tenant_oldest_age	gauge	tenant	ns	sum
+admission	tenant_pushes	counter	tenant	count	sum
+admission	tenant_queue_wait	histogram	tenant	ns	sum
+admission	tenant_queue_wait_clamped_high	counter	tenant	count	sum
+admission	tenant_queue_wait_clamped_low	counter	tenant	count	sum
+admission	tenant_removed	counter	tenant	count	sum
+admission	tenant_rule_state	gauge	tenant,mode	count	sum
+admission	tenant_served	counter	tenant	count	sum
+admission	tenant_share	gauge	tenant	count	sum
+admission	tenant_shed	counter	tenant,reason	count	sum
+admission	tenant_shedding	gauge	tenant	count	sum
+admission	tenant_time_at_share	counter	tenant	ns	sum
+admission	tenants	gauge		count	sum
+admission	tenants_created	counter		count	sum
+admission	tenants_evicted	counter		count	sum
+admission	tenants_peak	gauge		count	max
+admission	tenants_removed	counter		count	sum
+admission	unpops	counter		count	sum
+classifier	extended_discarded	counter		count	sum
+classifier	extended_refused	counter		count	sum
+classifier	extended_synced	counter		count	sum
+classifier	hinted	counter		count	sum
+classifier	opaque	counter		count	sum
+classifier	rejects	counter	reason	count	sum
+classifier	replies	counter	reason	count	sum
+classifier	replies_built	counter		count	sum
+classifier	reply_failures	counter		count	sum
+classifier	safe_read	counter		count	sum
+classifier	share_keys	counter		count	sum
+classifier	shareable	counter		count	sum
+classifier	sql_statements	counter		count	sum
+classifier	statements	counter		count	sum
+classifier	statements_by_class	counter	outcome	count	sum
+coalescer	detached	counter		count	sum
+coalescer	flight_ends	counter	outcome	count	sum
+coalescer	flights	gauge		count	sum
+coalescer	flights_peak	gauge		count	max
+coalescer	flights_started	counter		count	sum
+coalescer	followers_left	counter		count	sum
+coalescer	handoffs	counter		count	sum
+coalescer	held	counter		count	sum
+coalescer	hits	counter		count	sum
+coalescer	hot_key_hits	counter	mode	count	sum
+coalescer	join_mode	gauge	mode	count	sum
+coalescer	left_unknown	counter		count	sum
+coalescer	max_flights	gauge		count	sum
+coalescer	max_reply_bytes	gauge		bytes	sum
+coalescer	max_waiters	gauge		count	sum
+coalescer	mode	gauge	mode	count	sum
+coalescer	no_share	gauge		count	sum
+coalescer	no_share_added	counter		count	sum
+coalescer	no_share_ends	counter	reason	count	sum
+coalescer	no_share_for	gauge		ns	sum
+coalescer	no_share_max	gauge		count	sum
+coalescer	no_share_peak	gauge		count	max
+coalescer	not_eligible	counter		count	sum
+coalescer	offered	counter		count	sum
+coalescer	overflows	counter	reason	count	sum
+coalescer	passed	counter	reason	count	sum
+coalescer	promoted	counter		count	sum
+coalescer	refused	counter		count	sum
+coalescer	running	gauge		count	sum
+coalescer	running_peak	gauge		count	max
+coalescer	sent	counter		count	sum
+coalescer	shared_errors	counter		count	sum
+coalescer	stored_bytes	gauge		bytes	sum
+coalescer	stored_bytes_peak	gauge		bytes	max
+coalescer	table_size	gauge		count	sum
+coalescer	table_size_peak	gauge		count	max
+coalescer	tenant_hits	counter	tenant	count	sum
+coalescer	waiter_ends	counter	outcome	count	sum
+coalescer	waiters_in	counter		count	sum
+coalescer	waiters_per_flight	histogram		count	sum
+coalescer	waiters_per_flight_clamped_high	counter		count	sum
+coalescer	waiters_per_flight_clamped_low	counter		count	sum
+coalescer	waiting	gauge		count	sum
+coalescer	waiting_peak	gauge		count	max
+engine	backend_no_reply	counter		count	sum
+engine	breaker_flushed	counter		count	sum
+engine	cancel_connections	gauge		count	sum
+engine	cancel_connections_peak	gauge		count	max
+engine	cancel_requests	counter		count	sum
+engine	cancels_done	counter		count	sum
+engine	cancels_sent	counter		count	sum
+engine	client_cancels	counter	outcome	count	sum
+engine	client_closes	counter	reason	count	sum
+engine	clients_accepted	counter		count	sum
+engine	clients_by_phase	gauge	mode	count	sum
+engine	clients_by_tls	gauge	mode	count	sum
+engine	clients_connected	gauge		count	sum
+engine	clients_connected_peak	gauge		count	max
+engine	clients_dropped	counter		count	sum
+engine	clients_in_startup	gauge		count	sum
+engine	clients_in_startup_peak	gauge		count	max
+engine	clients_in_transaction	gauge		count	sum
+engine	clients_in_transaction_peak	gauge		count	max
+engine	clients_refused	counter		count	sum
+engine	coalesce_answers	counter	outcome	count	sum
+engine	coalesce_cancels	counter		count	sum
+engine	coalesce_expired	counter		count	sum
+engine	coalesce_handoffs	counter		count	sum
+engine	coalesce_joins	counter	outcome	count	sum
+engine	coalesce_promoted	counter		count	sum
+engine	coalesce_promoted_refused	counter		count	sum
+engine	coalesce_refused	counter		count	sum
+engine	connections_resetting	gauge		count	sum
+engine	connections_resetting_peak	gauge		count	max
+engine	cut	counter	outcome	count	sum
+engine	database_capacity	gauge		count	sum
+engine	database_closes	counter	reason	count	sum
+engine	database_connect_failures	counter	reason	count	sum
+engine	database_connecting	gauge		count	sum
+engine	database_connecting_peak	gauge		count	max
+engine	database_dial_failures	counter		count	sum
+engine	database_dials	counter		count	sum
+engine	database_down	gauge		count	sum
+engine	database_idle	gauge		count	sum
+engine	database_idle_peak	gauge		count	max
+engine	database_lent	gauge		count	sum
+engine	database_lent_peak	gauge		count	max
+engine	database_open	gauge		count	sum
+engine	database_open_peak	gauge		count	max
+engine	database_ready	counter		count	sum
+engine	drain_complete	gauge		count	sum
+engine	drain_idle_closed	counter		count	sum
+engine	drain_late_lends	counter		count	sum
+engine	drain_open	gauge		count	sum
+engine	drain_open_peak	gauge		count	max
+engine	drain_outcomes	counter	outcome	count	sum
+engine	drain_requests	counter		count	sum
+engine	drain_starts	counter		count	sum
+engine	drain_transactions	counter	outcome	count	sum
+engine	draining	gauge		count	sum
+engine	events	counter		count	sum
+engine	failures_reached	counter	outcome	count	sum
+engine	failures_without_reply	counter		count	sum
+engine	idle_in_transaction_rolled_back	counter		count	sum
+engine	ignored_database_data	counter		count	sum
+engine	leases_ended	counter		count	sum
+engine	leases_ended_by	counter	outcome	count	sum
+engine	leases_started	counter		count	sum
+engine	non_request_replies	counter		count	sum
+engine	parameter_status_in_turn	counter		count	sum
+engine	publishes	counter		count	sum
+engine	queue_capacity	gauge		count	sum
+engine	queue_wait	histogram		ns	sum
+engine	queue_wait_clamped_high	counter		count	sum
+engine	queue_wait_clamped_low	counter		count	sum
+engine	relay_buffer_capacity	gauge		bytes	sum
+engine	relay_buffer_high_water	gauge		bytes	max
+engine	relay_pauses	counter		count	sum
+engine	replies	counter	reason	count	sum
+engine	requests_accepted	counter		count	sum
+engine	requests_coalesced	gauge		count	sum
+engine	requests_coalesced_peak	gauge		count	max
+engine	requests_completed	counter		count	sum
+engine	requests_failed	counter		count	sum
+engine	requests_in_flight	gauge		count	sum
+engine	requests_in_flight_peak	gauge		count	max
+engine	requests_queued	gauge		count	sum
+engine	requests_queued_peak	gauge		count	max
+engine	requests_received	counter		count	sum
+engine	requests_rejected	counter		count	sum
+engine	requests_shed	counter		count	sum
+engine	reseeds	counter		count	sum
+engine	reset_time	histogram		ns	sum
+engine	reset_time_clamped_high	counter		count	sum
+engine	reset_time_clamped_low	counter		count	sum
+engine	resets_completed	counter		count	sum
+engine	resets_failed	counter	reason	count	sum
+engine	resets_not_at_release	counter		count	sum
+engine	resets_started	counter		count	sum
+engine	retried_requests	counter		count	sum
+engine	retries_pending	gauge		count	sum
+engine	retries_pending_peak	gauge		count	max
+engine	retry_asked	counter		count	sum
+engine	retry_ends	counter	outcome	count	sum
+engine	retry_offered	counter		count	sum
+engine	retry_rows	counter	reason	count	sum
+engine	shell_accept_errors	counter		count	sum
+engine	shell_accept_refused	counter		count	sum
+engine	shell_accepted	counter		count	sum
+engine	shell_admin_requests	counter		count	sum
+engine	shell_deadlines	counter	mode	count	sum
+engine	shell_goroutines	gauge		count	sum
+engine	shell_goroutines_peak	gauge		count	max
+engine	shell_handshakes_failed	counter		count	sum
+engine	shell_mailbox_capacity	gauge		count	sum
+engine	shell_mailbox_depth	gauge		count	sum
+engine	shell_mailbox_full	counter		count	sum
+engine	shell_mailbox_peak	gauge		count	max
+engine	shell_readers	gauge	mode	count	sum
+engine	shell_readers_peak	gauge	mode	count	max
+engine	shell_stale_events	counter		count	sum
+engine	shell_write_queue_overflows	counter		count	sum
+engine	shell_writers	gauge	mode	count	sum
+engine	shell_writers_peak	gauge	mode	count	max
+engine	stage_passed	counter	mode	count	sum
+engine	stage_refused	counter	mode	count	sum
+engine	statement_time	histogram		ns	sum
+engine	statement_time_clamped_high	counter		count	sum
+engine	statement_time_clamped_low	counter		count	sum
+engine	timers_pending	gauge		count	sum
+engine	timers_pending_peak	gauge		count	max
+engine	work_in_progress	gauge		count	sum
+fakepg	bad_hellos	counter		count	sum
+fakepg	bytes_in	counter		bytes	sum
+fakepg	bytes_out	counter		bytes	sum
+fakepg	cancels_applied	counter		count	sum
+fakepg	cancels_idle	counter		count	sum
+fakepg	cancels_no_match	counter		count	sum
+fakepg	cancels_received	counter		count	sum
+fakepg	channel_binding_refused	counter		count	sum
+fakepg	conns_accepted	counter		count	sum
+fakepg	conns_closed	counter		count	sum
+fakepg	conns_open	gauge		count	sum
+fakepg	conns_open_peak	gauge		count	max
+fakepg	faults	counter	reason	count	sum
+fakepg	faults_cleared	counter		count	sum
+fakepg	faults_no_target	counter		count	sum
+fakepg	gss_refused	counter		count	sum
+fakepg	handshakes	counter	reason	count	sum
+fakepg	handshakes_started	counter		count	sum
+fakepg	in_service	gauge		count	sum
+fakepg	in_service_peak	gauge		count	max
+fakepg	param_reports	counter		count	sum
+fakepg	refused	counter	reason	count	sum
+fakepg	scram_failed	counter		count	sum
+fakepg	scram_ok	counter		count	sum
+fakepg	scram_started	counter		count	sum
+fakepg	sessions	gauge		count	sum
+fakepg	sessions_peak	gauge		count	max
+fakepg	startups_completed	counter		count	sum
+fakepg	statement_errors	counter		count	sum
+fakepg	statement_log_dropped	counter		count	sum
+fakepg	statement_log_len	gauge		count	sum
+fakepg	statements	counter	mode	count	sum
+fakepg	statements_aborted	counter		count	sum
+fakepg	statements_finished	counter		count	sum
+fakepg	statements_started	counter		count	sum
+fakepg	table_rows	gauge		count	sum
+fakepg	tls_answered	counter	outcome	count	sum
+fakepg	tls_changes	counter		count	sum
+fakepg	tx_begun	counter		count	sum
+fakepg	tx_committed	counter		count	sum
+fakepg	tx_log_dropped	counter		count	sum
+fakepg	tx_log_len	gauge		count	sum
+fakepg	tx_lost	counter		count	sum
+fakepg	tx_open	gauge		count	sum
+fakepg	tx_rolled_back	counter		count	sum
+fakepg	waiting	gauge		count	sum
+fakepg	waiting_peak	gauge		count	max
+fakepg	write_log_dropped	counter		count	sum
+fakepg	write_log_len	gauge		count	sum
+fakepg	writes_applied	counter		count	sum
+fleet	backend_connections	gauge		count	max
+fleet	backend_max_connections	gauge		count	max
+fleet	connect_rate_per_s	gauge		count	max
+fleet	connect_rate_share	gauge		count	sum
+fleet	gate_rate_per_s	gauge		count	max
+fleet	gate_rate_share	gauge		count	sum
+fleet	instances	gauge		count	max
+fleet	max_cancels	gauge		count	max
+fleet	pool_share	gauge		count	sum
+fleet	reserve	gauge		count	max
+fleet	retry_floor	gauge		count	max
+fleet	retry_floor_share	gauge		count	sum
+loadgen	completed	counter	outcome	count	sum
+loadgen	connect_failures	counter		count	sum
+loadgen	conns_open	gauge		count	sum
+loadgen	could_not_send	counter		count	sum
+loadgen	cycles	counter		count	sum
+loadgen	errors_by_class	counter	reason	count	sum
+loadgen	in_flight	gauge		count	sum
+loadgen	intended	counter		count	sum
+loadgen	late	counter		count	sum
+loadgen	latency	histogram		ns	sum
+loadgen	latency_clamped_high	counter		count	sum
+loadgen	latency_clamped_low	counter		count	sum
+loadgen	latency_from_send	histogram		ns	sum
+loadgen	latency_from_send_clamped_high	counter		count	sum
+loadgen	latency_from_send_clamped_low	counter		count	sum
+loadgen	planned	gauge		count	sum
+loadgen	queued	gauge		count	sum
+loadgen	sent	counter		count	sum
+loadgen	target_rate	gauge		count	sum
+loadgen	tenant_completed	counter	tenant,outcome	count	sum
+loadgen	tenant_could_not_send	counter	tenant	count	sum
+loadgen	tenant_intended	counter	tenant	count	sum
+loadgen	tenant_latency	histogram	tenant	ns	sum
+loadgen	tenant_latency_clamped_high	counter	tenant	count	sum
+loadgen	tenant_latency_clamped_low	counter	tenant	count	sum
+loadgen	tenant_latency_from_send	histogram	tenant	ns	sum
+loadgen	tenant_latency_from_send_clamped_high	counter	tenant	count	sum
+loadgen	tenant_latency_from_send_clamped_low	counter	tenant	count	sum
+loadgen	tenant_sent	counter	tenant	count	sum
+obs	adapter_failing	gauge	reason	count	sum
+obs	adapters	gauge		count	sum
+obs	csv_bytes_written	gauge		bytes	sum
+obs	csv_flush_errors	counter		count	sum
+obs	csv_flushes	counter		count	sum
+obs	csv_queue_depth	gauge		count	sum
+obs	csv_rows_dropped	counter		count	sum
+obs	emit_errors	counter		count	sum
+obs	emit_failing	gauge		count	sum
+obs	export_errors	counter	reason	count	sum
+obs	prom_tenants_tracked	gauge		count	sum
+obs	publishes	counter		count	sum
+obs	sources	gauge		count	sum
+pool	backend_no_reply	counter		count	sum
+pool	breaker_failures	counter		count	sum
+pool	breaker_state	gauge		count	sum
+pool	breaker_transitions	counter	mode	count	sum
+pool	breaker_trials	counter		count	sum
+pool	cancels	counter		count	sum
+pool	cancels_done	counter		count	sum
+pool	cancels_expired	counter		count	sum
+pool	cancels_in_flight	gauge		count	sum
+pool	cancels_in_flight_peak	gauge		count	max
+pool	cancels_refused	counter		count	sum
+pool	capacity	gauge		count	sum
+pool	checking	gauge		count	sum
+pool	checking_peak	gauge		count	max
+pool	checkout_attempts	counter		count	sum
+pool	checkouts	counter	outcome	count	sum
+pool	checks	counter		count	sum
+pool	checks_by_result	counter	outcome	count	sum
+pool	cleaning	gauge		count	sum
+pool	cleaning_peak	gauge		count	max
+pool	client_cancels	counter		count	sum
+pool	closes	counter	reason	count	sum
+pool	connecting	gauge		count	sum
+pool	connecting_peak	gauge		count	max
+pool	creation_rate_per_s	gauge		count	sum
+pool	dial_failures	counter		count	sum
+pool	dials	counter		count	sum
+pool	dials_opened	counter		count	sum
+pool	dirty_closed	counter	reason	count	sum
+pool	dirty_reused	counter	reason	count	sum
+pool	draining	gauge		count	sum
+pool	exhausted	counter		count	sum
+pool	idle	gauge		count	sum
+pool	idle_age_at_lend	histogram		ns	sum
+pool	idle_age_at_lend_clamped_high	counter		count	sum
+pool	idle_age_at_lend_clamped_low	counter		count	sum
+pool	idle_peak	gauge		count	max
+pool	lease_ends	counter	reason	count	sum
+pool	lease_time	histogram		ns	sum
+pool	lease_time_clamped_high	counter		count	sum
+pool	lease_time_clamped_low	counter		count	sum
+pool	lent	gauge		count	sum
+pool	lent_as_is	counter		count	sum
+pool	lent_peak	gauge		count	max
+pool	max_cancels	gauge		count	sum
+pool	max_connecting	gauge		count	sum
+pool	open	gauge		count	sum
+pool	open_peak	gauge		count	max
+pool	open_plus_connecting	gauge		count	sum
+pool	open_plus_connecting_peak	gauge		count	max
+pool	rate_limited	counter		count	sum
+pool	reseeds	counter		count	sum
+pool	resets	counter	mode	count	sum
+pool	resets_failed	counter	mode	count	sum
+pool	resets_ok	counter	mode	count	sum
+pool	resetting	gauge		count	sum
+pool	resetting_peak	gauge		count	max
+pool	rollbacks	counter		count	sum
+pool	suspect	gauge		count	sum
+pool	suspect_peak	gauge		count	max
+pool	tenant_switches	counter		count	sum
+process	fd_limit	gauge		count	sum
+process	fd_supported	gauge		count	sum
+process	goroutines	gauge		count	sum
+process	goroutines_peak	gauge		count	max
+process	heap_inuse_bytes	gauge		bytes	sum
+process	heap_inuse_peak_bytes	gauge		bytes	max
+process	open_fds	gauge		count	sum
+process	open_fds_peak	gauge		count	max
+retry	attempts	counter		count	sum
+retry	budget_cap	gauge		count	sum
+retry	budget_floor	gauge		count	sum
+retry	budget_level	gauge		count	sum
+retry	budget_level_peak	gauge		count	max
+retry	deposits	counter		count	sum
+retry	exhaustions	counter		count	sum
+retry	expired	counter		count	sum
+retry	offered	counter		count	sum
+retry	policy	gauge		count	sum
+retry	refused	counter	reason	count	sum
+retry	retries	counter		count	sum
+retry	withdrawals	counter		count	sum
+sim	background_timers	gauge		count	sum
+sim	cancelled	counter		count	sum
+sim	faults_applied	counter		count	sum
+sim	fired	counter		count	sum
+sim	heap_len	gauge		count	sum
+sim	heap_peak	gauge		count	max
+sim	invariant_checks	counter		count	sum
+sim	pending_timers	gauge		count	sum
+sim	scheduled	counter		count	sum
+sim	steps	counter		count	sum
+sim	trace_records	counter		count	sum
+sim	trace_ring_len	gauge		count	sum
+simnet	bytes_delivered	counter	mode	bytes	sum
+simnet	bytes_discarded	counter	mode	bytes	sum
+simnet	bytes_in_flight	gauge	mode	bytes	sum
+simnet	bytes_written	counter	mode	bytes	sum
+simnet	chunks	counter	mode	count	sum
+simnet	conns_closed	counter	reason	count	sum
+simnet	conns_connecting	gauge		count	sum
+simnet	conns_open	gauge		count	sum
+simnet	conns_opened	counter		count	sum
+simnet	dials_attempted	counter		count	sum
+simnet	dials_refused	counter		count	sum
+simnet	dials_stalled	counter		count	sum
+simnet	fault_clears	counter		count	sum
+simnet	faults	counter	reason	count	sum
+simnet	faults_no_target	counter		count	sum
+simnet	listeners	gauge		count	sum
+simnet	writes_refused	counter	mode	count	sum
+wire	client_auth_failures	counter	reason	count	sum
+wire	client_bytes_in	counter		bytes	sum
+wire	client_bytes_out	counter		bytes	sum
+wire	client_cancel_after_tls	counter		count	sum
+wire	client_cancel_requests	counter		count	sum
+wire	client_extended_refused	counter		count	sum
+wire	client_in_startup	gauge		count	sum
+wire	client_in_startup_peak	gauge		count	max
+wire	client_messages_in	counter		count	sum
+wire	client_messages_out	counter		count	sum
+wire	client_oversized	counter		count	sum
+wire	client_plaintext_refused	counter		count	sum
+wire	client_prestartup_requests	counter	outcome,mode	count	sum
+wire	client_queries_seen	counter		count	sum
+wire	client_startups_begun	counter		count	sum
+wire	client_startups_completed	counter		count	sum
+wire	client_startups_failed	counter	reason	count	sum
+wire	client_terminated	counter		count	sum
+wire	client_tls_completed	counter	mode	count	sum
+wire	client_tls_failed	counter	reason	count	sum
+wire	client_violations	counter	reason	count	sum
+wire	database_auth_failures	counter	reason	count	sum
+wire	database_bytes_in	counter		bytes	sum
+wire	database_bytes_out	counter		bytes	sum
+wire	database_end_without_marker	counter		count	sum
+wire	database_errors	counter		count	sum
+wire	database_fatal_errors	counter		count	sum
+wire	database_in_startup	gauge		count	sum
+wire	database_in_startup_peak	gauge		count	max
+wire	database_messages_in	counter		count	sum
+wire	database_messages_out	counter		count	sum
+wire	database_notices	counter		count	sum
+wire	database_notifications	counter		count	sum
+wire	database_oversized	counter		count	sum
+wire	database_parameter_status	counter		count	sum
+wire	database_ready	counter	mode	count	sum
+wire	database_replies	counter		count	sum
+wire	database_server_fatals	counter		count	sum
+wire	database_startups_begun	counter		count	sum
+wire	database_startups_completed	counter		count	sum
+wire	database_startups_failed	counter	reason	count	sum
+wire	database_tls_answers	counter	outcome	count	sum
+wire	database_tls_completed	counter	mode	count	sum
+wire	database_tls_failed	counter	reason	count	sum
+wire	database_tls_requests	counter		count	sum
+wire	database_unknown_pass_through	counter		count	sum
+wire	database_violations	counter	reason	count	sum
+workload	burst_drops	counter	tenant	count	sum
+workload	cancels_sent	counter	tenant	count	sum
+workload	clients	gauge		count	sum
+workload	connects	counter	tenant	count	sum
+workload	connects_failed	counter	tenant	count	sum
+workload	connects_ok	counter	tenant	count	sum
+workload	conns_open	gauge	tenant	count	sum
+workload	conns_open_peak	gauge	tenant	count	max
+workload	disconnects	counter	tenant	count	sum
+workload	dropped	counter	tenant	count	sum
+workload	errors_by_code	counter	tenant,reason	count	sum
+workload	errors_other_codes	counter	tenant	count	sum
+workload	failed_before_send	counter	tenant	count	sum
+workload	faults	counter	reason	count	sum
+workload	faults_no_target	counter		count	sum
+workload	finished	gauge		count	sum
+workload	half_messages	counter	tenant	count	sum
+workload	in_flight	gauge	tenant	count	sum
+workload	in_flight_peak	gauge	tenant	count	max
+workload	intended	counter	tenant	count	sum
+workload	latency	histogram	tenant	ns	sum
+workload	latency_clamped_high	counter	tenant	count	sum
+workload	latency_clamped_low	counter	tenant	count	sum
+workload	latency_from_send	histogram	tenant	ns	sum
+workload	latency_from_send_clamped_high	counter	tenant	count	sum
+workload	latency_from_send_clamped_low	counter	tenant	count	sum
+workload	not_yet_sent	gauge	tenant	count	sum
+workload	not_yet_sent_peak	gauge	tenant	count	max
+workload	reconnects	counter	tenant	count	sum
+workload	requests	counter	tenant,outcome	count	sum
+workload	retries	counter	tenant	count	sum
+workload	sent	counter	tenant	count	sum
+workload	startup_handshakes	counter	tenant,outcome	count	sum
+workload	startup_scram	counter	tenant,outcome	count	sum
+workload	startup_scram_started	counter	tenant	count	sum
+workload	startup_tls_answered	counter	tenant,outcome	count	sum
+workload	startup_tls_faults	counter	tenant,reason	count	sum
+workload	startup_tls_requests	counter	tenant	count	sum
+workload	stopped_reading	counter	tenant	count	sum

@@ -54,6 +54,10 @@ func (s *Shell) engineExit(ticker *time.Ticker) {
 		c.abort()
 		delete(s.dbs, id)
 	}
+	// Force the final publish onto the OTLP queue before closeObs drains it.
+	if s.otlp != nil {
+		s.otlp.PushNext()
+	}
 	s.publish()
 	s.closeErr = s.closeObs()
 }

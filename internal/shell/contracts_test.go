@@ -27,7 +27,7 @@ func TimeoutBudgetMarkdown() []byte {
 	b.WriteString("Every wait the walking skeleton (chunk 6) has, with its initial value. Every value is initial and is tuned by a named experiment later (PLAN.md section 9.2). Config validation refuses a file whose waits do not nest (the second table).\n\n")
 	b.WriteString("One rule holds for every deadline: time passes before the event. When an event arrives at time T, `Engine.Step` first fires every timer due at or before T, then processes the event, so a reply, a byte or a free connection that arrives at the very instant of its deadline is late and the deadline's outcome applies.\n\n")
 	b.WriteString("| Wait | Where | Config key | Initial | What ends it |\n| --- | --- | --- | --- | --- |\n")
-	for _, r := range proxy.TimeoutRows(t) {
+	for _, r := range append(proxy.TimeoutRows(t), TimeoutRows()...) {
 		fmt.Fprintf(&b, "| %s | %s | `%s` | %s | %s |\n", cell(r.Wait), cell(r.Where), r.Key, r.Value, cell(r.Ends))
 	}
 	b.WriteString("\n## Nesting checked at config load\n\nAn inner wait must end before the outer one; `internal/config` refuses the file otherwise, naming the inner key.\n\n")
