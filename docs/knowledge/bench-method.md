@@ -55,8 +55,18 @@ What a later benchmark run needs before it starts. The full record is
   N connections arrive in waves (b2h: 300 over 100 connections is three waves, not one burst).
 - The driver's pg_stat_activity sampler is a superuser connection opened before the load, so it takes one of the 197
   non-reserved slots: the direct arm of headline 1 connects 196, not 197.
-- The engine's `requests_queued_peak` can pass `queue_capacity` by one at an overflow (a push that evicts counts the
-  newcomer before the evicted request is answered); the admission queue's `queued_peak` does not.
+- Before `a74be6b` the engine's `requests_queued_peak` passed `queue_capacity` by one at an overflow: a push that evicted
+  counted the newcomer before the evicted request was shed. Both recorded campaigns (main archive and the test fixture) hold
+  257 of 256; `views.sql` `queue_gauge_measured_before_fix` lists them, and only they get the +1 in `09-overload.sql`.
+- Benchmark SQL must fail closed. Three patterns hid missing evidence: an inner join drops a run whose rows are missing; a
+  `NULL` comparison in `WHERE` is not true, so no violation row appears; a `GROUP BY` over measurements yields no group when
+  every measurement is absent. Use LEFT JOINs from the manifest (or from a required-measurement table crossed with the runs),
+  `IS DISTINCT FROM` or `(...) IS NOT FALSE`, and an explicit missing-input row. `bench_test.go`'s `failClosed` runs mutation
+  cases in one DuckDB process, each in a rolled-back transaction, and checks the clean baseline first.
+- DuckDB sniffs CSV quoting per glob: after a test rewrote one `db.csv` without quotes, every other file's values parsed as
+  `"3"` and `try_cast` made them NULL. `views.sql` sets `quote` and `escape` for `db.csv`.
+- `scripts/bench-provenance.sh <campaign> <margins>` checks the margins commit against git (it is a commit, it predates the
+  first run, and it holds the margins file byte for byte); `bench.sh` runs it in every report.
 
 ## Commands
 
