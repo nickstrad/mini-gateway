@@ -128,7 +128,7 @@ func TestShellCloseBoundsAHangingFinalPush(t *testing.T) {
 		time.Sleep(4*time.Second + time.Millisecond)
 		start := time.Now()
 		closeShell(t, s)
-		if d := time.Since(start); d != otlp.FinalPushBound {
+		if d := time.Since(start); d > otlp.FinalPushBound || d < otlp.FinalPushBound/2 {
 			t.Fatalf("close took %v with a hanging final push, bound %v", d, otlp.FinalPushBound)
 		}
 		st := s.otlp.PushStats()

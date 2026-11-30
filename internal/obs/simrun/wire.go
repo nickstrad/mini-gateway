@@ -39,7 +39,11 @@ func newRun(scenario string, seed int64, fingerprint string, opt Options, clock 
 	run.JSON = jsonstats.New(nil)
 	run.Prom = promtext.New(run.Collector.Registry(), nil, opt.Prom)
 	lines := logline.New(run.Collector.Registry(), &run.Log)
-	for _, a := range []obs.Adapter{w, run.JSON, run.Prom, lines} {
+	adapters := []obs.Adapter{w, run.JSON, run.Prom, lines}
+	if opt.Extra != nil {
+		adapters = append(adapters, opt.Extra(run.Collector)...)
+	}
+	for _, a := range adapters {
 		if err := run.Collector.Attach(a); err != nil {
 			return nil, err
 		}

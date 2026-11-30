@@ -376,7 +376,7 @@ func (c *Core) finish(now int64, r Result) {
 		return
 	}
 	switch {
-	case c.aborted || c.closing && now >= c.closeBy:
+	case c.aborted || c.closing:
 		c.stats.Dropped[obs.DropClosed]++
 		return
 	case len(c.queue) > 0 && !plant.requeueLast:
