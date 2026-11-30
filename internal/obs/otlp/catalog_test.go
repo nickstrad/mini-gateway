@@ -251,6 +251,9 @@ func catalogRun(t *testing.T, rounds int) error {
 	return nil
 }
 
+// TestBothRoutesCarryTheSameSeriesOverTheWholeCatalog proves that promtext and
+// OTLP emit identical families, labels, values, histograms, and tracked tenant
+// counts across the full metric catalog under tenant churn.
 func TestBothRoutesCarryTheSameSeriesOverTheWholeCatalog(t *testing.T) {
 	rounds := 12
 	if testing.Short() {
@@ -261,6 +264,9 @@ func TestBothRoutesCarryTheSameSeriesOverTheWholeCatalog(t *testing.T) {
 	}
 }
 
+// TestTheCatalogEqualityCatchesFoldingAtPushAndAShiftedBucket proves that the
+// cross-route comparison detects both deferred slot updates and misindexed
+// histogram buckets.
 func TestTheCatalogEqualityCatchesFoldingAtPushAndAShiftedBucket(t *testing.T) {
 	for _, plant := range []string{"fold-at-push", "bucket-shift"} {
 		t.Run(plant, func(t *testing.T) {
@@ -312,6 +318,9 @@ func catalogRunEvery(t *testing.T, rounds, every int) error {
 	return nil
 }
 
+// TestOtherCanDecreaseOnBothRoutesWhenATenantGainsASlot proves that when a
+// tenant moves from "other" into a labelled slot, the "other" counter drops
+// identically on both promtext and OTLP routes.
 func TestOtherCanDecreaseOnBothRoutesWhenATenantGainsASlot(t *testing.T) {
 	reg, _ := churn(1)
 	cfg := promtext.Config{TenantMax: 1, EvictAfter: 2}

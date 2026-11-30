@@ -1,3 +1,7 @@
+// Package otlp implements the deterministic core of the OTLP/HTTP metrics
+// adapter: snapshot queueing, supersession, retry budgeting and backoff,
+// shutdown draining, and OTLP JSON encoding. It performs no network I/O or
+// wall-clock reads; a separate runner drives the returned actions.
 package otlp
 
 import (
@@ -12,23 +16,39 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/obs/promtext"
 )
 
+// Fixed limits and identifiers shared by the OTLP core and its HTTP runner.
 const (
-	AdapterName     = "otlp"
-	ServiceName     = "mini-gateway"
-	ScopeName       = "mini-gateway"
-	QueueCap        = 4
-	MaxQueueBytes   = 4 << 20
+	// AdapterName identifies this adapter in collector health and diagnostics.
+	AdapterName = "otlp"
+	// ServiceName is sent as the resource attribute service.name.
+	ServiceName = "mini-gateway"
+	// ScopeName is sent as the instrumentation scope name without a version.
+	ScopeName = "mini-gateway"
+	// QueueCap is the maximum number of waiting snapshots (excluding one in flight).
+	QueueCap = 4
+	// MaxQueueBytes bounds total encoded bytes across waiting entries and any push in flight.
+	MaxQueueBytes = 4 << 20
+	// MaxPayloadBytes bounds a single encoded OTLP JSON payload.
 	MaxPayloadBytes = MaxQueueBytes
-	MaxPushTimeout  = 5 * time.Second
-	RetryBurst      = 2
-	BackoffBase     = 250 * time.Millisecond
-	MaxBackoff      = 5 * time.Second
-	FinalPushBound  = 2 * time.Second
+	// MaxPushTimeout caps a single HTTP push attempt regardless of push interval.
+	MaxPushTimeout = 5 * time.Second
+	// RetryBurst is the retry token bucket capacity; one token refills per push interval.
+	RetryBurst = 2
+	// BackoffBase is the initial retry delay before exponential doubling and jitter.
+	BackoffBase = 250 * time.Millisecond
+	// MaxBackoff caps retry backoff and Retry-After delays.
+	MaxBackoff = 5 * time.Second
+	// FinalPushBound caps how long Close waits for an in-flight or final push.
+	FinalPushBound = 2 * time.Second
 )
 
+// Sentinel errors returned by Core methods.
 var (
-	ErrClosed   = errors.New("otlp: adapter closed")
-	ErrDropped  = errors.New("otlp: snapshot dropped")
+	// ErrClosed is returned by Export after Close or Abort.
+	ErrClosed = errors.New("otlp: adapter closed")
+	// ErrDropped is returned by Export when a snapshot was dropped due to capacity or size.
+	ErrDropped = errors.New("otlp: snapshot dropped")
+	// ErrConfig is returned by New when required configuration is missing or invalid.
 	ErrConfig   = errors.New("otlp: bad configuration")
 	errUnsentID = errors.New("otlp: no such push")
 )
@@ -51,6 +71,7 @@ var (
 	queueCap   int64 = MaxQueueBytes
 )
 
+// Config configures a Core instance.
 type Config struct {
 	Registry      *obs.Registry
 	Prom          promtext.Config
@@ -60,16 +81,25 @@ type Config struct {
 	Clock         func() int64
 }
 
+// ActionKind names the next step a runner should perform for Core.
 type ActionKind uint8
 
+// ActionKind values returned by Core.Next.
 const (
+	// ActIdle means no work is pending until Export, Close, or Abort is called.
 	ActIdle ActionKind = iota
+	// ActWait means the runner should call Next again at Action.Until or earlier on state change.
 	ActWait
+	// ActEncode means the runner should encode Action.Job and pass the bytes to Core.Encoded.
 	ActEncode
+	// ActSend means the runner should POST Action.Payload before Action.Deadline and call Core.Done.
 	ActSend
+	// ActExit means shutdown is complete and the runner loop should return.
 	ActExit
 )
 
+// Job carries the frozen snapshot and slot state needed to encode one OTLP
+// payload outside the engine goroutine and outside the core lock.
 type Job struct {
 	ID       int64
 	Seq      int64
@@ -80,6 +110,7 @@ type Job struct {
 	Fold     *promtext.Folder
 }
 
+// Action describes the single step returned by Core.Next.
 type Action struct {
 	Kind     ActionKind
 	ID       int64
@@ -90,15 +121,22 @@ type Action struct {
 	Payload  []byte
 }
 
+// Outcome classifies the transport or HTTP result of one push attempt.
 type Outcome uint8
 
+// Outcome values reported to Core.Done.
 const (
+	// Delivered means the receiver answered HTTP 200.
 	Delivered Outcome = iota
+	// Transport means the request failed before an HTTP status was received.
 	Transport
+	// Timeout means the attempt reached its deadline.
 	Timeout
+	// Status means the receiver returned a non-200 HTTP status code.
 	Status
 )
 
+// Result is the runner's report of one finished push attempt.
 type Result struct {
 	Outcome        Outcome
 	Code           int
@@ -122,6 +160,8 @@ type entry struct {
 	deadline int64
 }
 
+// Core is the deterministic state machine for OTLP snapshot export.
+// It is not safe for concurrent use; callers serialize access externally.
 type Core struct {
 	cfg       Config
 	fold      *promtext.Folder
@@ -147,6 +187,7 @@ type Core struct {
 	stats     obs.PushStats
 }
 
+// New creates a Core with a deterministic jitter stream seeded from cfg.Instance.
 func New(cfg Config) (*Core, error) {
 	if cfg.Registry == nil || cfg.Clock == nil || cfg.Interval <= 0 {
 		return nil, fmt.Errorf("%w: a registry, a clock and an interval above 0 are required", ErrConfig)
@@ -160,26 +201,38 @@ func New(cfg Config) (*Core, error) {
 	return c, nil
 }
 
+// PushTimeout returns the per-attempt timeout for a push interval, bounded so a
+// failing push finishes before the next scheduled interval.
 func PushTimeout(interval time.Duration) time.Duration { return min(MaxPushTimeout, interval/2) }
 
+// Seed hashes an instance identifier with FNV-64a to seed per-instance retry jitter.
 func Seed(instance string) uint64 {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(instance))
 	return h.Sum64()
 }
 
+// Name returns the adapter name ("otlp").
 func (c *Core) Name() string { return AdapterName }
 
+// Interval returns the configured push interval.
 func (c *Core) Interval() time.Duration { return c.cfg.Interval }
 
+// PushNext forces the next Export call to enqueue regardless of cadence, used
+// before the final publish at shutdown.
 func (c *Core) PushNext() { c.force = true }
 
+// Export updates tenant slot tracking on every publish and, when a push is due,
+// copies the snapshot and queues it for asynchronous encoding and delivery.
+// Encoding and I/O never run here so the engine goroutine is not stalled.
 func (c *Core) Export(s obs.InstanceSnapshot) error {
 	if c.closed {
 		return ErrClosed
 	}
 	now := c.cfg.Clock()
 	c.expire(now)
+	// Update tenant slots on every publish, not just due pushes, so labelled
+	// tenants match promtext's folder across both export routes.
 	if !plant.foldAtPush {
 		c.fold.Update(s)
 	}
@@ -191,10 +244,14 @@ func (c *Core) Export(s obs.InstanceSnapshot) error {
 		c.fold.Update(s)
 	}
 	c.stats.Offered++
+	// Never send a snapshot at or behind the last delivered sequence.
 	if s.Seq <= c.lastSeq && !plant.staleSend {
 		c.stats.Dropped[obs.DropSuperseded]++
 		return err
 	}
+	// A fresh due snapshot carries newer cumulative totals, so it replaces any
+	// older failed snapshot waiting for a retry. Supersession is counted but not
+	// returned as an error, keeping collector outages from flipping health alone.
 	for i := 0; i < len(c.queue); {
 		if c.queue[i].failed {
 			c.drop(i, obs.DropSuperseded)
@@ -250,6 +307,7 @@ func (c *Core) expire(now int64) {
 	}
 }
 
+// Next returns the next action the runner should execute at monotonic clock time now.
 func (c *Core) Next(now int64) Action {
 	c.expire(now)
 	if c.fly != nil {
@@ -262,6 +320,8 @@ func (c *Core) Next(now int64) Action {
 	for i := range c.queue {
 		if !c.queue[i].encoded {
 			e := &c.queue[i]
+			// Stamp points with the offer instant (StartUnixNano + e.at), not the send
+			// instant, so a retried snapshot keeps the time its values were observed.
 			return Action{Kind: ActEncode, ID: e.id, Seq: e.seq, Job: Job{ID: e.id, Seq: e.seq, Instance: c.cfg.Instance, Start: c.cfg.StartUnixNano,
 				Time: c.cfg.StartUnixNano + e.at, Snap: e.snap, Fold: e.fold}}
 		}
@@ -327,8 +387,12 @@ func (c *Core) dropAll(reason int) {
 	}
 }
 
+// Encoded records the encoded payload for the queued job id, dropping oversized
+// payloads and evicting oldest entries to stay within the queue byte cap.
 func (c *Core) Encoded(id int64, payload []byte) {
 	i := slices.IndexFunc(c.queue, func(e entry) bool { return e.id == id })
+	// Ignore payloads offered while another push is in flight or after the entry
+	// is already encoded so in-flight + queued bytes cannot bypass the byte cap.
 	if i < 0 || c.fly != nil || c.queue[i].encoded {
 		return
 	}
@@ -355,6 +419,7 @@ func (c *Core) bytes() int64 {
 	return n
 }
 
+// Done records the result of the in-flight push id at clock time now.
 func (c *Core) Done(id int64, now int64, r Result) error {
 	if c.fly == nil || c.fly.id != id {
 		return errUnsentID
@@ -388,9 +453,11 @@ func (c *Core) finish(now int64, r Result) {
 	}
 	switch {
 	case c.aborted || c.closing:
+		// Shutdown allows at most one attempt per final snapshot; never retry.
 		c.stats.Dropped[obs.DropClosed]++
 		return
 	case len(c.queue) > 0 && !plant.requeueLast:
+		// A newer snapshot is already waiting, so drop this failed older one.
 		c.stats.Dropped[obs.DropSuperseded]++
 		return
 	}
@@ -433,12 +500,16 @@ func (c *Core) retryAt(now int64, attempts int, retryAfter time.Duration) int64 
 	d = max(d, int64(retryAfter))
 	d = min(d, c.ceiling)
 	at := now + d
+	// If a retry's timeout window would run past the next scheduled push, wait
+	// until nextDue so a fresh snapshot can supersede it instead of overlapping.
 	if at+c.timeout > c.nextDue {
 		at = max(now, c.nextDue)
 	}
 	return at
 }
 
+// Backoff returns the unjittered exponential backoff in nanoseconds for the
+// given attempt count, capped at ceiling.
 func Backoff(ceiling int64, attempts int) int64 {
 	b := int64(BackoffBase)
 	for i := 1; i < attempts && b < ceiling; i++ {
@@ -447,6 +518,8 @@ func Backoff(ceiling int64, attempts int) int64 {
 	return max(min(b, ceiling), 1)
 }
 
+// Close enters shutdown at clock time now, keeping at most the newest untried
+// snapshot for one final attempt within FinalPushBound.
 func (c *Core) Close(now int64) {
 	if c.closed {
 		return
@@ -456,6 +529,8 @@ func (c *Core) Close(now int64) {
 	for len(c.queue) > 1 {
 		c.drop(0, obs.DropSuperseded)
 	}
+	// Never retry an already-attempted entry during shutdown; otherwise a down
+	// collector would stall Close on backoff or token waits.
 	if len(c.queue) == 1 && (c.queue[0].failed || c.queue[0].attempts > 0) {
 		c.drop(0, obs.DropClosed)
 	}
@@ -464,6 +539,7 @@ func (c *Core) Close(now int64) {
 	}
 }
 
+// Abort immediately cancels all queued work and expires any in-flight push at now.
 func (c *Core) Abort(now int64) {
 	c.Close(now)
 	c.aborted = true
@@ -473,10 +549,14 @@ func (c *Core) Abort(now int64) {
 	}
 }
 
+// Closed reports whether Close or Abort has been called.
 func (c *Core) Closed() bool { return c.closed }
 
+// LastDeliveredSeq returns the highest snapshot sequence confirmed delivered,
+// or -1 before any delivery.
 func (c *Core) LastDeliveredSeq() int64 { return c.lastSeq }
 
+// PushStats returns a snapshot of the adapter's self-metrics.
 func (c *Core) PushStats() obs.PushStats {
 	s := c.stats
 	s.QueueDepth = int64(len(c.queue))
@@ -488,4 +568,5 @@ func (c *Core) PushStats() obs.PushStats {
 	return s
 }
 
+// Labelled returns the tenant names currently holding labelled slots in the folder.
 func (c *Core) Labelled() []string { return c.fold.Labelled() }

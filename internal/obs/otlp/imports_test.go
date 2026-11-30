@@ -64,12 +64,17 @@ func netImportProblems(t *testing.T, root string) []string {
 	return problems
 }
 
+// TestOnlyTheRunnerTheShellCmdAndTestsImportNetHTTP proves that non-test code
+// imports net and net/http only in the designated shell, CLI, config, loadgen,
+// and test packages—never inside the deterministic OTLP core or components.
 func TestOnlyTheRunnerTheShellCmdAndTestsImportNetHTTP(t *testing.T) {
 	if p := netImportProblems(t, filepath.Join("..", "..", "..")); len(p) != 0 {
 		t.Fatalf("network imports outside the allowed packages: %v", p)
 	}
 }
 
+// TestThePlantedNetImportIsCaught proves that the import checker detects a
+// forbidden net/http import placed inside internal/obs/otlp.
 func TestThePlantedNetImportIsCaught(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "internal", "obs", "otlp")

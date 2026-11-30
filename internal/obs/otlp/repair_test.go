@@ -33,6 +33,9 @@ func closeDuringBackoff(t *testing.T, spendTokens bool) (*world, otlp.Action, in
 	return w, w.c.Next(w.ck.now), pushes
 }
 
+// TestCloseNeverRetriesNorWaitsOnABackoff proves that Close drops any queued
+// snapshot already attempted and exits immediately without waiting on backoff
+// or retry-token timers.
 func TestCloseNeverRetriesNorWaitsOnABackoff(t *testing.T) {
 	for _, spent := range []bool{false, true} {
 		w, a, pushes := closeDuringBackoff(t, spent)
@@ -48,6 +51,9 @@ func TestCloseNeverRetriesNorWaitsOnABackoff(t *testing.T) {
 	}
 }
 
+// TestCloseStillSendsTheFreshFinalSnapshotOnce proves that an untried final
+// snapshot queued before Close still gets one send attempt even if an earlier
+// snapshot failed.
 func TestCloseStillSendsTheFreshFinalSnapshotOnce(t *testing.T) {
 	w := stalled(t)
 	w.answer = down
@@ -92,6 +98,9 @@ func fillPastTheByteCap(t *testing.T) (*world, int64, []obs.PushStats, otlp.Acti
 	}
 }
 
+// TestTheQueueByteCapDropsTheOldestEncoded proves that exceeding the encoded
+// queue byte cap evicts the oldest entry, preserves sequence order, and reports
+// ErrDropped on the next Export.
 func TestTheQueueByteCapDropsTheOldestEncoded(t *testing.T) {
 	w, limit, seen, a := fillPastTheByteCap(t)
 	for _, st := range seen {
@@ -112,6 +121,8 @@ func TestTheQueueByteCapDropsTheOldestEncoded(t *testing.T) {
 	}
 }
 
+// TestTheNoByteCapPlantPassesTheCap proves that disabling byte-cap eviction
+// causes the byte-cap bound to be exceeded.
 func TestTheNoByteCapPlantPassesTheCap(t *testing.T) {
 	defer otlp.SetPlant("no-byte-cap")()
 	_, limit, seen, _ := fillPastTheByteCap(t)
@@ -120,6 +131,9 @@ func TestTheNoByteCapPlantPassesTheCap(t *testing.T) {
 	}
 }
 
+// TestAnEncodingOfferedWhileAPushIsInFlightIsRefused proves that Core.Encoded
+// ignores payloads offered during an active flight so in-flight plus queued
+// bytes cannot exceed MaxQueueBytes.
 func TestAnEncodingOfferedWhileAPushIsInFlightIsRefused(t *testing.T) {
 	w := stalled(t)
 	_ = w.publish()
@@ -152,6 +166,9 @@ func staleWorld(t *testing.T) *world {
 	return w
 }
 
+// TestASequenceNotAboveTheLastDeliveredIsNeverSent proves that snapshots with
+// sequence numbers at or below the last delivered sequence are dropped as
+// superseded instead of being sent.
 func TestASequenceNotAboveTheLastDeliveredIsNeverSent(t *testing.T) {
 	w := staleWorld(t)
 	if len(w.sent) != 1 || w.sent[0] != 20 {
@@ -162,6 +179,8 @@ func TestASequenceNotAboveTheLastDeliveredIsNeverSent(t *testing.T) {
 	}
 }
 
+// TestTheStaleSendPlantSendsAnOlderSequence proves that disabling the sequence
+// guard allows an older snapshot to be sent.
 func TestTheStaleSendPlantSendsAnOlderSequence(t *testing.T) {
 	defer otlp.SetPlant("stale-send")()
 	w := staleWorld(t)

@@ -25,6 +25,10 @@ func slotUpdateAllocs(reg *obs.Registry, s obs.InstanceSnapshot) float64 {
 
 const allocsPerPushBeyondTheCopy = 8
 
+// TestExportAllocatesOnlyTheSlotUpdateAndOneCopy proves that Export performs no
+// encoding or I/O allocations on the engine goroutine: idle calls allocate no
+// more than the slot update, and due calls allocate only the slot update, one
+// snapshot clone, and bounded queueing overhead.
 func TestExportAllocatesOnlyTheSlotUpdateAndOneCopy(t *testing.T) {
 	reg, s := fullCatalog(t)
 	slots := slotUpdateAllocs(reg, s)
@@ -51,6 +55,8 @@ func TestExportAllocatesOnlyTheSlotUpdateAndOneCopy(t *testing.T) {
 	}
 }
 
+// BenchmarkExportFullCatalog measures allocations and latency of OTLP Export,
+// off-engine encoding, and promtext Export on a full catalog snapshot.
 func BenchmarkExportFullCatalog(b *testing.B) {
 	reg, s := fullCatalog(b)
 	b.Run("otlp-no-push", func(b *testing.B) {

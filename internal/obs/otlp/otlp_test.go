@@ -105,6 +105,8 @@ func subject(cfg promtext.Config) obstest.Subject {
 	}
 }
 
+// TestConformance proves that Core satisfies the shared folded-adapter
+// conformance suite under default, bounded, and explicit tenant configurations.
 func TestConformance(t *testing.T) {
 	t.Run("default", func(t *testing.T) {
 		sub := subject(promtext.Config{})
@@ -117,6 +119,8 @@ func TestConformance(t *testing.T) {
 	})
 }
 
+// TestGolden proves that encoded OTLP JSON matches the golden fixture and
+// round-trips resource attributes, temporality, and offer-time timestamps.
 func TestGolden(t *testing.T) {
 	s, reg := obstest.FixtureSnapshot(t)
 	ck := &clock{now: fixedNow}
@@ -145,6 +149,8 @@ func TestGolden(t *testing.T) {
 	obstest.Golden(t, *update, "fixture.otlp.json", got)
 }
 
+// TestTheGoldenFamiliesAreThePromtextFamilies proves that OTLP emits the exact
+// same metric family names and order as promtext for the fixture snapshot.
 func TestTheGoldenFamiliesAreThePromtextFamilies(t *testing.T) {
 	s, reg := obstest.FixtureSnapshot(t)
 	p := promtext.New(reg, nil, promtext.Config{TenantMax: 4})
@@ -182,6 +188,9 @@ func randomBuckets(r *rand.Rand) []obs.Bucket {
 	return h.Snapshot().Buckets
 }
 
+// TestBucketCountsAgreeWithRebucket proves that per-bucket counts produced by
+// BucketCounts are non-negative, sum to total, and reconstruct promtext's
+// cumulative counts across randomized histograms.
 func TestBucketCountsAgreeWithRebucket(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
 	for i := 0; i < 500; i++ {
@@ -209,6 +218,8 @@ func TestBucketCountsAgreeWithRebucket(t *testing.T) {
 	}
 }
 
+// TestTheBucketShiftPlantBreaksTheArithmetic proves that rotating bucket counts
+// breaks cumulative equivalence against promtext.Rebucket.
 func TestTheBucketShiftPlantBreaksTheArithmetic(t *testing.T) {
 	defer otlp.SetPlant("bucket-shift")()
 	r := rand.New(rand.NewPCG(1, 2))
@@ -333,6 +344,8 @@ func (w *world) runUntil(end, step, latency int64) {
 	}
 }
 
+// TestPushesAreDueOncePerInterval proves that Export schedules pushes on the
+// configured interval anchored at the first publish and reports the interval gauge.
 func TestPushesAreDueOncePerInterval(t *testing.T) {
 	w := newWorld(t, "gw-1")
 	w.runUntil(int64(65*time.Second), int64(time.Second), 0)
@@ -350,6 +363,8 @@ func TestPushesAreDueOncePerInterval(t *testing.T) {
 	}
 }
 
+// TestOnePushInFlightAndTheTimeoutEndsIt proves that at most one push is in
+// flight, deadlines expire the flight as FailDeadline, and late Done calls fail.
 func TestOnePushInFlightAndTheTimeoutEndsIt(t *testing.T) {
 	w := newWorld(t, "gw-1")
 	_ = w.publish()
@@ -374,6 +389,8 @@ func TestOnePushInFlightAndTheTimeoutEndsIt(t *testing.T) {
 	w.check()
 }
 
+// TestAnAnswerAtTheDeadlineIsATimeout proves that a response arriving at or
+// after the push deadline is classified as a deadline timeout, not a delivery.
 func TestAnAnswerAtTheDeadlineIsATimeout(t *testing.T) {
 	w := newWorld(t, "gw-1")
 	_ = w.publish()
@@ -387,6 +404,9 @@ func TestAnAnswerAtTheDeadlineIsATimeout(t *testing.T) {
 	}
 }
 
+// TestAPushWhoseDeadlineIsTheNextDueTimeEndsBeforeTheNextPush proves that a
+// push times out before the next due publish arrives, letting the new snapshot
+// supersede the failed one without growing the queue.
 func TestAPushWhoseDeadlineIsTheNextDueTimeEndsBeforeTheNextPush(t *testing.T) {
 	s, reg := obstest.FixtureSnapshot(t)
 	ck := &clock{}
@@ -428,6 +448,8 @@ func classOf(t *testing.T, r otlp.Result) (obs.PushStats, int) {
 	return w.c.PushStats(), len(w.sent)
 }
 
+// TestEachResultClass proves that transport, timeout, 429, and 502-504 failures
+// are retried while 4xx, other 5xx, and non-200 2xx/3xx statuses are rejected.
 func TestEachResultClass(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -463,6 +485,8 @@ func TestEachResultClass(t *testing.T) {
 	}
 }
 
+// TestTheRetryAllPlantRetriesA400 proves that forcing retries on all failures
+// causes a 400 response to be retried.
 func TestTheRetryAllPlantRetriesA400(t *testing.T) {
 	defer otlp.SetPlant("retry-all")()
 	_, sends := classOf(t, otlp.Result{Outcome: otlp.Status, Code: 400})
@@ -471,6 +495,9 @@ func TestTheRetryAllPlantRetriesA400(t *testing.T) {
 	}
 }
 
+// TestPartialSuccessAndGarbageAreCountedAndDelivered proves that HTTP 200
+// responses with rejected points or unparseable bodies still count as delivered
+// while incrementing PointsRejected and Garbage.
 func TestPartialSuccessAndGarbageAreCountedAndDelivered(t *testing.T) {
 	w := newWorld(t, "gw-1")
 	w.answer = func(n int, _ int64) otlp.Result {
@@ -495,6 +522,8 @@ func attemptsWithin(w *world, from, to int64) int {
 	return n
 }
 
+// TestRetriesStayInsideTheBudget proves that the retry token bucket bounds
+// total attempts in every sliding window during a sustained outage.
 func TestRetriesStayInsideTheBudget(t *testing.T) {
 	w := newWorld(t, "gw-1")
 	w.answer = down
@@ -516,6 +545,8 @@ func TestRetriesStayInsideTheBudget(t *testing.T) {
 	}
 }
 
+// TestTheNoBudgetPlantRetriesBeyondTheBudget proves that disabling the retry
+// token bucket exceeds the sliding-window attempt bound.
 func TestTheNoBudgetPlantRetriesBeyondTheBudget(t *testing.T) {
 	defer otlp.SetPlant("no-budget")()
 	w := newWorld(t, "gw-1")
@@ -545,6 +576,9 @@ func retryDelays(t *testing.T, instance string) []int64 {
 	return out
 }
 
+// TestBackoffIsPinnedForASeedAndDiffersBetweenInstances proves that retry
+// backoff jitter is deterministic per instance ID, differs across instances,
+// stays in [b/2, b], and waits for a token refill once the burst is spent.
 func TestBackoffIsPinnedForASeedAndDiffersBetweenInstances(t *testing.T) {
 	a, b := retryDelays(t, "gw-1"), retryDelays(t, "gw-2")
 	want := []int64{182_738_054, 288_531_152, 9_711_468_848}
@@ -565,6 +599,8 @@ func TestBackoffIsPinnedForASeedAndDiffersBetweenInstances(t *testing.T) {
 	}
 }
 
+// TestTheNoJitterPlantMakesInstancesRetryTogether proves that disabling jitter
+// causes distinct instances to produce identical retry schedules.
 func TestTheNoJitterPlantMakesInstancesRetryTogether(t *testing.T) {
 	defer otlp.SetPlant("no-jitter")()
 	if a, b := retryDelays(t, "gw-1"), retryDelays(t, "gw-2"); !slices.Equal(a, b) {
@@ -572,6 +608,8 @@ func TestTheNoJitterPlantMakesInstancesRetryTogether(t *testing.T) {
 	}
 }
 
+// TestRetryAfterIsHonouredAndCapped proves that a server Retry-After delay
+// extends backoff up to the push-timeout ceiling.
 func TestRetryAfterIsHonouredAndCapped(t *testing.T) {
 	for _, tc := range []struct {
 		after time.Duration
@@ -590,6 +628,8 @@ func TestRetryAfterIsHonouredAndCapped(t *testing.T) {
 	}
 }
 
+// TestNoRetryOutlivesTheNextDuePush proves that no retry attempt is scheduled
+// whose timeout window would extend past the next scheduled interval.
 func TestNoRetryOutlivesTheNextDuePush(t *testing.T) {
 	w := newWorld(t, "gw-1")
 	w.answer = down
@@ -612,6 +652,8 @@ func stalled(t *testing.T) *world {
 	return w
 }
 
+// TestAFullQueueDropsTheOldestAndExportSaysSo proves that filling past QueueCap
+// evicts the oldest waiting snapshot, returns ErrDropped, and recovers cleanly.
 func TestAFullQueueDropsTheOldestAndExportSaysSo(t *testing.T) {
 	w := stalled(t)
 	for i := 0; i < 7; i++ {
@@ -637,6 +679,8 @@ func TestAFullQueueDropsTheOldestAndExportSaysSo(t *testing.T) {
 	}
 }
 
+// TestTheUnboundedQueuePlantPassesTheCap proves that disabling queue eviction
+// allows queue depth to exceed QueueCap.
 func TestTheUnboundedQueuePlantPassesTheCap(t *testing.T) {
 	defer otlp.SetPlant("unbounded-queue")()
 	plantedUnbounded = true
@@ -651,6 +695,8 @@ func TestTheUnboundedQueuePlantPassesTheCap(t *testing.T) {
 	}
 }
 
+// TestNothingOlderThanTheLastDeliveredIsSent proves that supersession keeps
+// delivered sequences monotonic and never sends an older snapshot after a newer one.
 func TestNothingOlderThanTheLastDeliveredIsSent(t *testing.T) {
 	w := stalled(t)
 	w.answer = func(n int, _ int64) otlp.Result {
@@ -685,6 +731,8 @@ func increasing(seqs []int64) bool {
 	return true
 }
 
+// TestTheRequeuePlantSendsAnOlderSnapshotLate proves that requeueing failed
+// snapshots at the tail breaks sequence monotonicity.
 func TestTheRequeuePlantSendsAnOlderSnapshotLate(t *testing.T) {
 	defer otlp.SetPlant("requeue-last")()
 	w := stalled(t)
@@ -706,6 +754,9 @@ func TestTheRequeuePlantSendsAnOlderSnapshotLate(t *testing.T) {
 	}
 }
 
+// TestACapSmallerThanThePayloadDropsTheFirstPush proves that an encoded payload
+// exceeding payloadCap is dropped unsent as too_large and surfaces ErrDropped on
+// the following Export.
 func TestACapSmallerThanThePayloadDropsTheFirstPush(t *testing.T) {
 	defer otlp.SetPayloadCap(100)()
 	w := newWorld(t, "gw-1")
@@ -723,6 +774,8 @@ func TestACapSmallerThanThePayloadDropsTheFirstPush(t *testing.T) {
 	}
 }
 
+// TestExportAfterCloseQueuesNothing proves that Export returns ErrClosed and
+// leaves push statistics unchanged once Close has been called.
 func TestExportAfterCloseQueuesNothing(t *testing.T) {
 	w := newWorld(t, "gw-1")
 	_ = w.publish()
@@ -736,6 +789,9 @@ func TestExportAfterCloseQueuesNothing(t *testing.T) {
 	}
 }
 
+// TestCloseKeepsTheNewestAndStopsAtTheBound proves that Close drops older
+// waiting snapshots as superseded, attempts only the newest once, and exits
+// within FinalPushBound with empty queue and zero in-flight pushes.
 func TestCloseKeepsTheNewestAndStopsAtTheBound(t *testing.T) {
 	w := stalled(t)
 	w.answer = down
@@ -768,6 +824,8 @@ func TestCloseKeepsTheNewestAndStopsAtTheBound(t *testing.T) {
 	}
 }
 
+// TestAbortEndsTheInFlightPushAtOnce proves that Abort immediately expires an
+// in-flight push, counts it as closed, and makes Next return ActExit.
 func TestAbortEndsTheInFlightPushAtOnce(t *testing.T) {
 	w := newWorld(t, "gw-1")
 	_ = w.publish()
@@ -785,6 +843,9 @@ func TestAbortEndsTheInFlightPushAtOnce(t *testing.T) {
 	}
 }
 
+// TestHealthIsDegradedExactlyWhileSnapshotsAreLost proves that CollectorRule
+// reports degraded with "adapter export failing: otlp" while the queue drops
+// snapshots and returns to ok once delivery resumes.
 func TestHealthIsDegradedExactlyWhileSnapshotsAreLost(t *testing.T) {
 	c, step := obstest.Fixture(t)
 	ck := &clock{}
@@ -830,6 +891,9 @@ func TestHealthIsDegradedExactlyWhileSnapshotsAreLost(t *testing.T) {
 	}
 }
 
+// TestFoldingFollowsPromtextAtEveryPublishAndThePlantBreaksIt proves that
+// updating slots on every Export keeps OTLP's labelled tenants identical to
+// promtext's, whereas deferring updates to push instants diverges.
 func TestFoldingFollowsPromtextAtEveryPublishAndThePlantBreaksIt(t *testing.T) {
 	if n := slotDivergence(t); n != 0 {
 		t.Fatalf("the OTLP slots differ from promtext's at %d publishes", n)

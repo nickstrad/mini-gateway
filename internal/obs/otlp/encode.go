@@ -14,8 +14,14 @@ const (
 	hexDigits             = "0123456789abcdef"
 )
 
+// MetricName returns the OTLP metric name for a promtext series. Names match
+// promtext's family names directly; unit is sent empty so the Collector does
+// not append suffixes.
 func MetricName(s promtext.Series) string { return s.Family }
 
+// Encode serializes j as an OTLP/HTTP ExportMetricsServiceRequest JSON body.
+// Resource and scope versions are omitted so they do not become extra labels
+// on every exported Prometheus series.
 func (j Job) Encode() []byte {
 	series := j.Fold.Series(j.Snap)
 	b := make([]byte, 0, 256+len(series)*256)
@@ -28,6 +34,7 @@ func (j Job) Encode() []byte {
 	b = append(b, `},"metrics":[`...)
 	start := strconv.FormatInt(j.Start, 10)
 	at := strconv.FormatInt(j.Time, 10)
+	// promtext.Folder.Series emits entries grouped by Family in stable order.
 	for i := 0; i < len(series); {
 		k := i + 1
 		for k < len(series) && series[k].Family == series[i].Family {
@@ -99,6 +106,8 @@ func appendPoint(b []byte, s promtext.Series, start, at string) []byte {
 		b = strconv.AppendInt(b, s.Value, 10)
 		return append(b, `"}`...)
 	}
+	// Snapshots carry bucket counts and total count without a sum; OTLP allows
+	// omitting sum, and the Collector exposes a zero _sum series for each histogram.
 	b = append(b, `,"count":"`...)
 	b = strconv.AppendInt(b, s.Count, 10)
 	b = append(b, `","bucketCounts":[`...)
@@ -120,6 +129,8 @@ func appendPoint(b []byte, s promtext.Series, start, at string) []byte {
 	return append(b, `]}`...)
 }
 
+// BucketCounts converts cumulative bucket counts and a total count into the
+// len(cum)+1 per-bucket counts required by OTLP HistogramDataPoint.
 func BucketCounts(cum []int64, total int64) []int64 {
 	out := make([]int64, len(cum)+1)
 	prev := int64(0)

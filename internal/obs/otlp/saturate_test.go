@@ -11,6 +11,8 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/shell/otlphttp"
 )
 
+// TestTheOTLPTenantFoldSaturatesLikePromtext proves that folding overflowing
+// tenant values into "other" saturates at math.MaxInt64 on the OTLP route.
 func TestTheOTLPTenantFoldSaturatesLikePromtext(t *testing.T) {
 	reg := new(obs.Registry)
 	if err := reg.Declare("pool", obs.CounterDesc("folded", obs.LabelTenant, "count")); err != nil {

@@ -1,5 +1,7 @@
 package otlp
 
+// SetPlant enables a named fault injection switch for tests and returns a
+// restore function.
 func SetPlant(name string) func() {
 	saved := plant
 	switch name {
@@ -28,12 +30,16 @@ func SetPlant(name string) func() {
 	return func() { plant = saved }
 }
 
+// SetPayloadCap overrides the single-payload byte limit for tests and returns a
+// restore function.
 func SetPayloadCap(n int64) func() {
 	saved := payloadCap
 	payloadCap = n
 	return func() { payloadCap = saved }
 }
 
+// SetQueueBytesCap overrides the total queued encoded byte limit for tests and
+// returns a restore function.
 func SetQueueBytesCap(n int64) func() {
 	saved := queueCap
 	queueCap = n
