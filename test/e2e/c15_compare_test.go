@@ -231,6 +231,41 @@ func TestEveryChainRuleFailsOnAMutation(t *testing.T) {
 			})
 		}},
 		{"nothing in Prometheus", "join", func(in *ChainInput) { in.Prom = nil }},
+		{"an undeclared zero histogram-shaped series", "join", func(in *ChainInput) {
+			in.Prom = append(in.Prom, PromSample{Name: "mg_invented_metric_bucket", Labels: map[string]string{"component": "admission", "le": "+Inf",
+				"instance": "inst-1", "service_instance_id": "inst-1", "job": ChainJob}, Value: 0})
+		}},
+		{"a zero bucket series with a label its histogram does not declare", "join", func(in *ChainInput) {
+			in.Prom = append(in.Prom, PromSample{Name: "mg_admission_wait_count", Labels: map[string]string{"component": "admission", "mode": "x",
+				"instance": "inst-1", "service_instance_id": "inst-1", "job": ChainJob}, Value: 0})
+		}},
+		{"a histogram _sum that is not zero", "join", func(in *ChainInput) {
+			in.Prom = append(in.Prom, PromSample{Name: "mg_admission_wait_sum", Labels: map[string]string{"component": "admission", "tenant": "alpha",
+				"instance": "inst-1", "service_instance_id": "inst-1", "job": ChainJob}, Value: 123})
+		}},
+		{"a _sum without its histogram's series", "join", func(in *ChainInput) {
+			in.Prom = append(in.Prom, PromSample{Name: "mg_admission_wait_sum", Labels: map[string]string{"component": "admission", "tenant": "nobody",
+				"instance": "inst-1", "service_instance_id": "inst-1", "job": ChainJob}, Value: 0})
+		}},
+		{"a _sum of an undeclared family", "join", func(in *ChainInput) {
+			in.Prom = append(in.Prom, PromSample{Name: "mg_admission_invented_sum", Labels: map[string]string{"component": "admission",
+				"instance": "inst-1", "service_instance_id": "inst-1", "job": ChainJob}, Value: 0})
+		}},
+		{"a counter beyond 2^53 on both sides", "counters-untenanted", func(in *ChainInput) {
+			const big = 1<<53 + 2
+			in.Prom = mutate(in.Prom, func(s *PromSample) bool {
+				if s.Name == "mg_admission_shed_total" && s.Labels["reason"] == "queue-full" {
+					s.Value = big
+					return true
+				}
+				return false
+			})
+			for i, p := range in.CSV.Points {
+				if p.Metric == "shed" && p.Labels.Reason == "queue-full" {
+					in.CSV.Points[i].Value = big
+				}
+			}
+		}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -17,6 +17,7 @@ const (
 	ChainJob         = "mini-gateway"
 	ChainSumSuffix   = "_sum"
 	chainOtherTenant = promtext.OtherTenant
+	ChainExactLimit  = 1 << 53
 )
 
 func FleetQuery(agg, instances string) string {
@@ -144,7 +145,7 @@ func ChainExpected(reg *obs.Registry, s obs.InstanceSnapshot, labelled map[strin
 			x.value = max(x.value, v)
 			out[key] = x
 		default:
-			x.value += v
+			x.value = promtext.SatAdd(x.value, v)
 			out[key] = x
 		}
 	}
@@ -165,13 +166,13 @@ func ChainExpected(reg *obs.Registry, s obs.InstanceSnapshot, labelled map[strin
 		l := pointLabels(h.Component, h.Labels, foldTenant(h.Labels.Tenant, labelled))
 		total := int64(0)
 		for _, b := range h.Buckets {
-			total += b.Count
+			total = promtext.SatAdd(total, b.Count)
 		}
 		for _, bound := range chainBounds(d.Unit) {
 			cum := int64(0)
 			for _, b := range h.Buckets {
 				if b.Hi <= bound {
-					cum += b.Count
+					cum = promtext.SatAdd(cum, b.Count)
 				}
 			}
 			bl := copyLabels(l)
@@ -215,14 +216,67 @@ func LabelledTenants(samples []PromSample) map[string]bool {
 	return out
 }
 
+type promSum struct {
+	name   string
+	labels map[string]string
+	value  float64
+}
+
 type promSide struct {
 	values   map[string]float64
-	sums     []string
+	sums     []promSum
 	problems []string
 	labelled map[string]bool
 }
 
-func stripCollector(samples []PromSample, instance string, fleet bool) promSide {
+func declaredHistogram(reg *obs.Registry, name string) (obs.MetricDesc, string, bool) {
+	for _, d := range reg.All() {
+		if d.Kind != obs.KindHistogram {
+			continue
+		}
+		f := promtext.FamilyName(d.Component, d.Name, d.Kind)
+		for _, suffix := range []string{"_bucket", "_count", ChainSumSuffix} {
+			if name == f+suffix {
+				return d, suffix, true
+			}
+		}
+	}
+	return obs.MetricDesc{}, "", false
+}
+
+func histogramLabelsAllowed(d obs.MetricDesc, suffix string, l map[string]string) bool {
+	allowed := map[string]bool{"component": true}
+	for _, n := range d.Labels.Names() {
+		allowed[n] = true
+	}
+	if suffix == "_bucket" {
+		if _, ok := l["le"]; !ok {
+			return false
+		}
+		allowed["le"] = true
+	}
+	if l["component"] != d.Component {
+		return false
+	}
+	for k := range l {
+		if !allowed[k] {
+			return false
+		}
+	}
+	return true
+}
+
+func splitKey(k string) (string, map[string]string) {
+	parts := strings.Split(k, "\x00")
+	l := map[string]string{}
+	for _, kv := range parts[1:] {
+		key, v, _ := strings.Cut(kv, "=")
+		l[key] = v
+	}
+	return parts[0], l
+}
+
+func stripCollector(reg *obs.Registry, samples []PromSample, instance string, fleet bool) promSide {
 	p := promSide{values: map[string]float64{}, labelled: map[string]bool{}}
 	for _, s := range samples {
 		if !strings.HasPrefix(s.Name, promtext.Prefix) {
@@ -249,8 +303,8 @@ func stripCollector(samples []PromSample, instance string, fleet bool) promSide 
 			}
 			l["le"] = n
 		}
-		if strings.HasSuffix(s.Name, ChainSumSuffix) {
-			p.sums = append(p.sums, s.Name)
+		if _, suffix, ok := declaredHistogram(reg, s.Name); ok && suffix == ChainSumSuffix {
+			p.sums = append(p.sums, promSum{name: s.Name, labels: l, value: s.Value})
 			continue
 		}
 		if t := l["tenant"]; t != "" && t != chainOtherTenant {
@@ -265,23 +319,6 @@ func stripCollector(samples []PromSample, instance string, fleet bool) promSide 
 	return p
 }
 
-func kindOfKey(k string, exp map[string]expectedSeries) obs.Kind {
-	if e, ok := exp[k]; ok {
-		return e.kind
-	}
-	name := k
-	if i := strings.IndexByte(k, 0); i >= 0 {
-		name = k[:i]
-	}
-	switch {
-	case strings.HasSuffix(name, "_bucket"), strings.HasSuffix(name, "_count"):
-		return obs.KindHistogram
-	case strings.HasSuffix(name, "_total"):
-		return obs.KindCounter
-	}
-	return obs.KindGauge
-}
-
 type ChainInput struct {
 	Registry  *obs.Registry
 	Instance  string
@@ -294,7 +331,7 @@ type ChainInput struct {
 
 func CompareChain(in ChainInput) []ChainCheck {
 	scope := in.Instance
-	p := stripCollector(in.Prom, in.Instance, in.Fleet)
+	p := stripCollector(in.Registry, in.Prom, in.Instance, in.Fleet)
 	labelled := p.labelled
 	if in.Labelled != nil {
 		labelled = in.Labelled
@@ -377,6 +414,9 @@ func CompareChain(in ChainInput) []ChainCheck {
 			case !ok:
 				mism++
 				ch.Problems = append(ch.Problems, "in the CSV flush, not in Prometheus: "+readableKey(k))
+			case e > ChainExactLimit || e < -ChainExactLimit || math.Abs(v) > ChainExactLimit:
+				mism++
+				ch.Problems = append(ch.Problems, fmt.Sprintf("%s: Prometheus %v, CSV %d: beyond 2^53 a Prometheus sample cannot hold the integer, so the run is refused", readableKey(k), v, e))
 			case v != float64(e):
 				mism++
 				ch.Problems = append(ch.Problems, fmt.Sprintf("%s: Prometheus %v, CSV %d", readableKey(k), v, e))
@@ -394,7 +434,7 @@ func CompareChain(in ChainInput) []ChainCheck {
 		if seen[k] {
 			continue
 		}
-		if v == 0 && kindOfKey(k, exp) == obs.KindHistogram {
+		if v == 0 && emptyHistogramSeries(in.Registry, k) {
 			empty++
 			continue
 		}
@@ -403,9 +443,12 @@ func CompareChain(in ChainInput) []ChainCheck {
 	slices.Sort(extra)
 	join.Problems = append(join.Problems, extra...)
 	for _, s := range p.sums {
-		base := strings.TrimSuffix(s, ChainSumSuffix)
-		if !hasPrefixKey(exp, base+"_count") {
-			join.Problems = append(join.Problems, "a _sum series without its histogram: "+s)
+		count := seriesKey(strings.TrimSuffix(s.name, ChainSumSuffix)+"_count", s.labels)
+		if _, ok := p.values[count]; !ok {
+			join.Problems = append(join.Problems, "a _sum series without its histogram's _count: "+readableKey(seriesKey(s.name, s.labels)))
+		}
+		if s.value != 0 {
+			join.Problems = append(join.Problems, fmt.Sprintf("%s: _sum %v, want 0 (the adapter sends no sum)", readableKey(seriesKey(s.name, s.labels)), s.value))
 		}
 	}
 	if len(exp) == 0 || len(p.values) == 0 {
@@ -416,13 +459,10 @@ func CompareChain(in ChainInput) []ChainCheck {
 	return append(checks, verdict(join))
 }
 
-func hasPrefixKey(m map[string]expectedSeries, name string) bool {
-	for k := range m {
-		if strings.HasPrefix(k, name+"\x00") {
-			return true
-		}
-	}
-	return false
+func emptyHistogramSeries(reg *obs.Registry, k string) bool {
+	name, l := splitKey(k)
+	d, suffix, ok := declaredHistogram(reg, name)
+	return ok && suffix != ChainSumSuffix && histogramLabelsAllowed(d, suffix, l)
 }
 
 func verdict(c ChainCheck) ChainCheck {
