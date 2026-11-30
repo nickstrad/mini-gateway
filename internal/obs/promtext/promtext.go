@@ -59,17 +59,9 @@ type slot struct {
 	lastActive int64
 }
 
-// Adapter implements obs.Adapter and obs.TenantReporter, rendering snapshots as
-// Prometheus text while enforcing the low-cardinality label policy.
-//
-// Because slot assignment and eviction depend on which tenants changed since
-// prior publishes, output is a deterministic function of Config and the full
-// history of exported snapshots.
-type Adapter struct {
+type Folder struct {
 	cfg        Config
 	reg        *obs.Registry
-	w          io.Writer
-	last       []byte
 	slots      []slot
 	publishes  int64
 	configured []string
@@ -77,9 +69,19 @@ type Adapter struct {
 	prevSig    []int64
 }
 
-// New creates a Prometheus text Adapter using reg for metric metadata and
-// clamping TenantMax, EvictAfter, and ExportBuckets to safe defaults.
-func New(reg *obs.Registry, w io.Writer, cfg Config) *Adapter {
+// Adapter implements obs.Adapter and obs.TenantReporter, rendering snapshots as
+// Prometheus text while enforcing the low-cardinality label policy.
+//
+// Because slot assignment and eviction depend on which tenants changed since
+// prior publishes, output is a deterministic function of Config and the full
+// history of exported snapshots.
+type Adapter struct {
+	fold *Folder
+	w    io.Writer
+	last []byte
+}
+
+func normalize(cfg Config) Config {
 	if cfg.TenantMax <= 0 {
 		cfg.TenantMax = DefaultTenantMax
 	}
@@ -90,14 +92,25 @@ func New(reg *obs.Registry, w io.Writer, cfg Config) *Adapter {
 	if len(cfg.ExportBuckets) == 0 || len(cfg.ExportBuckets) > MaxExportBuckets || !strictlyIncreasing(cfg.ExportBuckets) {
 		cfg.ExportBuckets = DefaultExportBuckets
 	}
-	a := &Adapter{cfg: cfg, reg: reg, w: w}
+	return cfg
+}
+
+func NewFolder(reg *obs.Registry, cfg Config) *Folder {
+	cfg = normalize(cfg)
+	f := &Folder{cfg: cfg, reg: reg}
 	for _, t := range cfg.Tenants {
-		if len(a.configured) < cfg.TenantMax && Labelable(t) && !slices.Contains(a.configured, t) {
-			a.configured = append(a.configured, t)
+		if len(f.configured) < cfg.TenantMax && Labelable(t) && !slices.Contains(f.configured, t) {
+			f.configured = append(f.configured, t)
 		}
 	}
-	slices.Sort(a.configured)
-	return a
+	slices.Sort(f.configured)
+	return f
+}
+
+// New creates a Prometheus text Adapter using reg for metric metadata and
+// clamping TenantMax, EvictAfter, and ExportBuckets to safe defaults.
+func New(reg *obs.Registry, w io.Writer, cfg Config) *Adapter {
+	return &Adapter{fold: NewFolder(reg, cfg), w: w}
 }
 
 func strictlyIncreasing(b []int64) bool {
@@ -121,7 +134,7 @@ func (a *Adapter) Name() string { return AdapterName }
 
 // TenantsTracked implements obs.TenantReporter, returning the number of active
 // tenant slots currently held (at most TenantMax).
-func (a *Adapter) TenantsTracked() int64 { return int64(len(a.slots)) }
+func (a *Adapter) TenantsTracked() int64 { return a.fold.TenantsTracked() }
 
 // Last returns the most recently rendered Prometheus exposition text.
 func (a *Adapter) Last() []byte { return a.last }
@@ -129,9 +142,8 @@ func (a *Adapter) Last() []byte { return a.last }
 // Export updates tenant slots and eviction state, renders s to Prometheus text,
 // retains the output for Last, and writes it to w if set.
 func (a *Adapter) Export(s obs.InstanceSnapshot) error {
-	a.publishes++
-	a.updateSlots(s)
-	a.last = a.render(s)
+	a.fold.Update(s)
+	a.last = render(a.fold.Series(s))
 	if a.w == nil {
 		return nil
 	}
@@ -139,8 +151,31 @@ func (a *Adapter) Export(s obs.InstanceSnapshot) error {
 	return err
 }
 
-func (a *Adapter) slotOf(t string) int {
-	for i, s := range a.slots {
+func (f *Folder) Config() Config { return f.cfg }
+
+func (f *Folder) TenantsTracked() int64 { return int64(len(f.slots)) }
+
+func (f *Folder) Labelled() []string {
+	out := make([]string, len(f.slots))
+	for i, s := range f.slots {
+		out[i] = s.tenant
+	}
+	return out
+}
+
+func (f *Folder) Frozen() *Folder {
+	c := *f
+	c.slots = slices.Clone(f.slots)
+	return &c
+}
+
+func (f *Folder) Update(s obs.InstanceSnapshot) {
+	f.publishes++
+	f.updateSlots(s)
+}
+
+func (f *Folder) slotOf(t string) int {
+	for i, s := range f.slots {
 		if s.tenant == t {
 			return i
 		}
@@ -168,66 +203,67 @@ func signatures(s obs.InstanceSnapshot) ([]string, []int64) {
 	return tenants, sig
 }
 
-func (a *Adapter) updateSlots(s obs.InstanceSnapshot) {
+func (f *Folder) updateSlots(s obs.InstanceSnapshot) {
 	tenants, sig := signatures(s)
-	for i := range a.slots {
-		sl := &a.slots[i]
+	for i := range f.slots {
+		sl := &f.slots[i]
 		j, found := slices.BinarySearch(tenants, sl.tenant)
 		if found && sig[j] != sl.signature {
-			sl.signature, sl.lastActive = sig[j], a.publishes
+			sl.signature, sl.lastActive = sig[j], f.publishes
 		}
 	}
-	a.slots = slices.DeleteFunc(a.slots, func(sl slot) bool { return a.publishes-sl.lastActive >= a.cfg.EvictAfter })
+	f.slots = slices.DeleteFunc(f.slots, func(sl slot) bool { return f.publishes-sl.lastActive >= f.cfg.EvictAfter })
 	// Evict before admitting new tenants so freed slots are filled on the same publish.
 	for i, t := range tenants {
-		if len(a.slots) >= a.cfg.TenantMax {
+		if len(f.slots) >= f.cfg.TenantMax {
 			break
 		}
-		if !a.eligible(t) || a.slotOf(t) >= 0 || !a.active(t, sig[i]) {
+		if !f.eligible(t) || f.slotOf(t) >= 0 || !f.active(t, sig[i]) {
 			continue
 		}
-		a.slots = append(a.slots, slot{tenant: t, signature: sig[i], lastActive: a.publishes})
+		f.slots = append(f.slots, slot{tenant: t, signature: sig[i], lastActive: f.publishes})
 	}
-	a.prevTen, a.prevSig = tenants, sig
+	f.prevTen, f.prevSig = tenants, sig
 }
 
-func (a *Adapter) active(t string, sig int64) bool {
-	j, found := slices.BinarySearch(a.prevTen, t)
+func (f *Folder) active(t string, sig int64) bool {
+	j, found := slices.BinarySearch(f.prevTen, t)
 	if !found {
 		return sig != 0
 	}
-	return a.prevSig[j] != sig
+	return f.prevSig[j] != sig
 }
 
-func (a *Adapter) eligible(t string) bool {
+func (f *Folder) eligible(t string) bool {
 	if !Labelable(t) {
 		return false
 	}
-	if len(a.cfg.Tenants) == 0 {
+	if len(f.cfg.Tenants) == 0 {
 		return true
 	}
-	_, found := slices.BinarySearch(a.configured, t)
+	_, found := slices.BinarySearch(f.configured, t)
 	return found
 }
 
-func (a *Adapter) labelTenant(t string) string {
-	if t == "" || a.slotOf(t) >= 0 {
+func (f *Folder) labelTenant(t string) string {
+	if t == "" || f.slotOf(t) >= 0 {
 		return t
 	}
 	return OtherTenant
 }
 
-type series struct {
-	family string
-	kind   obs.Kind
-	help   string
-	labels obs.Labels
-	comp   string
-	value  int64
-	merge  obs.MergeRule
-	hist   []int64
-	bounds []int64
-	count  int64
+type Series struct {
+	Family    string
+	Kind      obs.Kind
+	Help      string
+	Labels    obs.Labels
+	Component string
+	Metric    string
+	Value     int64
+	Merge     obs.MergeRule
+	Cum       []int64
+	Bounds    []int64
+	Count     int64
 }
 
 // FamilyName returns the Prometheus metric family name mg_<component>_<metric>,
@@ -240,9 +276,9 @@ func FamilyName(component, metric string, k obs.Kind) string {
 	return n
 }
 
-func (a *Adapter) boundsFor(u obs.Unit) []int64 {
+func (f *Folder) Bounds(u obs.Unit) []int64 {
 	if u == obs.UnitNs {
-		return a.cfg.ExportBuckets
+		return f.cfg.ExportBuckets
 	}
 	return SizeBuckets
 }
@@ -267,9 +303,9 @@ func Rebucket(bounds []int64, buckets []obs.Bucket) ([]int64, int64) {
 	return cum, total
 }
 
-func (a *Adapter) collect(s obs.InstanceSnapshot) []series {
-	var out []series
-	add := func(x series) {
+func (f *Folder) Series(s obs.InstanceSnapshot) []Series {
+	var out []Series
+	add := func(x Series) {
 		i, found := slices.BinarySearchFunc(out, x, compareSeries)
 		if !found {
 			out = slices.Insert(out, i, x)
@@ -277,68 +313,68 @@ func (a *Adapter) collect(s obs.InstanceSnapshot) []series {
 		}
 		y := &out[i]
 		switch {
-		case x.kind == obs.KindHistogram:
-			for k := range y.hist {
-				y.hist[k] += x.hist[k]
+		case x.Kind == obs.KindHistogram:
+			for k := range y.Cum {
+				y.Cum[k] += x.Cum[k]
 			}
-			y.count += x.count
-		case y.merge == obs.MergeMax:
-			y.value = max(y.value, x.value)
+			y.Count += x.Count
+		case y.Merge == obs.MergeMax:
+			y.Value = max(y.Value, x.Value)
 		default:
-			y.value += x.value
+			y.Value += x.Value
 		}
 	}
 	for _, p := range s.Points {
-		d, ok := a.reg.Lookup(p.Component, p.Metric)
+		d, ok := f.reg.Lookup(p.Component, p.Metric)
 		// Skip points whose kind disagrees with the registry so a forged
 		// snapshot cannot synthesize a colliding series name or negative counter.
 		if !ok || d.Kind != p.Kind {
 			continue
 		}
 		l := p.Labels
-		l.Tenant = a.labelTenant(l.Tenant)
-		add(series{family: FamilyName(p.Component, p.Metric, p.Kind), kind: p.Kind, help: d.Help, labels: l, comp: p.Component, value: p.Value, merge: d.Merge})
+		l.Tenant = f.labelTenant(l.Tenant)
+		add(Series{Family: FamilyName(p.Component, p.Metric, p.Kind), Kind: p.Kind, Help: d.Help, Labels: l, Component: p.Component, Metric: p.Metric, Value: p.Value, Merge: d.Merge})
 	}
 	for _, h := range s.Hists {
-		d, ok := a.reg.Lookup(h.Component, h.Metric)
+		d, ok := f.reg.Lookup(h.Component, h.Metric)
 		if !ok || d.Kind != obs.KindHistogram {
 			continue
 		}
 		l := h.Labels
-		l.Tenant = a.labelTenant(l.Tenant)
-		bounds := a.boundsFor(h.Unit)
+		l.Tenant = f.labelTenant(l.Tenant)
+		bounds := f.Bounds(h.Unit)
 		cum, total := Rebucket(bounds, h.Buckets)
-		add(series{family: FamilyName(h.Component, h.Metric, obs.KindHistogram), kind: obs.KindHistogram, help: d.Help, labels: l, comp: h.Component, hist: cum, bounds: bounds, count: total})
+		add(Series{Family: FamilyName(h.Component, h.Metric, obs.KindHistogram), Kind: obs.KindHistogram, Help: d.Help, Labels: l, Component: h.Component, Metric: h.Metric, Cum: cum, Bounds: bounds, Count: total})
 	}
 	return out
 }
 
-func compareSeries(x, y series) int {
-	if c := strings.Compare(x.family, y.family); c != 0 {
+func compareSeries(x, y Series) int {
+	if c := strings.Compare(x.Family, y.Family); c != 0 {
 		return c
 	}
-	return obs.CompareLabels(x.labels, y.labels)
+	return obs.CompareLabels(x.Labels, y.Labels)
 }
 
-func (a *Adapter) render(s obs.InstanceSnapshot) []byte {
+func render(series []Series) []byte {
 	var b bytes.Buffer
 	prev := ""
-	for _, x := range a.collect(s) {
-		if x.family != prev {
-			prev = x.family
-			b.WriteString("# HELP " + x.family + " " + escapeHelp(x.help) + "\n")
-			b.WriteString("# TYPE " + x.family + " " + x.kind.String() + "\n")
+	for _, x := range series {
+		if x.Family != prev {
+			prev = x.Family
+			b.WriteString("# HELP " + x.Family + " " + escapeHelp(x.Help) + "\n")
+			b.WriteString("# TYPE " + x.Family + " " + x.Kind.String() + "\n")
 		}
-		if x.kind != obs.KindHistogram {
-			b.WriteString(x.family + labelText(x.comp, x.labels, "") + " " + strconv.FormatInt(x.value, 10) + "\n")
+		if x.Kind != obs.KindHistogram {
+			b.WriteString(x.Family + labelText(x.Component, x.Labels, "") + " " + strconv.FormatInt(x.Value, 10) + "\n")
 			continue
 		}
-		for i, bound := range x.bounds {
-			b.WriteString(x.family + "_bucket" + labelText(x.comp, x.labels, strconv.FormatInt(bound, 10)) + " " + strconv.FormatInt(x.hist[i], 10) + "\n")
+		for i, bound := range x.Bounds {
+			b.WriteString(x.Family + "_bucket" + labelText(x.Component, x.Labels, strconv.FormatInt(bound, 10)) + " " + strconv.FormatInt(x.Cum[i], 10) + "\n")
 		}
-		b.WriteString(x.family + "_bucket" + labelText(x.comp, x.labels, "+Inf") + " " + strconv.FormatInt(x.count, 10) + "\n")
+		b.WriteString(x.Family + "_bucket" + labelText(x.Component, x.Labels, "+Inf") + " " + strconv.FormatInt(x.Count, 10) + "\n")
 		// _sum is omitted deliberately: the snapshot carries no exact sum, and a bucket-midpoint estimate would fabricate data.
-		b.WriteString(x.family + "_count" + labelText(x.comp, x.labels, "") + " " + strconv.FormatInt(x.count, 10) + "\n")
+		b.WriteString(x.Family + "_count" + labelText(x.Component, x.Labels, "") + " " + strconv.FormatInt(x.Count, 10) + "\n")
 	}
 	return b.Bytes()
 }

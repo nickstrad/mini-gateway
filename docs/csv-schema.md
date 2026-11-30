@@ -434,6 +434,21 @@ Every metric a component may export. Kind `histogram` rows go to `histograms.csv
 | `obs` | `emit_errors` | counter | — | count | sum | Publishes whose sources emitted an undeclared, mistyped, duplicate or missing metric. |
 | `obs` | `emit_failing` | gauge | — | count | sum | 1 when the latest publish had metric errors, else 0. |
 | `obs` | `export_errors` | counter | reason (open: no row until a value exists) | count | sum | Exports an adapter failed; reason is the adapter name, one row per attached adapter. Never propagated to the collector. |
+| `obs` | `otlp_in_flight` | gauge | — | count | sum | OTLP push requests in flight: 0 or 1. |
+| `obs` | `otlp_interval` | gauge | — | ns | sum | The configured OTLP push interval; 0 when no OTLP adapter is attached. |
+| `obs` | `otlp_points_rejected` | counter | — | count | sum | Data points the OTLP receiver reported as rejected in a partial success. |
+| `obs` | `otlp_push_failures` | counter | reason | count | sum | OTLP push attempts that failed, by reason: transport, deadline, throttled, unavailable, client_error, server_error, other_status. |
+| `obs` | `otlp_push_latency_last` | gauge | — | ns | sum | Duration of the latest finished OTLP push attempt. |
+| `obs` | `otlp_pushes` | counter | — | count | sum | OTLP push requests started, first attempts and retries together. |
+| `obs` | `otlp_queue_bytes` | gauge | — | bytes | sum | Encoded bytes held by the OTLP push queue, the push in flight included. |
+| `obs` | `otlp_queue_depth` | gauge | — | count | sum | Snapshots waiting in the OTLP push queue, the one in flight not counted. |
+| `obs` | `otlp_responses_garbage` | counter | — | count | sum | OTLP answers with status 200 whose body was not a JSON object or passed the read cap. |
+| `obs` | `otlp_retries` | counter | — | count | sum | OTLP push requests that repeated a snapshot after a failed attempt. |
+| `obs` | `otlp_snapshots_delivered` | counter | — | count | sum | Snapshots the OTLP receiver accepted with status 200. |
+| `obs` | `otlp_snapshots_dropped` | counter | reason | count | sum | Snapshots the OTLP adapter dropped unsent, by reason: queue_full, superseded, too_large, closed. |
+| `obs` | `otlp_snapshots_offered` | counter | — | count | sum | Snapshots the OTLP adapter took for a push: every snapshot published when a push was due. |
+| `obs` | `otlp_snapshots_rejected` | counter | — | count | sum | Snapshots given up after a status that is never retried. |
+| `obs` | `otlp_tenants_tracked` | gauge | — | count | sum | Tenants that hold a tenant label value in the OTLP adapter. |
 | `obs` | `prom_tenants_tracked` | gauge | — | count | sum | Tenants that hold a tenant label value in the Prometheus text adapter. |
 | `obs` | `publishes` | counter | — | count | sum | Snapshots published by the collector, this one included. |
 | `obs` | `sources` | gauge | — | count | sum | Sources registered with the collector. |

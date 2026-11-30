@@ -15,12 +15,138 @@ const (
 	MetricCSVBytesWritten    = "csv_bytes_written"
 	MetricCSVQueueDepth      = "csv_queue_depth"
 	MetricPromTenantsTracked = "prom_tenants_tracked"
+
+	MetricOTLPOffered        = "otlp_snapshots_offered"
+	MetricOTLPPushes         = "otlp_pushes"
+	MetricOTLPRetries        = "otlp_retries"
+	MetricOTLPDelivered      = "otlp_snapshots_delivered"
+	MetricOTLPRejected       = "otlp_snapshots_rejected"
+	MetricOTLPDropped        = "otlp_snapshots_dropped"
+	MetricOTLPFailures       = "otlp_push_failures"
+	MetricOTLPPointsRejected = "otlp_points_rejected"
+	MetricOTLPGarbage        = "otlp_responses_garbage"
+	MetricOTLPQueueDepth     = "otlp_queue_depth"
+	MetricOTLPInFlight       = "otlp_in_flight"
+	MetricOTLPQueueBytes     = "otlp_queue_bytes"
+	MetricOTLPLastLatency    = "otlp_push_latency_last"
+	MetricOTLPInterval       = "otlp_interval"
+	MetricOTLPTenantsTracked = "otlp_tenants_tracked"
 )
+
+const (
+	DropQueueFull = iota
+	DropSuperseded
+	DropTooLarge
+	DropClosed
+	NumDropReasons
+)
+
+const (
+	FailTransport = iota
+	FailDeadline
+	FailThrottled
+	FailUnavailable
+	FailClientError
+	FailServerError
+	FailOtherStatus
+	NumFailReasons
+)
+
+var (
+	PushDropReasons = [NumDropReasons]string{"queue_full", "superseded", "too_large", "closed"}
+	PushFailReasons = [NumFailReasons]string{"transport", "deadline", "throttled", "unavailable", "client_error", "server_error", "other_status"}
+)
+
+type PushStats struct {
+	Offered        int64
+	Pushes         int64
+	Retries        int64
+	Delivered      int64
+	Rejected       int64
+	PointsRejected int64
+	Garbage        int64
+	Dropped        [NumDropReasons]int64
+	Failures       [NumFailReasons]int64
+	QueueDepth     int64
+	InFlight       int64
+	QueueBytes     int64
+	LastLatencyNs  int64
+	IntervalNs     int64
+	TenantsTracked int64
+}
+
+type PushReporter interface {
+	PushStats() PushStats
+}
+
+func (p *PushStats) add(x PushStats) {
+	p.Offered += x.Offered
+	p.Pushes += x.Pushes
+	p.Retries += x.Retries
+	p.Delivered += x.Delivered
+	p.Rejected += x.Rejected
+	p.PointsRejected += x.PointsRejected
+	p.Garbage += x.Garbage
+	for i := range p.Dropped {
+		p.Dropped[i] += x.Dropped[i]
+	}
+	for i := range p.Failures {
+		p.Failures[i] += x.Failures[i]
+	}
+	p.QueueDepth += x.QueueDepth
+	p.InFlight += x.InFlight
+	p.QueueBytes += x.QueueBytes
+	p.LastLatencyNs = max(p.LastLatencyNs, x.LastLatencyNs)
+	p.IntervalNs = max(p.IntervalNs, x.IntervalNs)
+	p.TenantsTracked += x.TenantsTracked
+}
+
+func otlpMetrics() []MetricDesc {
+	return []MetricDesc{
+		CounterDesc(MetricOTLPOffered, 0, "Snapshots the OTLP adapter took for a push: every snapshot published when a push was due."),
+		CounterDesc(MetricOTLPPushes, 0, "OTLP push requests started, first attempts and retries together."),
+		CounterDesc(MetricOTLPRetries, 0, "OTLP push requests that repeated a snapshot after a failed attempt."),
+		CounterDesc(MetricOTLPDelivered, 0, "Snapshots the OTLP receiver accepted with status 200."),
+		CounterDesc(MetricOTLPRejected, 0, "Snapshots given up after a status that is never retried."),
+		CounterDesc(MetricOTLPDropped, LabelReason, "Snapshots the OTLP adapter dropped unsent, by reason: queue_full, superseded, too_large, closed."),
+		CounterDesc(MetricOTLPFailures, LabelReason, "OTLP push attempts that failed, by reason: transport, deadline, throttled, unavailable, client_error, server_error, other_status."),
+		CounterDesc(MetricOTLPPointsRejected, 0, "Data points the OTLP receiver reported as rejected in a partial success."),
+		CounterDesc(MetricOTLPGarbage, 0, "OTLP answers with status 200 whose body was not a JSON object or passed the read cap."),
+		GaugeDesc(MetricOTLPQueueDepth, 0, "Snapshots waiting in the OTLP push queue, the one in flight not counted."),
+		GaugeDesc(MetricOTLPInFlight, 0, "OTLP push requests in flight: 0 or 1."),
+		GaugeDesc(MetricOTLPQueueBytes, 0, "Encoded bytes held by the OTLP push queue, the push in flight included.").WithUnit(UnitBytes),
+		GaugeDesc(MetricOTLPLastLatency, 0, "Duration of the latest finished OTLP push attempt.").WithUnit(UnitNs),
+		GaugeDesc(MetricOTLPInterval, 0, "The configured OTLP push interval; 0 when no OTLP adapter is attached.").WithUnit(UnitNs),
+		GaugeDesc(MetricOTLPTenantsTracked, 0, "Tenants that hold a tenant label value in the OTLP adapter."),
+	}
+}
+
+func emitPush(e *Emitter, p PushStats) {
+	e.Counter(MetricOTLPOffered, Labels{}, p.Offered)
+	e.Counter(MetricOTLPPushes, Labels{}, p.Pushes)
+	e.Counter(MetricOTLPRetries, Labels{}, p.Retries)
+	e.Counter(MetricOTLPDelivered, Labels{}, p.Delivered)
+	e.Counter(MetricOTLPRejected, Labels{}, p.Rejected)
+	for i, r := range PushDropReasons {
+		e.Counter(MetricOTLPDropped, Labels{Reason: r}, p.Dropped[i])
+	}
+	for i, r := range PushFailReasons {
+		e.Counter(MetricOTLPFailures, Labels{Reason: r}, p.Failures[i])
+	}
+	e.Counter(MetricOTLPPointsRejected, Labels{}, p.PointsRejected)
+	e.Counter(MetricOTLPGarbage, Labels{}, p.Garbage)
+	e.Gauge(MetricOTLPQueueDepth, Labels{}, p.QueueDepth)
+	e.Gauge(MetricOTLPInFlight, Labels{}, p.InFlight)
+	e.Gauge(MetricOTLPQueueBytes, Labels{}, p.QueueBytes)
+	e.Gauge(MetricOTLPLastLatency, Labels{}, p.LastLatencyNs)
+	e.Gauge(MetricOTLPInterval, Labels{}, p.IntervalNs)
+	e.Gauge(MetricOTLPTenantsTracked, Labels{}, p.TenantsTracked)
+}
 
 // SelfMetrics returns the declarations of the collector's own metrics under
 // ComponentObs.
 func SelfMetrics() []MetricDesc {
-	return []MetricDesc{
+	out := []MetricDesc{
 		CounterDesc(MetricPublishes, 0, "Snapshots published by the collector, this one included.").AsHeadline(),
 		CounterDesc(MetricExportErrors, LabelReason, "Exports an adapter failed; reason is the adapter name, one row per attached adapter. Never propagated to the collector.").WithOpenLabels(),
 		CounterDesc(MetricEmitErrors, 0, "Publishes whose sources emitted an undeclared, mistyped, duplicate or missing metric.").AsHeadline(),
@@ -35,6 +161,7 @@ func SelfMetrics() []MetricDesc {
 		GaugeDesc(MetricCSVQueueDepth, 0, "Flushes waiting in the CSV writer queue (real-process mode)."),
 		GaugeDesc(MetricPromTenantsTracked, 0, "Tenants that hold a tenant label value in the Prometheus text adapter."),
 	}
+	return append(out, otlpMetrics()...)
 }
 
 func (c *Collector) selfSource() Source {
@@ -54,6 +181,7 @@ func (c *Collector) emitSelfAt(e *Emitter, publishes int64) {
 	e.Gauge(MetricSources, Labels{}, int64(len(c.sources)))
 	e.Gauge(MetricAdapters, Labels{}, int64(len(c.adapters)))
 	var fs FlushStats
+	var ps PushStats
 	tracked := int64(0)
 	for _, s := range c.adapters {
 		e.Counter(MetricExportErrors, Labels{Reason: s.a.Name()}, s.errors)
@@ -69,6 +197,9 @@ func (c *Collector) emitSelfAt(e *Emitter, publishes int64) {
 		if r, ok := s.a.(TenantReporter); ok {
 			tracked += r.TenantsTracked()
 		}
+		if r, ok := s.a.(PushReporter); ok {
+			ps.add(r.PushStats())
+		}
 	}
 	e.Counter(MetricCSVFlushes, Labels{}, fs.Flushes)
 	e.Counter(MetricCSVFlushErrors, Labels{}, fs.FlushErrors)
@@ -76,6 +207,7 @@ func (c *Collector) emitSelfAt(e *Emitter, publishes int64) {
 	e.Gauge(MetricCSVBytesWritten, Labels{}, fs.BytesWritten)
 	e.Gauge(MetricCSVQueueDepth, Labels{}, fs.QueueDepth)
 	e.Gauge(MetricPromTenantsTracked, Labels{}, tracked)
+	emitPush(e, ps)
 }
 
 func boolValue(b bool) int64 {
