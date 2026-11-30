@@ -116,6 +116,8 @@ func (r chainRun) cleanedUp(t *testing.T) {
 	}
 }
 
+// TestObsChainUsageAndSetupErrorsExitTwo proves that obs-chain.sh exits 2
+// without starting Compose on bad arguments, unreachable Docker, or wrong DuckDB.
 func TestObsChainUsageAndSetupErrorsExitTwo(t *testing.T) {
 	if r := chainScript(t, []string{"extra"}, nil, nil); r.code != 2 || !strings.Contains(r.out, "Exit status: 0 green") || strings.Contains(r.docker, "up -d") {
 		t.Fatalf("usage: exit %d\n%s", r.code, r.out)
@@ -130,6 +132,9 @@ func TestObsChainUsageAndSetupErrorsExitTwo(t *testing.T) {
 	}
 }
 
+// TestObsChainGreenRunShapeAndCleanup proves that a passing obs-chain.sh run
+// emits only concise status lines, ends with VERDICT: PASS, tears down Compose,
+// and removes any leftover prefixed containers.
 func TestObsChainGreenRunShapeAndCleanup(t *testing.T) {
 	r := chainScript(t, nil, nil, func(_ *exec.Cmd, state string) {
 		_ = os.WriteFile(filepath.Join(state, "leftover"), nil, 0o644)
@@ -152,6 +157,8 @@ func TestObsChainGreenRunShapeAndCleanup(t *testing.T) {
 	r.cleanedUp(t)
 }
 
+// TestObsChainAFailedCheckOrNoResultExitsOne proves that a failing check or
+// missing result file exits 1 with VERDICT: FAIL and still tears down Compose.
 func TestObsChainAFailedCheckOrNoResultExitsOne(t *testing.T) {
 	for _, mode := range []string{"fail", "none"} {
 		r := chainScript(t, nil, []string{"STUB_GO=" + mode}, nil)
@@ -162,6 +169,8 @@ func TestObsChainAFailedCheckOrNoResultExitsOne(t *testing.T) {
 	}
 }
 
+// TestObsChainTermStopsTheTestAndCleansUp proves that SIGTERM stops the child
+// go test process, tears down Compose, and exits 143.
 func TestObsChainTermStopsTheTestAndCleansUp(t *testing.T) {
 	r := chainScript(t, nil, []string{"STUB_GO=hang"}, func(cmd *exec.Cmd, state string) {
 		pidFile := filepath.Join(state, "gopid")
