@@ -236,6 +236,8 @@ func checkFuzzWork(t *testing.T, ops []op) {
 	}
 }
 
+// TestFuzzPoolOpsCostIsBounded proves worst-case and seeded random fuzz inputs
+// do at most fuzzWorkPerOp model work units per operation (deterministic instead of wall-clock).
 func TestFuzzPoolOpsCostIsBounded(t *testing.T) {
 	worst := make([]byte, 0, maxOps*opBytes*2)
 	for i := 0; i < 2*maxOps; i++ {

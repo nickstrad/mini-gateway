@@ -8,6 +8,9 @@ import (
 	"github.com/nickstrad/mini-gateway/internal/proxy"
 )
 
+// TestAdmissionOverflowNeverPeaksTheEngineQueuedGaugeAboveTheQueueCap proves
+// that when Push evicts an older queued request at capacity, the engine's
+// requests_queued_peak stays at or below the queue capacity.
 func TestAdmissionOverflowNeverPeaksTheEngineQueuedGaugeAboveTheQueueCap(t *testing.T) {
 	const queueCap = 2
 	const extraArrivals = 3
