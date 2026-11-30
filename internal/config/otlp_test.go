@@ -24,6 +24,9 @@ func withObs(t *testing.T, edit func(m map[string]any)) []byte {
 	return b
 }
 
+// TestOTLPDefaults proves that OTLP is off and omitted from the fingerprinted
+// form by default, defaults its interval to max(10s, obs.publish_interval), and
+// includes endpoint and interval in the config fingerprint when set.
 func TestOTLPDefaults(t *testing.T) {
 	f, err := config.Parse([]byte(minimal))
 	if err != nil {
@@ -75,6 +78,8 @@ func TestOTLPDefaults(t *testing.T) {
 	}
 }
 
+// TestOTLPAcceptedEndpoints proves that valid plain http:// IPv4, hostname,
+// IPv6, and root-path OTLP endpoints are accepted.
 func TestOTLPAcceptedEndpoints(t *testing.T) {
 	for _, ep := range []string{"http://127.0.0.1:4318/v1/metrics", "http://collector/v1/metrics", "http://[::1]:4318/v1/metrics", "http://otel.internal:80"} {
 		if _, err := config.Parse(withObs(t, func(m map[string]any) { set(m, "obs.otlp.endpoint", ep) })); err != nil {
@@ -83,6 +88,8 @@ func TestOTLPAcceptedEndpoints(t *testing.T) {
 	}
 }
 
+// TestOTLPRefusalsNameTheirKey proves that invalid endpoints, out-of-range
+// intervals, and unknown obs.otlp keys return ErrInvalid naming the offending key.
 func TestOTLPRefusalsNameTheirKey(t *testing.T) {
 	cases := []struct {
 		name string

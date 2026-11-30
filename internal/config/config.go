@@ -200,6 +200,8 @@ type Obs struct {
 	OTLP            OTLP     `json:"otlp,omitzero"`
 }
 
+// OTLP configures the optional OTLP/HTTP metrics push adapter. Both fields use
+// omitzero so configs without OTLP keep their existing fingerprint unchanged.
 type OTLP struct {
 	Endpoint string   `json:"endpoint,omitzero"`
 	Interval Duration `json:"interval,omitzero"`
