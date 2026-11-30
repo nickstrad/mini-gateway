@@ -75,6 +75,8 @@ func margins(t *testing.T) string {
 	return p
 }
 
+// TestBenchUsageAndSetupErrorsExit2 proves bench.sh exits 2 on invalid env vars,
+// missing inputs, uncommitted main-phase margins, or extra arguments, and exits 0 on -h.
 func TestBenchUsageAndSetupErrorsExit2(t *testing.T) {
 	m := margins(t)
 	docker := stub(t, "docker", "exit 0")
@@ -108,6 +110,8 @@ func TestBenchUsageAndSetupErrorsExit2(t *testing.T) {
 	}
 }
 
+// TestTwoBenchInvocationsSerialiseOnTheLock proves concurrent bench.sh runs
+// do not overlap, report who holds the flock, and remove the holder file afterward.
 func TestTwoBenchInvocationsSerialiseOnTheLock(t *testing.T) {
 	m := margins(t)
 	docker := stub(t, "docker", "exit 0")
@@ -154,6 +158,8 @@ func TestTwoBenchInvocationsSerialiseOnTheLock(t *testing.T) {
 	}
 }
 
+// TestSoakUsageErrorsAndFailureDetails proves soak.sh exits 2 on bad settings
+// and surfaces failure details and REPLAY lines from either its real-binary or tier S part.
 func TestSoakUsageErrorsAndFailureDetails(t *testing.T) {
 	for _, env := range [][]string{{"SOAK_MINUTES=0"}, {"SOAK_MINUTES=x"}, {"SOAK_SEGMENT=5"}, {"SOAK_GO=/nonexistent/go"}} {
 		if r := runBench(t, "soak.sh", env...); r.code != 2 {
@@ -191,6 +197,8 @@ func provenanceCampaign(t *testing.T, rows ...string) string {
 	return d
 }
 
+// TestBenchProvenanceChecksTheMarginsCommitAgainstGit proves bench-provenance.sh
+// verifies margins_commit exists in git, matches the file, and precedes the first main run.
 func TestBenchProvenanceChecksTheMarginsCommitAgainstGit(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
@@ -236,6 +244,8 @@ func TestBenchProvenanceChecksTheMarginsCommitAgainstGit(t *testing.T) {
 	}
 }
 
+// TestArbitrationExternalMargins proves bench-provenance.sh rejects an external
+// margins file whose contents differ from the committed margins_commit.
 func TestArbitrationExternalMargins(t *testing.T) {
 	m := filepath.Join(t.TempDir(), "margins.csv")
 	b, err := os.ReadFile(filepath.Join(repo(t), "test", "analysis", "bench", "margins.csv"))
@@ -253,6 +263,8 @@ func TestArbitrationExternalMargins(t *testing.T) {
 	}
 }
 
+// TestArbitrationExternalDeclaredMarginsPass proves bench-provenance.sh accepts
+// an external copy whose contents match the committed margins_commit byte for byte.
 func TestArbitrationExternalDeclaredMarginsPass(t *testing.T) {
 	m := filepath.Join(t.TempDir(), "margins.csv")
 	b, err := os.ReadFile(filepath.Join(repo(t), "test", "analysis", "bench", "margins.csv"))

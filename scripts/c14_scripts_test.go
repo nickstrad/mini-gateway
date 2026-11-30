@@ -91,6 +91,8 @@ func raceFailLog() string {
 		"FAIL\n"
 }
 
+// TestRaceLongUsageAndSetupErrorsExit2 proves race-long.sh exits 2 without
+// invoking go on invalid env vars, missing binaries, or unknown args, and 0 on -h.
 func TestRaceLongUsageAndSetupErrorsExit2(t *testing.T) {
 	cases := []struct {
 		name string
@@ -124,6 +126,8 @@ func TestRaceLongUsageAndSetupErrorsExit2(t *testing.T) {
 	}
 }
 
+// TestRaceLongConciseOneLinePerPackage proves race-long.sh prints one summary
+// line per package, writes RACE_REPORT TSV, and forwards VERBOSE=1 and flags to go test.
 func TestRaceLongConciseOneLinePerPackage(t *testing.T) {
 	tmp := t.TempDir()
 	calls, report := filepath.Join(tmp, "calls"), filepath.Join(tmp, "race.tsv")
@@ -164,6 +168,8 @@ func TestRaceLongConciseOneLinePerPackage(t *testing.T) {
 	}
 }
 
+// TestRaceLongFailureShowsTheFailingTestsAndTheirErrors proves race-long.sh
+// deduplicates failing test headers and surfaces build errors under the package line.
 func TestRaceLongFailureShowsTheFailingTestsAndTheirErrors(t *testing.T) {
 	r := runScript(t, "race-long.sh", raceFailLog(), 1)
 	if r.code != 1 {
@@ -192,6 +198,8 @@ func TestRaceLongFailureShowsTheFailingTestsAndTheirErrors(t *testing.T) {
 	}
 }
 
+// TestRaceLongProcessFailureOrNothingTestedFails proves race-long.sh exits 1
+// on a nonzero go test exit with no failing package or when zero packages were tested.
 func TestRaceLongProcessFailureOrNothingTestedFails(t *testing.T) {
 	r := runScript(t, "race-long.sh", raceGreenLog()+"panic: race detected in TestMain\n", 66)
 	if r.code != 1 || !strings.Contains(r.out, "race-long: go test exited 66 though no package failed") || !hasLine(r.out, "    panic: race detected in TestMain") {
@@ -237,6 +245,8 @@ func tierRLog(fail bool) string {
 	return b.String()
 }
 
+// TestScriptTierRSetupErrorsExit2 proves tier-r.sh exits 2 before running go
+// when Docker is unreachable or TIER_R_GO is missing.
 func TestScriptTierRSetupErrorsExit2(t *testing.T) {
 	calls := filepath.Join(t.TempDir(), "calls")
 	r := runScript(t, "tier-r.sh", tierRLog(false), 0, dockerStubPath(t), "STUB_DOCKER_INFO_RC=1", "STUB_ARGS="+calls)
@@ -252,6 +262,8 @@ func TestScriptTierRSetupErrorsExit2(t *testing.T) {
 	}
 }
 
+// TestScriptTierRSuccessOutputIsTheSummary proves tier-r.sh runs ^TestTierR
+// with -p 1 and prints only the Postgres header, counts line, and tier R log lines.
 func TestScriptTierRSuccessOutputIsTheSummary(t *testing.T) {
 	calls := filepath.Join(t.TempDir(), "calls")
 	r := runScript(t, "tier-r.sh", tierRLog(false), 0, dockerStubPath(t), "STUB_ARGS="+calls)
@@ -269,6 +281,8 @@ func TestScriptTierRSuccessOutputIsTheSummary(t *testing.T) {
 	}
 }
 
+// TestScriptTierRFailureShowsErrorAndReplayLines proves tier-r.sh prints failing
+// test headers, error lines, and REPLAY commands while filtering out noise lines.
 func TestScriptTierRFailureShowsErrorAndReplayLines(t *testing.T) {
 	r := runScript(t, "tier-r.sh", tierRLog(true), 1, dockerStubPath(t))
 	if r.code != 1 || !strings.Contains(r.out, "tier-r: 1 passed, 2 failed, 0 skipped; log ") {
@@ -317,6 +331,8 @@ func chaosEveryScenarioLog() string {
 	return strings.Replace(sweepLog(false), end, c14ExtraE2E+end, 1)
 }
 
+// TestChaosRunsEveryScenarioTestOfEveryPackage proves chaos.sh runs ^TestScenario
+// across ./... at CHAOS_SEEDS and formats one concise line per scenario or subtest.
 func TestChaosRunsEveryScenarioTestOfEveryPackage(t *testing.T) {
 	calls := filepath.Join(t.TempDir(), "calls")
 	r := runScript(t, "chaos.sh", chaosEveryScenarioLog(), 0, "STUB_ARGS="+calls)
@@ -352,6 +368,8 @@ func TestChaosRunsEveryScenarioTestOfEveryPackage(t *testing.T) {
 	}
 }
 
+// TestChaosFailureOutsideASeedScenarioIsShown proves chaos.sh reports failures
+// in parent scenario tests and seedless scenarios alongside their error and REPLAY lines.
 func TestChaosFailureOutsideASeedScenarioIsShown(t *testing.T) {
 	log := "=== RUN   TestScenarioE2E\n=== RUN   TestScenarioE2E/e2e-results\n=== RUN   TestScenarioE2E/e2e-results/seed=1\n" +
 		"=== NAME  TestScenarioE2E\n    scenario_test.go:90: cleanup: 1 timer left after the last scenario\n" +
@@ -397,6 +415,8 @@ func TestChaosFailureOutsideASeedScenarioIsShown(t *testing.T) {
 	}
 }
 
+// TestChaosUsageAndSetupErrorsExit2 proves chaos.sh exits 2 without running go
+// on bad CHAOS_SEEDS, missing CHAOS_GO, or unknown arguments.
 func TestChaosUsageAndSetupErrorsExit2(t *testing.T) {
 	cases := []struct {
 		name string
@@ -423,6 +443,8 @@ func TestChaosUsageAndSetupErrorsExit2(t *testing.T) {
 	}
 }
 
+// TestChaosRunFolderWithoutAScenarioLineGetsItsSQL proves chaos.sh runs SQL
+// assertions on every scenario run folder and fails when a mutated CSV violates them.
 func TestChaosRunFolderWithoutAScenarioLineGetsItsSQL(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs csv-assert.sh with DuckDB; run without -short")
