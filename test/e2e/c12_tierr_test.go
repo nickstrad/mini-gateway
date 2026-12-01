@@ -20,6 +20,7 @@ const (
 	tierRRetryKillGap  = 100 * time.Millisecond
 	tierRRetryFastShed = 500 * time.Millisecond
 	tierRRetryAttempts = 6
+	tierRRetryStorms   = 5
 )
 
 type tierROp struct {
@@ -67,7 +68,7 @@ func errCode(tokens []string) string {
 	return ""
 }
 
-func (s *tierRStorm) client(env *RealEnv, g *Gateway, arm string, idx int, end time.Time) {
+func (s *tierRStorm) client(env *RealEnv, g *Gateway, tag string, idx int, end time.Time) {
 	var c *RealClient
 	dial := func() bool {
 		var err error
@@ -84,7 +85,7 @@ func (s *tierRStorm) client(env *RealEnv, g *Gateway, arm string, idx int, end t
 	}()
 	for n := 0; time.Now().Before(end); n++ {
 		o := tierROp{client: idx, n: n, start: time.Now()}
-		sql := fmt.Sprintf("INSERT INTO marks (client, round, txid, at) VALUES (%d, %d, 0, 'retry-%s')", idx, n, arm)
+		sql := fmt.Sprintf("INSERT INTO marks (client, round, txid, at) VALUES (%d, %d, 0, 'retry-%s')", idx, n, tag)
 		for o.attempts < tierRRetryAttempts {
 			o.attempts++
 			sent := time.Now()
@@ -133,7 +134,7 @@ func (s *tierRStorm) killer(env *RealEnv, from, until time.Time, n *int) {
 	}
 }
 
-func tierRRetryRun(t *testing.T, env *RealEnv, arm string, retry map[string]any) (*tierRStorm, obs.InstanceSnapshot) {
+func tierRRetryRun(t *testing.T, env *RealEnv, tag string, retry map[string]any) (*tierRStorm, obs.InstanceSnapshot) {
 	t.Helper()
 	g := gateway(t, env, GatewayOpts{Scenario: "tierr-retry-storm", Conns: 4, QueueCap: 64, Tenants: 2, Retry: retry})
 	s := &tierRStorm{codes: map[string]int{}, started: time.Now()}
@@ -141,11 +142,79 @@ func tierRRetryRun(t *testing.T, env *RealEnv, arm string, retry map[string]any)
 	var wg sync.WaitGroup
 	for i := range tierRRetryClients {
 		wg.Add(1)
-		go func() { defer wg.Done(); s.client(env, g, arm, i, end) }()
+		go func() { defer wg.Done(); s.client(env, g, tag, i, end) }()
 	}
 	s.killer(env, s.started.Add(tierRRetryWarm), s.started.Add(tierRRetryWarm+tierRRetryErrors), &s.kills)
 	wg.Wait()
 	return s, stopAndRead(t, env, g, "tierr-retry-storm")
+}
+
+type stormTry struct {
+	hit        bool
+	kills, ops int
+	codes      map[string]int
+}
+
+func untilStormHits(storms int, logf func(string, ...any), try func(n int) stormTry) error {
+	var last stormTry
+	for n := 1; n <= storms; n++ {
+		last = try(n)
+		if last.hit {
+			return nil
+		}
+		logf("storm %d of %d: %d kills, %d operations, no statement lost in flight; repeating with a fresh gateway and storm", n, storms, last.kills, last.ops)
+	}
+	return fmt.Errorf("no statement was lost in flight during the faults (codes %v) in %d storms: the storm tested nothing", last.codes, storms)
+}
+
+func tierRRetryStorm(t *testing.T, env *RealEnv, arm string, retry map[string]any, n int) stormTry {
+	t.Helper()
+	tag := fmt.Sprintf("%s-%d", arm, n)
+	s, final := tierRRetryRun(t, env, tag, retry)
+	sup, err := env.Super()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sup.Close()
+	dup := sup.Query("SELECT count(*) FROM (SELECT client, round FROM marks WHERE at = 'retry-" + tag + "' GROUP BY client, round HAVING count(*) > 1) d")
+	if !HasToken(dup, "D:0") {
+		t.Fatalf("%s: a statement was applied twice: %v", tag, dup)
+	}
+	recoverFrom := s.started.Add(tierRRetryWarm + tierRRetryErrors + tierRRetrySettle)
+	var ok, late, lateOK int
+	for _, o := range s.ops {
+		if o.ok {
+			ok++
+		}
+		if o.start.After(recoverFrom) {
+			late++
+			if o.ok {
+				lateOK++
+			}
+		}
+	}
+	t.Logf("%s: %d kills, %d operations, %d ok, codes %v; after the errors %d of %d ok", tag, s.kills, len(s.ops), ok, s.codes, lateOK, late)
+	if s.kills == 0 || late == 0 || lateOK != late {
+		t.Fatalf("%s: goodput did not return: %d of %d operations ok after the errors stopped (%d kills)", tag, lateOK, late, s.kills)
+	}
+	if len(s.slow) > 0 {
+		t.Fatalf("%s: refusals were slow: %v", tag, s.slow)
+	}
+	none := obs.Labels{}
+	attempts, retries := final.Value(obs.ComponentRetry, "attempts", none), final.Value(obs.ComponentRetry, "retries", none)
+	floor := final.Value(obs.ComponentRetry, "budget_floor", none)
+	forwards := ev(final, "stage_passed", obs.Labels{Mode: "forward"})
+	refusedAtForward := ev(final, "retry_ends", obs.Labels{Outcome: proxy.RetryEndBreaker.String()})
+	if forwards < attempts || forwards > attempts+retries-refusedAtForward || 10*retries > attempts+floor {
+		t.Fatalf("%s: forwards %d attempts %d retries %d (%d refused at the forward) floor %d", tag, forwards, attempts, retries, refusedAtForward, floor)
+	}
+	if retry == nil && retries != 0 {
+		t.Fatalf("%s: %d retries with the policy off", tag, retries)
+	}
+	if err := realConservation(final); err != nil {
+		t.Fatalf("%s: %v", tag, err)
+	}
+	return stormTry{hit: final.Value(obs.ComponentRetry, "offered", none) > 0, kills: s.kills, ops: len(s.ops), codes: s.codes}
 }
 
 // TestTierRRetryStorm proves against live Postgres 17 that terminating 30% of
@@ -161,51 +230,10 @@ func TestTierRRetryStorm(t *testing.T) {
 		retry map[string]any
 	}{{"off", nil}, {"on", map[string]any{"policy": "pre-forward-once", "bucket_cap": 20, "floor": 4}}} {
 		t.Run(arm.name, func(t *testing.T) {
-			s, final := tierRRetryRun(t, env, arm.name, arm.retry)
-			sup, err := env.Super()
+			err := untilStormHits(tierRRetryStorms, t.Logf, func(n int) stormTry {
+				return tierRRetryStorm(t, env, arm.name, arm.retry, n)
+			})
 			if err != nil {
-				t.Fatal(err)
-			}
-			defer sup.Close()
-			dup := sup.Query("SELECT count(*) FROM (SELECT client, round FROM marks WHERE at = 'retry-" + arm.name + "' GROUP BY client, round HAVING count(*) > 1) d")
-			if !HasToken(dup, "D:0") {
-				t.Fatalf("a statement was applied twice: %v", dup)
-			}
-			recoverFrom := s.started.Add(tierRRetryWarm + tierRRetryErrors + tierRRetrySettle)
-			var ok, late, lateOK int
-			for _, o := range s.ops {
-				if o.ok {
-					ok++
-				}
-				if o.start.After(recoverFrom) {
-					late++
-					if o.ok {
-						lateOK++
-					}
-				}
-			}
-			t.Logf("%s: %d kills, %d operations, %d ok, codes %v; after the errors %d of %d ok", arm.name, s.kills, len(s.ops), ok, s.codes, lateOK, late)
-			if s.kills == 0 || late == 0 || lateOK != late {
-				t.Fatalf("goodput did not return: %d of %d operations ok after the errors stopped (%d kills)", lateOK, late, s.kills)
-			}
-			if len(s.slow) > 0 {
-				t.Fatalf("refusals were slow: %v", s.slow)
-			}
-			none := obs.Labels{}
-			attempts, retries := final.Value(obs.ComponentRetry, "attempts", none), final.Value(obs.ComponentRetry, "retries", none)
-			floor := final.Value(obs.ComponentRetry, "budget_floor", none)
-			forwards := ev(final, "stage_passed", obs.Labels{Mode: "forward"})
-			refusedAtForward := ev(final, "retry_ends", obs.Labels{Outcome: proxy.RetryEndBreaker.String()})
-			if forwards < attempts || forwards > attempts+retries-refusedAtForward || 10*retries > attempts+floor {
-				t.Fatalf("forwards %d attempts %d retries %d (%d refused at the forward) floor %d", forwards, attempts, retries, refusedAtForward, floor)
-			}
-			if offered := final.Value(obs.ComponentRetry, "offered", none); offered == 0 {
-				t.Fatalf("no statement was lost in flight during the faults (codes %v): the storm tested nothing", s.codes)
-			}
-			if arm.retry == nil && retries != 0 {
-				t.Fatalf("%d retries with the policy off", retries)
-			}
-			if err := realConservation(final); err != nil {
 				t.Fatal(err)
 			}
 		})
