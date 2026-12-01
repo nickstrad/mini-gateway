@@ -294,4 +294,4 @@ Record: `chunks/cr04-head-to-head/`.
 
 | Path | Purpose and how to run | Author seat | What it proved / last result |
 | --- | --- | --- | --- |
-| `../scripts/gen-docs.d/c08-admission-head-to-head.sh` | Part of `scripts/gen-docs.sh` (gate G8, every chunk): `--check` runs `scripts/admission-head-to-head.sh --check`; without it rewrites `test/analysis/admission-head-to-head/head-to-head.md` from a fresh `--run`. Needs DuckDB (red without it, like G7) | Opus | Green; red with the chunk 9 lease-end sweep planted back (the 2.0 control-law row moves) |
+| `../scripts/gen-docs.d/c08-admission-head-to-head.sh` | Part of `scripts/gen-docs.sh` (gate G8, every chunk): `--check` runs `scripts/admission-head-to-head.sh --check`; without it rewrites `test/analysis/admission-head-to-head/head-to-head.md` from a fresh `--run`. Needs DuckDB (red without it, like G7) | Opus | Green; red with the chunk 9 lease-start sweep planted back (the 2.0 control-law row moves) |
