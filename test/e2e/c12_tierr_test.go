@@ -2,6 +2,8 @@ package e2e
 
 import (
 	"fmt"
+	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -17,11 +19,58 @@ const (
 	tierRRetryErrors   = 3 * time.Second
 	tierRRetryRecover  = 3 * time.Second
 	tierRRetrySettle   = 1500 * time.Millisecond
-	tierRRetryKillGap  = 100 * time.Millisecond
 	tierRRetryFastShed = 500 * time.Millisecond
 	tierRRetryAttempts = 6
 	tierRRetryStorms   = 5
+
+	tierRRetryKillGapMin = 50 * time.Millisecond
+	tierRRetryKillGapMax = 150 * time.Millisecond
 )
+
+const (
+	splitMixGamma     = 0x9e3779b97f4a7c15
+	stormSeedStep     = 0xd1b54a32d192ed03
+	tierRStormSeedEnv = "MG_RETRY_STORM_SEED"
+)
+
+func splitMix(z uint64) uint64 {
+	z = (z ^ z>>30) * 0xbf58476d1ce4e5b9
+	z = (z ^ z>>27) * 0x94d049bb133111eb
+	return z ^ z>>31
+}
+
+type killGaps struct{ state uint64 }
+
+func newKillGaps(seed uint64) *killGaps { return &killGaps{state: seed} }
+
+func (g *killGaps) next64() uint64 {
+	g.state += splitMixGamma
+	return splitMix(g.state)
+}
+
+func (g *killGaps) next() time.Duration {
+	span := uint64(tierRRetryKillGapMax - tierRRetryKillGapMin + 1)
+	return tierRRetryKillGapMin + time.Duration(g.next64()%span)
+}
+
+func tierRStormSeed(first uint64, n int) uint64 {
+	seed := first
+	for range n - 1 {
+		seed = splitMix(seed ^ stormSeedStep)
+	}
+	return seed
+}
+
+func tierRStormFirstSeed(replay string, clock int64) (uint64, error) {
+	if replay == "" {
+		return uint64(clock), nil
+	}
+	seed, err := strconv.ParseUint(replay, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%s=%q is not a seed: %w", tierRStormSeedEnv, replay, err)
+	}
+	return seed, nil
+}
 
 type tierROp struct {
 	client, n int
@@ -113,7 +162,7 @@ func (s *tierRStorm) client(env *RealEnv, g *Gateway, tag string, idx int, end t
 	}
 }
 
-func (s *tierRStorm) killer(env *RealEnv, from, until time.Time, n *int) {
+func (s *tierRStorm) killer(env *RealEnv, from, until time.Time, gaps *killGaps, n *int) {
 	time.Sleep(time.Until(from))
 	sup, err := env.Super()
 	if err != nil {
@@ -130,11 +179,11 @@ func (s *tierRStorm) killer(env *RealEnv, from, until time.Time, n *int) {
 				*n += k
 			}
 		}
-		time.Sleep(tierRRetryKillGap)
+		time.Sleep(gaps.next())
 	}
 }
 
-func tierRRetryRun(t *testing.T, env *RealEnv, tag string, retry map[string]any) (*tierRStorm, obs.InstanceSnapshot) {
+func tierRRetryRun(t *testing.T, env *RealEnv, tag string, retry map[string]any, seed uint64) (*tierRStorm, obs.InstanceSnapshot) {
 	t.Helper()
 	g := gateway(t, env, GatewayOpts{Scenario: "tierr-retry-storm", Conns: 4, QueueCap: 64, Tenants: 2, Retry: retry})
 	s := &tierRStorm{codes: map[string]int{}, started: time.Now()}
@@ -144,7 +193,7 @@ func tierRRetryRun(t *testing.T, env *RealEnv, tag string, retry map[string]any)
 		wg.Add(1)
 		go func() { defer wg.Done(); s.client(env, g, tag, i, end) }()
 	}
-	s.killer(env, s.started.Add(tierRRetryWarm), s.started.Add(tierRRetryWarm+tierRRetryErrors), &s.kills)
+	s.killer(env, s.started.Add(tierRRetryWarm), s.started.Add(tierRRetryWarm+tierRRetryErrors), newKillGaps(seed), &s.kills)
 	wg.Wait()
 	return s, stopAndRead(t, env, g, "tierr-retry-storm")
 }
@@ -171,10 +220,11 @@ func untilStormHits(storms int, logf func(string, ...any), try func(n int) storm
 	return fmt.Errorf("no statement was lost in flight during the faults (codes %v) in %d storms: the storm tested nothing", last.codes, storms)
 }
 
-func tierRRetryStorm(t *testing.T, env *RealEnv, arm string, retry map[string]any, n int) stormTry {
+func tierRRetryStorm(t *testing.T, env *RealEnv, arm string, retry map[string]any, n int, seed uint64) stormTry {
 	t.Helper()
 	tag := fmt.Sprintf("%s-%d", arm, n)
-	s, final := tierRRetryRun(t, env, tag, retry)
+	t.Logf("%s: kill gap seed %d; REPLAY: %s=%d MG_TIER_R=1 go test -count=1 -v -run '^TestTierRRetryStorm$/^%s$' ./test/e2e (needs Docker; storm 1 of the arm draws these gaps)", tag, seed, tierRStormSeedEnv, seed, arm)
+	s, final := tierRRetryRun(t, env, tag, retry, seed)
 	sup, err := env.Super()
 	if err != nil {
 		t.Fatal(err)
@@ -234,8 +284,12 @@ func TestTierRRetryStorm(t *testing.T) {
 		retry map[string]any
 	}{{"off", nil}, {"on", map[string]any{"policy": "pre-forward-once", "bucket_cap": 20, "floor": 4}}} {
 		t.Run(arm.name, func(t *testing.T) {
-			err := untilStormHits(tierRRetryStorms, t.Logf, func(n int) stormTry {
-				return tierRRetryStorm(t, env, arm.name, arm.retry, n)
+			first, err := tierRStormFirstSeed(os.Getenv(tierRStormSeedEnv), time.Now().UnixNano())
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = untilStormHits(tierRRetryStorms, t.Logf, func(n int) stormTry {
+				return tierRRetryStorm(t, env, arm.name, arm.retry, n, tierRStormSeed(first, n))
 			})
 			if err != nil {
 				t.Fatal(err)
