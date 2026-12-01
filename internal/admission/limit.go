@@ -494,7 +494,7 @@ func (q *Queues) Adaptive() *Limit { return q.limit }
 // applyLimit advances queue and fair accounting under the old limit before a
 // signal mutates it.
 func (q *Queues) applyLimit(now Time) {
-	q.advance(now)
+	q.stepDue(now)
 }
 
 // LimitAccount advances time-at-floor accounting to now when an adaptive limit

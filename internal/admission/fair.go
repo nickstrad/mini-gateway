@@ -492,7 +492,7 @@ func (q *Queues) LeaseEnd(now Time, tenant string) bool {
 // dispatcher's concurrency limit to n (1..MaxFairLimit). Lowering the limit
 // never preempts existing leases.
 func (q *Queues) SetLimit(now Time, n int) bool {
-	q.advance(now)
+	q.stepDue(now)
 	if q.fair == nil || n < 1 || n > MaxFairLimit {
 		return false
 	}
