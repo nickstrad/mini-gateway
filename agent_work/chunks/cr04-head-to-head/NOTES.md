@@ -222,3 +222,18 @@ scripts/gen-docs.d/c08-admission-head-to-head.sh --check          # with LeaseSt
 scripts/gen-docs.sh --check                                       # exit 0, all current
 GATE_BASE=23873a6 scripts/gate.sh cr04-head-to-head               # build stage
 ```
+
+## Gate result
+
+`GATE_BASE=23873a6 scripts/gate.sh cr04-head-to-head` (build stage) at `a5f737d`:
+- `overall=pass`, `counts_for_landing=true`, 7861 s. The result is in `gate/result.json`.
+- G8's log shows the new check running: "the head-to-head table is reproduced exactly from
+  the flushed runs".
+- G10 is `skip-none`: this change has no `gate/extra.sh` of its own.
+
+**Operational note:** G3 runs the lease-lab-port adversarial harness, which appends to
+seven tracked files under `agent_work/adversarial/lease-lab-port/evidence/`. That
+pre-existing side effect is not related to this change. A first gate run was stopped at a
+2 h tool limit during G7. Its appended files would have made the next run dirty, so I
+restored them with `git checkout` before relaunching, and again after the run. Launch the
+gate detached (`setsid nohup`, with an exit file): a full gate takes about 2 h 10 min here.
