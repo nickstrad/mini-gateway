@@ -54,7 +54,7 @@ The central design choice is **decision D1**: keep every decision about queues, 
 
 To keep the driver contract small, the engine manages all per-client and per-database deadlines on its own min-heap ([`internal/proxy/timers.go`](../../internal/proxy/timers.go)) and emits a single `ActWake{At}` action whenever the earliest deadline changes (`At == 0` cancels it). Every wait nests inside its enclosing wait, checked at config load ([`docs/timeout-budget.md`](../../docs/timeout-budget.md)): `database_connect` (2 s), `reset` (1 s), and `redial_delay` (100 ms) must end before `queue_wait` (5 s), and every active wait must end before `client_idle` (10 m).
 
-Every client request outside a transaction traverses the fixed fail-fast pipeline of [PLAN.md section 10.1](../../PLAN.md#101-the-request-path) (seams documented in [`docs/extension-seams.md`](../../docs/extension-seams.md)):
+Every client request outside a transaction traverses the fixed fail-fast pipeline of [PLAN.md section 10.1](../../PLAN.md#101-patterns-adopted-adapted-rejected) (seams documented in [`docs/extension-seams.md`](../../docs/extension-seams.md)):
 
 | Stage | Seam in `internal/proxy/seams.go` | Chapter 6 behaviour | Refusal row |
 | --- | --- | --- | --- |

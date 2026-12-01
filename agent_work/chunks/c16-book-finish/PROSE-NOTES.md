@@ -226,3 +226,44 @@ csv-assert: 1 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
 - `grep -rn "c12_tierr_test.go:1\|tested nothing\|off: [0-9]* kills" book README.md docs/index.md`
 - `PATH=/usr/local/go/bin:$PATH scripts/site.sh /tmp/opencode/mg-site-prose-d` (built 35 pages, exit 0)
 - `git diff --stat HEAD^ HEAD` and `git status --short`
+
+## Run E — Plan anchor corrections
+
+### What changed
+
+How heading ids are generated: `scripts/site.sh` invokes `.github/scripts/build_site.py`, which renders Markdown with Python-Markdown's `toc` extension (`toc.slugify`). Non-word characters such as `→` are removed and adjacent spaces collapse to a single `-`.
+
+Three links from chapters into `PLAN.md` had anchors matching no `id` in the built `plan.html`:
+
+- **`book/chapters/06-walking-skeleton.md` (line 57):**
+  - Old target: `../../PLAN.md#101-the-request-path`
+  - New target: `../../PLAN.md#101-patterns-adopted-adapted-rejected`
+  - Section number kept (`10.1`): `PLAN.md` lines 611–616 (`### 10.1 Patterns: adopted, adapted, rejected`, `Fail fast` row) define the fixed fail-fast pipeline (`parse and classify → reject list → draining → breaker → rate gate → coalescer join → queue → lease`); `docs/extension-seams.md` line 16 cites `PLAN.md 10.1` for the same pipeline.
+  - Built-page verification: `grep -o 'id="101-patterns-adopted-adapted-rejected"' /tmp/mg-site-anchors/plan.html` → `id="101-patterns-adopted-adapted-rejected"`.
+- **`book/chapters/15-otlp-exporter.md` (line 35):**
+  - Old target: `../../PLAN.md#79-the-production-chain-otlp--opentelemetry-collector--prometheus`
+  - New target: `../../PLAN.md#79-the-production-chain-otlp-opentelemetry-collector-prometheus`
+  - Section number kept (`7.9`): `PLAN.md` line 481 (`### 7.9 The production chain: OTLP → OpenTelemetry Collector → Prometheus`); Python-Markdown collapses the spaces around `→` to single hyphens.
+  - Built-page verification: `grep -o 'id="79-the-production-chain-otlp-opentelemetry-collector-prometheus"' /tmp/mg-site-anchors/plan.html` → `id="79-the-production-chain-otlp-opentelemetry-collector-prometheus"`.
+- **`book/chapters/15-otlp-exporter.md` (line 352, inside `## Stated limits` — link target only):**
+  - Old target: `../../PLAN.md#74-cardinality-and-the-prometheus-route`
+  - New target: `../../PLAN.md#74-label-policy`
+  - Section number kept (`7.4`): `PLAN.md` lines 383–385 (`### 7.4 Label policy`) are the sole section defining `obs.prom_tenant_max` and `obs.export_buckets`.
+  - Built-page verification: `grep -o 'id="74-label-policy"' /tmp/mg-site-anchors/plan.html` → `id="74-label-policy"`.
+
+All other `PLAN.md#…` links across `book/`, `README.md`, and `docs/index.md` were checked against the built `plan.html`: 31 links covering 15 distinct anchors, 0 broken after the three edits.
+
+### Evidence sources and narrowed/omitted claims
+
+- Heading text, fail-fast pipeline definition, and `obs.prom_tenant_max`/`obs.export_buckets` definitions: `PLAN.md` lines 383–385, 481, and 611–616; cross-checked against `docs/extension-seams.md` lines 15–17.
+- Anchor generation rule: `.github/scripts/build_site.py` line 304 (`markdown.Markdown(extensions=["tables", "fenced_code", "sane_lists", "toc"], ...)`) and local site build into `/tmp/mg-site-anchors`.
+- No prose wording was changed and no claims were narrowed or left out.
+
+### Commands run
+
+- `grep -n '^#' PLAN.md`, `grep -in -E 'fail[- ]fast|pipeline|request path' PLAN.md`, and `grep -n -E 'prom_tenant_max|export_buckets' PLAN.md`
+- `grep -rno 'PLAN\.md#[^)]*' book README.md docs/index.md | sort -u -t: -k3`
+- `PATH=/usr/local/go/bin:$PATH scripts/site.sh /tmp/mg-site-anchors` (built 35 pages, exit 0)
+- `grep -o 'id="101-patterns-adopted-adapted-rejected"' /tmp/mg-site-anchors/plan.html`, `grep -o 'id="74-label-policy"' /tmp/mg-site-anchors/plan.html`, `grep -o 'id="79-the-production-chain-otlp-opentelemetry-collector-prometheus"' /tmp/mg-site-anchors/plan.html`
+- Python check verifying all 31 `PLAN.md#…` links across `book/`, `README.md`, and `docs/index.md` against `id="…"` in `/tmp/mg-site-anchors/plan.html` (0 broken)
+- `git diff --stat HEAD^ HEAD` and `git status --short`
