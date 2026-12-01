@@ -259,14 +259,26 @@ func (p *samplingPair) limitMoved() error {
 	return nil
 }
 
+// TestLeaseAccountingNeverChangesWhatTheQueueRuleSheds proves that reporting
+// LeaseStart and LeaseEnd on a single-tenant fair queue produces the same pops,
+// sheds, and next deadlines as an identical queue with no lease reports across
+// FIFO, timeout, and control-law rules under LIFO off and adaptive LIFO.
 func TestLeaseAccountingNeverChangesWhatTheQueueRuleSheds(t *testing.T) {
 	assertReportsNeverChangeWhatTheQueueRuleSheds(t, reportLeases)
 }
 
+// TestLimitReportsNeverChangeWhatTheQueueRuleSheds proves that reporting
+// adaptive-limit signals (LimitSent, LimitSample, LimitTimeout,
+// LimitConnectionLost, and LimitIgnore) with a fixed limit produces the same
+// pops, sheds, and next deadlines as a plain queue without lease or limit
+// reports.
 func TestLimitReportsNeverChangeWhatTheQueueRuleSheds(t *testing.T) {
 	assertReportsNeverChangeWhatTheQueueRuleSheds(t, reportAdaptiveLimit)
 }
 
+// TestSetLimitNeverChangesWhatTheQueueRuleSheds proves that calling SetLimit
+// at lease ends without changing the limit produces the same pops, sheds, and
+// next deadlines as a plain queue without lease or limit reports.
 func TestSetLimitNeverChangesWhatTheQueueRuleSheds(t *testing.T) {
 	assertReportsNeverChangeWhatTheQueueRuleSheds(t, reportSetLimit)
 }

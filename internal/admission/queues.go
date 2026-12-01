@@ -201,12 +201,18 @@ func (q *Queues) Sweep(now Time) { q.advance(now) }
 
 // advance steps every internal deadline due at or before now at its own exact
 // instant ("time passes before the event") so rule state transitions and drop
-// timestamps match waking on each timer individually.
+// timestamps match waking on each timer individually, then sweeps the queues
+// at now.
 func (q *Queues) advance(now Time) {
 	q.stepDue(now)
 	q.step(now)
 }
 
+// stepDue clears the undo slot, accounts limit and fairness time up to now,
+// and steps every internal deadline due at or before now at its own exact
+// instant. Unlike advance, it omits the final sweep at now so lease and limit
+// reports never add extra queue-rule inspections between queue events and
+// deadlines.
 func (q *Queues) stepDue(now Time) {
 	q.lastPop.ok = false
 	// Account time at floor on queue sweeps even when no statement signals arrive.

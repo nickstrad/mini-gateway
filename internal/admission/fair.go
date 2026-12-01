@@ -467,9 +467,10 @@ func (q *Queues) fairAccount(now Time) {
 	}
 }
 
-// LeaseStart advances time to now and records that tenant began holding one
-// database lease. It returns false if no Fair dispatcher is attached or
-// MaxLeases would be exceeded.
+// LeaseStart steps deadlines due up to now and accounts time without running an
+// extra sweep at now, then records that tenant began holding one database
+// lease. It returns false if no Fair dispatcher is attached or MaxLeases would
+// be exceeded.
 func (q *Queues) LeaseStart(now Time, tenant string) bool {
 	q.stepDue(now)
 	if q.fair == nil {
@@ -478,7 +479,8 @@ func (q *Queues) LeaseStart(now Time, tenant string) bool {
 	return q.fair.start(tenant, q.statsFor)
 }
 
-// LeaseEnd advances time to now and records that one lease held by tenant ended,
+// LeaseEnd steps deadlines due up to now and accounts time without running an
+// extra sweep at now, then records that one lease held by tenant ended,
 // removing tenant's dispatcher state when its in-flight count reaches zero.
 func (q *Queues) LeaseEnd(now Time, tenant string) bool {
 	q.stepDue(now)
@@ -488,7 +490,8 @@ func (q *Queues) LeaseEnd(now Time, tenant string) bool {
 	return q.fair.end(tenant)
 }
 
-// SetLimit advances time to now under the previous limit and updates the Fair
+// SetLimit steps deadlines due up to now and accounts time under the previous
+// limit without running an extra sweep at now, then updates the Fair
 // dispatcher's concurrency limit to n (1..MaxFairLimit). Lowering the limit
 // never preempts existing leases.
 func (q *Queues) SetLimit(now Time, n int) bool {

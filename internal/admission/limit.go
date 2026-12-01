@@ -491,8 +491,9 @@ func (q *Queues) SetAdaptive(l *Limit) bool {
 // Adaptive returns the attached adaptive Limit, or nil when the limit is static.
 func (q *Queues) Adaptive() *Limit { return q.limit }
 
-// applyLimit advances queue and fair accounting under the old limit before a
-// signal mutates it.
+// applyLimit steps due deadlines and accounts limit and fair time under the
+// old limit before a signal mutates it, without running an extra sweep at now
+// that would inspect the queue rule.
 func (q *Queues) applyLimit(now Time) {
 	q.stepDue(now)
 }

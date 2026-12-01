@@ -39,6 +39,9 @@ func assertShedAtTheDeadlineAndShareSplitThere(t *testing.T, q *Queues) {
 	t.Fatal("a has no row in the snapshot")
 }
 
+// TestLeaseEndStepsAnUnsweptDeadlineAtItsOwnInstant proves that LeaseEnd steps
+// an unswept shed deadline at the deadline's own instant and splits time at
+// share there rather than at the later lease-end timestamp.
 func TestLeaseEndStepsAnUnsweptDeadlineAtItsOwnInstant(t *testing.T) {
 	q := leasedWithAWaiter(t)
 	if !q.LeaseEnd(300*Millisecond, "a") {
@@ -47,6 +50,9 @@ func TestLeaseEndStepsAnUnsweptDeadlineAtItsOwnInstant(t *testing.T) {
 	assertShedAtTheDeadlineAndShareSplitThere(t, q)
 }
 
+// TestLeaseStartStepsAnUnsweptDeadlineAtItsOwnInstant proves that LeaseStart
+// steps an unswept shed deadline at the deadline's own instant and splits time
+// at share there rather than at the later lease-start timestamp.
 func TestLeaseStartStepsAnUnsweptDeadlineAtItsOwnInstant(t *testing.T) {
 	q := leasedWithAWaiter(t)
 	if !q.LeaseStart(300*Millisecond, "a") {
@@ -55,6 +61,8 @@ func TestLeaseStartStepsAnUnsweptDeadlineAtItsOwnInstant(t *testing.T) {
 	assertShedAtTheDeadlineAndShareSplitThere(t, q)
 }
 
+// TestUnpopIsRefusedOnceTheLeaseHasStarted proves that LeaseStart clears the
+// undo slot so a popped request whose lease has started cannot be unpopped.
 func TestUnpopIsRefusedOnceTheLeaseHasStarted(t *testing.T) {
 	q := mustNew(t, Config{Rule: RuleTimeout, Target: 5 * Millisecond, Interval: 100 * Millisecond, LIFO: LIFOOff})
 	f, err := NewFair(FairConfig{Limit: 2, MaxLeases: 2})
