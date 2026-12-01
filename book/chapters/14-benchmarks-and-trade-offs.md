@@ -107,7 +107,7 @@ Every arm answered **300 of 300** quiet-tenant requests on every run (spread 0).
 - `fifo / full-control-law`: **2.899×** (105.9 ms vs **36.5 ms**, range 28.2..46.4 ms, worst window 78.6 ms; A/A floor **3.77 ms** / 10.3%; margin 2×; verdict **in our favour**).
 - Shed attribution: **100%** (`1,000,000 ppm`, spread 0) of refusals went to the flooder in every valid full-stack run (median **6,800** refusals under `timeout`, **6,474** under `control-law`; verdict **exact**).
 
-The recorded `b3/full-control-law` runs predate a correction to when the `control-law` rule inspects the queue head. In those runs the quiet tenant's queue never entered the dropping state (0 sheds; 300 of 300 requests succeeded in each of the 12 runs), so the measured 2.899× ratio against `fifo` is not affected, and the campaign was not re-run.
+The recorded `b3/full-control-law` runs predate a correction to when the `control-law` rule inspects the queue head. In all 12 runs the quiet tenant had 0 sheds and 300 of 300 requests succeeded, so the rule never dropped on the quiet tenant's queue. Because the correction slightly changes when the rule drops on the flooder's queue and the flooder shares the database connections, quiet-tenant latency after the correction was not measured. The recorded 2.899× ratio therefore measures the earlier behaviour, and the campaign was not re-run; against a 2× margin and a 10.3% A/A noise floor, a shift large enough to bring the ratio under 2× is not expected.
 
 ### Client TLS on vs off (`b4`, `b4s`) — and the unmeasured database leg
 

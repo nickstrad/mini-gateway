@@ -197,3 +197,6 @@ csv-assert: 1 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
 - `grep -n 'h3\|b3' agent_work/chunks/c14-bench/evidence/EVIDENCE.csv`
 - `PATH=/usr/local/go/bin:$PATH scripts/site.sh /tmp/opencode/mg-site-ch14` (built 35 pages, exit 0)
 - `git diff --stat HEAD~1 HEAD` and `git status --short`
+
+- **Follow-up narrowing (`book/chapters/14-benchmarks-and-trade-offs.md`, line 110):** narrowed the claim that the recorded `2.899×` `b3/full-control-law` ratio is "not affected" by the later queue-head inspection correction to state that the rule never dropped on the quiet tenant's queue (`0` sheds, `300` of `300` ok across `12` runs), post-correction quiet-tenant latency was not measured because flooder drop timing on shared DB connections changes slightly, `2.899×` measures the earlier behaviour (campaign not re-run), and a shift below the `2×` margin is not expected given the `10.3%` A/A noise floor (checked against ch. 14 lines 104–108, 145 and finding N1 in `/root/runs/zgateway-p2-c16-CHECK-2.md`).
+- **Verification:** `grep -n 'N1' -A 5 /root/runs/zgateway-p2-c16-CHECK-2.md`, `PATH=/usr/local/go/bin:$PATH scripts/site.sh /tmp/opencode/mg-site-ch14b` (built 35 pages, exit 0), `git diff --stat HEAD^ HEAD`, and `git status --short`.
