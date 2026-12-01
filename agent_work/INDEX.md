@@ -295,3 +295,11 @@ Record: `chunks/cr04-head-to-head/`.
 | Path | Purpose and how to run | Author seat | What it proved / last result |
 | --- | --- | --- | --- |
 | `../scripts/gen-docs.d/c08-admission-head-to-head.sh` | Part of `scripts/gen-docs.sh` (gate G8, every chunk): `--check` runs `scripts/admission-head-to-head.sh --check`; without it rewrites `test/analysis/admission-head-to-head/head-to-head.md` from a fresh `--run`. Needs DuckDB (red without it, like G7) | Opus | Green; red with the chunk 9 lease-start sweep planted back (the 2.0 control-law row moves) |
+
+## Issue #1 follow-up — jitter on the retry-storm kill gap (Opus, 2026-12-01)
+
+Record: `chunks/issue1-jitter/`.
+
+| Path | Purpose and how to run | Author seat | What it proved / last result |
+| --- | --- | --- | --- |
+| `chunks/issue1-jitter/storm-loop.sh` | Runs `TestTierRRetryStorm` N times against real Postgres 17: starts the same three containers as `scripts/tier-r.sh` (same image, flags, environment), runs `go test -p 1 -count=1 -timeout 10m -v -run '^TestTierRRetryStorm$' ./test/e2e/` with a separate `RUN_DIR` and log per run, removes its containers on exit, prints runs passed/failed, storms run, repeated storms, and each storm's seed and kill/codes line. Run: `agent_work/chunks/issue1-jitter/storm-loop.sh <runs> <out-dir>` (optional `MG_RETRY_STORM_SEED=<seed>` pins storm 1 of each arm). Exit 0 only when every run passed | Opus builder | See `chunks/issue1-jitter/NOTES.md` (20-run result) |
