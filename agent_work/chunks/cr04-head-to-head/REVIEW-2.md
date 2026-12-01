@@ -63,3 +63,5 @@ All baseline commands ran in `/root/Software/mini-gateway-work/cr04-review` at `
 - `go test -v -count=1 -timeout 5m -run 'NeverChange|Unswept|UnpopIsRefused' ./internal/admission/...` — 6/6 pass (`8.350s`: `TestLeaseAccountingNeverChangesWhatTheQueueRuleSheds` `2.25s`, `TestLimitReportsNeverChangeWhatTheQueueRuleSheds` `3.25s`, `TestSetLimitNeverChangesWhatTheQueueRuleSheds` `2.81s`, 3 `lease_deadline_test.go` tests `0.00s` each).
 - `go test -count=1 -timeout 5m ./internal/admission/...` — pass (`17.303s`).
 - Scratch mutations M1, M2, M-applyLimit, M-SetLimit, M3a-both, M3a-LeaseStart, M3a-LeaseEnd, and Probe B (HEAD and reverted) in `/tmp/zgw-cr04-head-to-head-review2/repo` — results tabulated in Mutation checks above.
+
+NITS CLOSED — finding 1 (the stale sentence at NOTES.md line 98) corrected in commit 0a459d7 by the orchestrator; nothing else was open.
