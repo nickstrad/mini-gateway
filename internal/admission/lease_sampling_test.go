@@ -21,14 +21,34 @@ type samplingConn struct {
 	idleAt    Time
 }
 
-type samplingPair struct {
-	plain *Queues
-	fair  *Queues
-	conns [samplingConns]samplingConn
-	trail []string
+type samplingReports uint8
+
+const (
+	reportLeases samplingReports = iota
+	reportAdaptiveLimit
+	reportSetLimit
+)
+
+func (m samplingReports) String() string {
+	switch m {
+	case reportAdaptiveLimit:
+		return "leases and adaptive limit"
+	case reportSetLimit:
+		return "leases and set limit"
+	}
+	return "leases"
 }
 
-func newSamplingPair(t *testing.T, rule RuleKind, lifo LIFOMode) *samplingPair {
+type samplingPair struct {
+	plain   *Queues
+	fair    *Queues
+	reports samplingReports
+	signals *rand.Rand
+	conns   [samplingConns]samplingConn
+	trail   []string
+}
+
+func newSamplingPair(t *testing.T, rule RuleKind, lifo LIFOMode, reports samplingReports, seed uint64) *samplingPair {
 	t.Helper()
 	cfg := Config{Rule: rule, LIFO: lifo, Capacity: 64, TenantCapacity: 32, MaxTenants: 4}
 	f, err := NewFair(FairConfig{Limit: samplingConns, MaxLeases: samplingConns})
@@ -37,7 +57,67 @@ func newSamplingPair(t *testing.T, rule RuleKind, lifo LIFOMode) *samplingPair {
 	}
 	fair := mustNew(t, cfg)
 	fair.SetDispatcher(f)
-	return &samplingPair{plain: mustNew(t, cfg), fair: fair}
+	if reports == reportAdaptiveLimit {
+		l, err := NewLimit(LimitConfig{Adaptive: true, Floor: samplingConns, Ceiling: samplingConns})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !fair.SetAdaptive(l) {
+			t.Fatal("premise: the adaptive limit attaches")
+		}
+	}
+	return &samplingPair{
+		plain: mustNew(t, cfg), fair: fair, reports: reports,
+		signals: rand.New(rand.NewPCG(seed, 11)),
+	}
+}
+
+func (p *samplingPair) reportStart(now Time) error {
+	if !p.fair.LeaseStart(now, samplingTenant) {
+		return fmt.Errorf("at %d lease start refused", now)
+	}
+	if p.reports == reportAdaptiveLimit {
+		p.fair.LimitSent(now)
+	}
+	return nil
+}
+
+func (p *samplingPair) reportEnd(now Time) error {
+	switch p.reports {
+	case reportAdaptiveLimit:
+		p.reportLimitOutcome(now)
+	case reportSetLimit:
+		if !p.fair.SetLimit(now, samplingConns) {
+			return fmt.Errorf("at %d set limit refused", now)
+		}
+	}
+	if !p.fair.LeaseEnd(now, samplingTenant) {
+		return fmt.Errorf("at %d lease end refused", now)
+	}
+	return nil
+}
+
+func (p *samplingPair) reportLimitOutcome(now Time) {
+	switch p.signals.IntN(5) {
+	case 0:
+		p.fair.LimitTimeout(now)
+	case 1:
+		p.fair.LimitConnectionLost(now)
+	case 2:
+		p.fair.LimitIgnore(now, NotSignalClient)
+	case 3:
+		p.fair.LimitSample(now, 2*DefaultLimitThreshold, false)
+	default:
+		p.fair.LimitSample(now, samplingService, false)
+	}
+}
+
+func (p *samplingPair) sweepDue(now Time) {
+	for _, q := range []*Queues{p.plain, p.fair} {
+		if n := q.Next(); n != 0 && n <= now {
+			q.Sweep(now)
+		}
+	}
 }
 
 func (p *samplingPair) note(format string, args ...any) {
@@ -83,8 +163,8 @@ func (p *samplingPair) lend(now Time) error {
 		if !okA {
 			return nil
 		}
-		if !p.fair.LeaseStart(now, samplingTenant) {
-			return fmt.Errorf("at %d lease start refused", now)
+		if err := p.reportStart(now); err != nil {
+			return err
 		}
 		p.note("%d lend %d", now, a)
 		c.busyUntil = now + samplingService
@@ -117,23 +197,22 @@ func (p *samplingPair) endLeases(now Time) error {
 			continue
 		}
 		c.busyUntil, c.idleAt = 0, now+samplingReset
-		if !p.fair.LeaseEnd(now, samplingTenant) {
-			return fmt.Errorf("at %d lease end refused", now)
+		if err := p.reportEnd(now); err != nil {
+			return err
 		}
 		p.note("%d lease end", now)
 	}
 	return nil
 }
 
-func runSamplingPair(t *testing.T, rule RuleKind, lifo LIFOMode, seed uint64) (int64, error) {
-	p := newSamplingPair(t, rule, lifo)
+func runSamplingPair(t *testing.T, rule RuleKind, lifo LIFOMode, reports samplingReports, seed uint64) (int64, error) {
+	p := newSamplingPair(t, rule, lifo, reports, seed)
 	r := rand.New(rand.NewPCG(seed, 7))
 	gap := func() Time { return Time(1+r.IntN(5)) * Millisecond / 2 }
 	arrival, id := gap(), int64(0)
 	for range samplingEvents {
 		now := p.nextEvent(arrival)
-		p.plain.Sweep(now)
-		p.fair.Sweep(now)
+		p.sweepDue(now)
 		if err := p.endLeases(now); err != nil {
 			return 0, p.fail(err)
 		}
@@ -160,22 +239,52 @@ func runSamplingPair(t *testing.T, rule RuleKind, lifo LIFOMode, seed uint64) (i
 	if a != b {
 		return 0, fmt.Errorf("shed counts without leases %v, with leases %v", a, b)
 	}
+	if err := p.limitMoved(); err != nil {
+		return 0, err
+	}
 	return a[ReasonRule], nil
 }
 
+func (p *samplingPair) limitMoved() error {
+	if p.reports != reportAdaptiveLimit {
+		return nil
+	}
+	s := p.fair.Adaptive().Snapshot()
+	if s.Sent == 0 || s.SamplesUnder == 0 || s.SamplesOver == 0 || s.Timeouts == 0 || s.ConnLost == 0 {
+		return fmt.Errorf("the adaptive limit did not see every signal: %+v", s)
+	}
+	if s.Limit != samplingConns {
+		return fmt.Errorf("the adaptive limit moved to %d", s.Limit)
+	}
+	return nil
+}
+
 func TestLeaseAccountingNeverChangesWhatTheQueueRuleSheds(t *testing.T) {
+	assertReportsNeverChangeWhatTheQueueRuleSheds(t, reportLeases)
+}
+
+func TestLimitReportsNeverChangeWhatTheQueueRuleSheds(t *testing.T) {
+	assertReportsNeverChangeWhatTheQueueRuleSheds(t, reportAdaptiveLimit)
+}
+
+func TestSetLimitNeverChangesWhatTheQueueRuleSheds(t *testing.T) {
+	assertReportsNeverChangeWhatTheQueueRuleSheds(t, reportSetLimit)
+}
+
+func assertReportsNeverChangeWhatTheQueueRuleSheds(t *testing.T, reports samplingReports) {
+	t.Helper()
 	for _, rule := range fairRules() {
 		for _, lifo := range []LIFOMode{LIFOOff, LIFOAdaptive} {
 			ruleSheds := int64(0)
 			for seed := range uint64(samplingSeeds) {
-				n, err := runSamplingPair(t, rule, lifo, seed)
+				n, err := runSamplingPair(t, rule, lifo, reports, seed)
 				if err != nil {
-					t.Fatalf("%s lifo %d seed %d: %v", rule, lifo, seed, err)
+					t.Fatalf("%s, %s lifo %d seed %d: %v", reports, rule, lifo, seed, err)
 				}
 				ruleSheds += n
 			}
 			if rule != RuleFIFO && ruleSheds == 0 {
-				t.Fatalf("%s lifo %d: the workload never made the rule shed", rule, lifo)
+				t.Fatalf("%s, %s lifo %d: the workload never made the rule shed", reports, rule, lifo)
 			}
 		}
 	}
