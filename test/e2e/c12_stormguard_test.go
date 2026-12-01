@@ -39,6 +39,15 @@ func TestUntilStormHitsFailsWhenNoStormHits(t *testing.T) {
 	if len(*ran) != 5 || len(logs) != 5 {
 		t.Fatalf("ran %v storms and logged %d, want 5 and 5", *ran, len(logs))
 	}
+	for i, line := range logs {
+		head := fmt.Sprintf("storm %d of 5: 26 kills, %d operations, no statement lost in flight", i+1, 1001+i)
+		if !strings.HasPrefix(line, head) {
+			t.Fatalf("log %d is %q, want it to start with %q", i+1, line, head)
+		}
+		if repeats := strings.Contains(line, "repeating"); repeats != (i < 4) {
+			t.Fatalf("log %d is %q: says repeating %v, want %v", i+1, line, repeats, i < 4)
+		}
+	}
 	for _, want := range []string{"the storm tested nothing", "in 5 storms", "map[08007:5]"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("message %q does not contain %q", err, want)

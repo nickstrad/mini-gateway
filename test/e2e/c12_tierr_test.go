@@ -162,7 +162,11 @@ func untilStormHits(storms int, logf func(string, ...any), try func(n int) storm
 		if last.hit {
 			return nil
 		}
-		logf("storm %d of %d: %d kills, %d operations, no statement lost in flight; repeating with a fresh gateway and storm", n, storms, last.kills, last.ops)
+		next := ""
+		if n < storms {
+			next = "; repeating with a fresh gateway and storm"
+		}
+		logf("storm %d of %d: %d kills, %d operations, no statement lost in flight%s", n, storms, last.kills, last.ops, next)
 	}
 	return fmt.Errorf("no statement was lost in flight during the faults (codes %v) in %d storms: the storm tested nothing", last.codes, storms)
 }
