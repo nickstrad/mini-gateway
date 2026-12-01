@@ -344,3 +344,14 @@ go test -count=1 -timeout 60m ./...
 git checkout -- agent_work/adversarial/lease-lab-port/evidence/
 GATE_BASE=23873a6 scripts/gate.sh cr04-head-to-head
 ```
+
+## Repair round gate result
+
+`GATE_BASE=23873a6 scripts/gate.sh cr04-head-to-head` (build stage) at `c56a66b`, run once
+on a clean tree: `overall=pass`, `counts_for_landing=true`. G3 unit 954 s, G4 sweep
+1423 s, G5 fuzz 536 s (24/24 targets), G6 tier R 513 s, G7 csv 4083 s, G8 gen-docs pass
+(head-to-head table reproduced), G10 `skip-none`. Its `gate/result.json` was not committed
+(the builder rules leave that to the orchestrator); the committed file is still the first
+build's. The lease-lab-port evidence logs were restored with `git checkout` before and
+after the run. `go test -count=1 -timeout 90m ./...` (74 packages, adversarial included)
+passed before the gate.
