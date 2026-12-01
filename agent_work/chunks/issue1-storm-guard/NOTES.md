@@ -19,7 +19,10 @@ All in `test/e2e/c12_tierr_test.go`, plus a new unit test file `test/e2e/c12_sto
 - `untilStormHits(storms, logf, try)`: runs `try(1)`, `try(2)`, … and stops at the first storm that
   hit (offered at least one statement to the retry policy). Each storm that hit nothing is logged
   through `t.Logf` as
-  `storm <n> of 5: <kills> kills, <ops> operations, no statement lost in flight; repeating with a fresh gateway and storm`.
+  `storm <n> of 5: <kills> kills, <ops> operations, no statement lost in flight; repeating with a fresh gateway and storm`
+  when another storm follows. The fifth miss is logged without the repeat claim
+  (`storm 5 of 5: <kills> kills, <ops> operations, no statement lost in flight`); review 1's finding,
+  fixed in `080a93b`.
   If all five hit nothing it returns the existing error text plus the count:
   `no statement was lost in flight during the faults (codes <codes of the last storm>) in 5 storms: the storm tested nothing`,
   and the arm fails with it.
@@ -73,7 +76,7 @@ ran more than once simply adds complete runs for G7 to check. Shown by:
 1. **The repeat path runs.** `go test -count=1 -run UntilStormHits -v ./test/e2e/` → PASS:
    - `TestUntilStormHitsRepeatsANoHitStorm`: a no-hit storm then a hit passes the arm after exactly
      two storms and logs one `storm 1 of 5: 26 kills, 1001 operations …` line;
-   - `TestUntilStormHitsFailsWhenNoStormHits`: five no-hit storms fail, with five log lines and a
+   - `TestUntilStormHitsFailsWhenNoStormHits`: five no-hit storms fail, with five log lines (the first four say `repeating`, the fifth does not) and a
      message containing `the storm tested nothing`, `in 5 storms` and the last storm's codes;
    - `TestUntilStormHitsStopsAtTheFirstHit`: a first-storm hit runs no further storm.
 2. **The storm test 20 times against real Postgres 17: 20 of 20 passed. 1 of the 20 needed a
