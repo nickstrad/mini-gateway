@@ -200,3 +200,29 @@ csv-assert: 1 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
 
 - **Follow-up narrowing (`book/chapters/14-benchmarks-and-trade-offs.md`, line 110):** narrowed the claim that the recorded `2.899×` `b3/full-control-law` ratio is "not affected" by the later queue-head inspection correction to state that the rule never dropped on the quiet tenant's queue (`0` sheds, `300` of `300` ok across `12` runs), post-correction quiet-tenant latency was not measured because flooder drop timing on shared DB connections changes slightly, `2.899×` measures the earlier behaviour (campaign not re-run), and a shift below the `2×` margin is not expected given the `10.3%` A/A noise floor (checked against ch. 14 lines 104–108, 145 and finding N1 in `/root/runs/zgateway-p2-c16-CHECK-2.md`).
 - **Verification:** `grep -n 'N1' -A 5 /root/runs/zgateway-p2-c16-CHECK-2.md`, `PATH=/usr/local/go/bin:$PATH scripts/site.sh /tmp/opencode/mg-site-ch14b` (built 35 pages, exit 0), `git diff --stat HEAD^ HEAD`, and `git status --short`.
+
+## Run D — Chapter 12 real-Postgres retry-storm transcript
+
+### What changed
+
+- **`book/chapters/12-retry-policy.md`** (`### Tier R against live Postgres 17`, lines 303–321; `## Stated limits` at lines 325–337 untouched):
+  - Added one sentence before the transcript stating what must be running for the command (a reachable Docker daemon with the `postgres:17` image; the `test/e2e` harness starts a throwaway container, compiles `mini-gateway`, and removes the container on exit).
+  - Replaced the stale `TestTierRRetryStorm` transcript (`c12_tierr_test.go:184`, `off:` / `on:` prefixes) with a live run from the current code (`MG_TIER_R=1 RUN_DIR=/tmp/mg-c12-tierr go test -timeout 3m -count=1 -v -run '^TestTierRRetryStorm$' ./test/e2e`, showing `c12_tierr_test.go:238`, `off-1:` / `on-1:`, `30` kills / `3799` ops / `3794` ok / `map[08007:5]` / `1030 of 1030 ok`, `25` kills / `4506` ops / `4500` ok / `map[08007:6]` / `1006 of 1006 ok`, `17.04s` test / `22.882s` package).
+  - Updated all surrounding numbers derived from the transcript and its CSVs (`1,030/1,030` under `off`, `1,006/1,006` under `on`; `5` offered / `0` retried under `off`, `6` offered / `0` retried under `on`, `forwards == attempts`: `3,799` and `4,506`).
+  - Added three sentences explaining the storm-repeat guard (`tierRRetryStorms = 5`, per-storm row and log tags `off-1`/`on-1`, all checks run on every storm, logging and repeating with a fresh gateway and storm when a storm interrupts no statement in flight, failing with `the storm tested nothing` if all five miss, and why: in 1 of 43 recorded storms none landed on an active query), linking `test/e2e/c12_stormguard_test.go`.
+- **Book-wide check:** grepped `book/`, `README.md`, and `docs/index.md` for `c12_tierr_test.go:1`, `tested nothing`, and `off: [0-9]* kills`; no other stale lines existed outside Chapter 12.
+
+### Evidence sources and narrowed/omitted claims
+
+- Live transcript, timings, kill/operation/recovery counts: run directly via `MG_TIER_R=1 RUN_DIR=/tmp/mg-c12-tierr go test -timeout 3m -count=1 -v -run '^TestTierRRetryStorm$' ./test/e2e` against Docker Postgres 17.
+- CSV `offered`/`retries`/`attempts`/`forwards` counts (`3799`/`5`/`0`/`3799` for `off-1`, `4506`/`6`/`0`/`4506` for `on-1`) and SQL assertions (`budget.sql`, `conservation.sql` over 2 runs, 0 failures): verified directly with `scripts/csv-assert.sh` and DuckDB over `/tmp/mg-c12-tierr/tierr-retry-storm/gw-tier-r/*/metrics.csv`.
+- Storm-repeat guard behaviour, `tierRRetryStorms = 5`, and `1 of 43 recorded storms` miss rate: verified in `test/e2e/c12_tierr_test.go` lines 158–245 and `agent_work/chunks/issue1-storm-guard/NOTES.md` lines 18–37 and 110–112.
+- No claims were narrowed or left out for lack of evidence.
+
+### Commands run
+
+- `PATH=/usr/local/go/bin:$PATH MG_TIER_R=1 RUN_DIR=/tmp/mg-c12-tierr go test -timeout 3m -count=1 -v -run '^TestTierRRetryStorm$' ./test/e2e`
+- `scripts/csv-assert.sh /tmp/mg-c12-tierr test/analysis/tierr-retry-storm/*.sql` and DuckDB query over `/tmp/mg-c12-tierr/tierr-retry-storm/gw-tier-r/*/metrics.csv`
+- `grep -rn "c12_tierr_test.go:1\|tested nothing\|off: [0-9]* kills" book README.md docs/index.md`
+- `PATH=/usr/local/go/bin:$PATH scripts/site.sh /tmp/opencode/mg-site-prose-d` (built 35 pages, exit 0)
+- `git diff --stat HEAD^ HEAD` and `git status --short`

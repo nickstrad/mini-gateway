@@ -300,25 +300,25 @@ csv-assert: 3 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
 
 ### Tier R against live Postgres 17
 
-[`TestTierRRetryStorm`](../../test/e2e/c12_tierr_test.go) runs the compiled `mini-gateway` binary in front of a real Postgres 17 container with 4 backend connections and 12 client goroutines inserting unique rows into `marks`, while a superuser loop calls `pg_terminate_backend` on 30% of backend sessions every 100 ms for 3 seconds:
+[`TestTierRRetryStorm`](../../test/e2e/c12_tierr_test.go) runs the compiled `mini-gateway` binary in front of a real Postgres 17 container with 4 backend connections and 12 client goroutines inserting unique rows into `marks`, while a superuser loop calls `pg_terminate_backend` on 30% of backend sessions every 100 ms for 3 seconds. Running it requires a reachable Docker daemon with the `postgres:17` image; the `test/e2e` harness starts a throwaway container, compiles the binary, and removes the container on exit:
 
 ```sh
-$ MG_TIER_R=1 RUN_DIR=/tmp/opencode/c12-prose-tierr go test -count=1 -v -run '^TestTierRRetryStorm$' ./test/e2e
+$ MG_TIER_R=1 RUN_DIR=/tmp/mg-c12-tierr go test -timeout 3m -count=1 -v -run '^TestTierRRetryStorm$' ./test/e2e
 === RUN   TestTierRRetryStorm
 === RUN   TestTierRRetryStorm/off
-    c12_tierr_test.go:184: off: 30 kills, 2330 operations, 2328 ok, codes map[08007:2]; after the errors 705 of 705 ok
+    c12_tierr_test.go:238: off-1: 30 kills, 3799 operations, 3794 ok, codes map[08007:5]; after the errors 1030 of 1030 ok
 === RUN   TestTierRRetryStorm/on
-    c12_tierr_test.go:184: on: 28 kills, 3673 operations, 3669 ok, codes map[08007:4]; after the errors 1046 of 1046 ok
---- PASS: TestTierRRetryStorm (17.64s)
-    --- PASS: TestTierRRetryStorm/off (9.00s)
-    --- PASS: TestTierRRetryStorm/on (8.62s)
+    c12_tierr_test.go:238: on-1: 25 kills, 4506 operations, 4500 ok, codes map[08007:6]; after the errors 1006 of 1006 ok
+--- PASS: TestTierRRetryStorm (17.04s)
+    --- PASS: TestTierRRetryStorm/off (8.59s)
+    --- PASS: TestTierRRetryStorm/on (8.44s)
 PASS
-ok  	github.com/nickstrad/mini-gateway/test/e2e	33.777s
+ok  	github.com/nickstrad/mini-gateway/test/e2e	22.882s
 ```
 
-Both arms leave **0** duplicate `(client, round)` rows in `marks`, pass [`test/analysis/tierr-retry-storm/budget.sql`](../../test/analysis/tierr-retry-storm/budget.sql) and [`conservation.sql`](../../test/analysis/tierr-retry-storm/conservation.sql), keep refusals within 500 ms, and achieve 100% goodput after the errors stop (`705/705` under `off`, `1,046/1,046` under `on`).
+Both arms leave **0** duplicate `(client, round)` rows in `marks`, pass [`test/analysis/tierr-retry-storm/budget.sql`](../../test/analysis/tierr-retry-storm/budget.sql) and [`conservation.sql`](../../test/analysis/tierr-retry-storm/conservation.sql), keep refusals within 500 ms, and achieve 100% goodput after the errors stop (`1,030/1,030` under `off`, `1,006/1,006` under `on`). Because the backend kills land at random moments, a storm can finish without interrupting any statement in flight—in 1 of 43 recorded storms none landed on an active query—which offers nothing to the retry policy. Each arm tags its rows and log lines by storm (`off-1`, `on-1`, …), runs every check above on every storm, and if a storm interrupts no statement it logs the miss and repeats the arm with a fresh gateway and storm, up to five times (`tierRRetryStorms`, covered by unit tests in [`test/e2e/c12_stormguard_test.go`](../../test/e2e/c12_stormguard_test.go)). If all five storms interrupt no statement in flight, the arm fails (`the storm tested nothing`).
 
-**Why the real-Postgres test produces zero retries.** In the CSV output of the run above, the `off` arm offered `2` lost statements and retried `0`, and the `on` arm offered `4` lost statements and retried `0` (`forwards == attempts`). That is expected on real TCP sockets: terminating an idle Postgres backend is absorbed before lending by the pool's check-before-reuse, and terminating an active backend races with the kernel socket write so bytes have already been accepted by TCP (`08007`, `Reached == Yes`) rather than returning an explicit zero-byte write refusal. Tier R therefore verifies no duplicate writes, fast refusals, conservation, and recovery on the real binary and Postgres 17, while actual proxy retry execution and budget exhaustion are proven deterministically in tier S.
+**Why the real-Postgres test produces zero retries.** In the CSV output of the run above, the `off` arm offered `5` lost statements and retried `0`, and the `on` arm offered `6` lost statements and retried `0` (`forwards == attempts`). That is expected on real TCP sockets: terminating an idle Postgres backend is absorbed before lending by the pool's check-before-reuse, and terminating an active backend races with the kernel socket write so bytes have already been accepted by TCP (`08007`, `Reached == Yes`) rather than returning an explicit zero-byte write refusal. Tier R therefore verifies no duplicate writes, fast refusals, conservation, and recovery on the real binary and Postgres 17, while actual proxy retry execution and budget exhaustion are proven deterministically in tier S.
 
 ---
 
