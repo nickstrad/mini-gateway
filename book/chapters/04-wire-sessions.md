@@ -1,10 +1,10 @@
 # 4. Speaking Postgres: TLS or not, startup, login, fragments
 
-Chapters 1 through 3 built the deterministic simulator, the fake Postgres 17 server, simulated multi-tenant clients, and the observability spine. None of that code is the proxy itself.
+[Chapters 1](01-simulator-kernel.md), [2](02-simulated-world.md), and [3](03-observability-spine.md) built the deterministic simulator, the fake Postgres 17 server, simulated multi-tenant clients, and the observability spine. None of that code is the proxy itself.
 
-Chunk 4 builds the proxy's first production wire layer in [`internal/pgwire`](../../internal/pgwire). It handles the Postgres wire protocol on both sides of a proxy connection: the first 8 bytes from a client, optional TLS (Transport Layer Security) negotiation, SCRAM-SHA-256 (Salted Challenge Response Authentication Mechanism with SHA-256) login on each leg, and query-phase message framing. Everything in this package is written as **sans-I/O state machines**—state machines that take bytes and events as inputs and return actions as outputs, without touching sockets, threads, or the wall clock.
+This chapter builds the proxy's first production wire layer in [`internal/pgwire`](../../internal/pgwire). It handles the Postgres wire protocol on both sides of a proxy connection: the first 8 bytes from a client, optional TLS (Transport Layer Security) negotiation, SCRAM-SHA-256 (Salted Challenge Response Authentication Mechanism with SHA-256) login on each leg, and query-phase message framing. Everything in this package is written as **sans-I/O state machines**—state machines that take bytes and events as inputs and return actions as outputs, without touching sockets, threads, or the wall clock.
 
-Alongside [`internal/pgwire`](../../internal/pgwire), this chunk adds several other pieces. It adds simulated TLS handshake tokens in [`internal/sim/simtls`](../../internal/sim/simtls), additive SCRAM and TLS extensions to [`internal/sim/fakepg`](../../internal/sim/fakepg) and [`internal/sim/workload`](../../internal/sim/workload), and a test-only startup proxy plus a Postgres 17 startup fidelity runner in [`internal/pgwire/pgwiretest`](../../internal/pgwire/pgwiretest) and [`internal/pgwire/pgwiretest/wireworld`](../../internal/pgwire/pgwiretest/wireworld). It also adds the `wire` metric mapping in [`internal/obs/wiresrc`](../../internal/obs/wiresrc), flushed wire scenario tests in [`internal/obs/simrun`](../../internal/obs/simrun), and 57 DuckDB SQL assertions under `test/analysis/wire-*/`. The SQL statement classifier (Chunk 5) is not part of this chapter and has not landed.
+Alongside [`internal/pgwire`](../../internal/pgwire), this chapter adds several other pieces. It adds simulated TLS handshake tokens in [`internal/sim/simtls`](../../internal/sim/simtls), additive SCRAM and TLS extensions to [`internal/sim/fakepg`](../../internal/sim/fakepg) and [`internal/sim/workload`](../../internal/sim/workload), and a test-only startup proxy plus a Postgres 17 startup fidelity runner in [`internal/pgwire/pgwiretest`](../../internal/pgwire/pgwiretest) and [`internal/pgwire/pgwiretest/wireworld`](../../internal/pgwire/pgwiretest/wireworld). It also adds the `wire` metric mapping in [`internal/obs/wiresrc`](../../internal/obs/wiresrc), flushed wire scenario tests in [`internal/obs/simrun`](../../internal/obs/simrun), and 57 DuckDB SQL assertions under `test/analysis/wire-*/`. The SQL statement classifier is covered in [Chapter 5](05-classifier.md).
 
 ---
 
@@ -20,10 +20,10 @@ Connecting to Postgres is not a single `Dial` call ([section 4.1 of the plan](..
 Five design alternatives were considered and turned down:
 
 - **Not passing Postgres's SCRAM exchange through.** Phase 1's TLS probe (`agent_work/phase1/probes/pgtls/`) showed why. When Postgres speaks TLS, it advertises `SCRAM-SHA-256-PLUS`, whose channel binding is tied to the server's TLS certificate. A client connected over TLS to a terminating proxy binds its SCRAM proof to the proxy's certificate rather than Postgres's, so authentication fails with "SCRAM channel binding check failed". Terminating TLS means the proxy must run SCRAM independently on each leg—which decision D6 already requires.
-- **Not wrapping `pgproto3.Frontend`, `pgproto3.Backend`, or `crypto/tls`.** `pgproto3`'s session drivers block on an `io.Reader` and do not fit a single-threaded event loop. `crypto/tls` performs network I/O and wall-clock certificate checks that break deterministic simulation. `internal/pgwire` does not import `pgproto3` at all: every message the machines read or write is encoded and decoded by hand in [`frame_encode.go`](../../internal/pgwire/frame_encode.go) and [`fatal.go`](../../internal/pgwire/fatal.go). That keeps `pgproto3.StartupMessage`'s Go map iteration out of a determinism-checked package and leaves `go.mod` unchanged. Real `crypto/tls` runs on shell goroutines in Chunk 6 (and in tier R tests here). To the state machines, a TLS handshake is just an `ActStartTLS` action out and a `HandshakeDone(HandshakeResult)` event back in.
+- **Not wrapping `pgproto3.Frontend`, `pgproto3.Backend`, or `crypto/tls`.** `pgproto3`'s session drivers block on an `io.Reader` and do not fit a single-threaded event loop. `crypto/tls` performs network I/O and wall-clock certificate checks that break deterministic simulation. `internal/pgwire` does not import `pgproto3` at all: every message the machines read or write is encoded and decoded by hand in [`frame_encode.go`](../../internal/pgwire/frame_encode.go) and [`fatal.go`](../../internal/pgwire/fatal.go). That keeps `pgproto3.StartupMessage`'s Go map iteration out of a determinism-checked package and leaves `go.mod` unchanged. Real `crypto/tls` runs on shell goroutines in [Chapter 6](06-walking-skeleton.md) (and in tier R tests here). To the state machines, a TLS handshake is just an `ActStartTLS` action out and a `HandshakeDone(HandshakeResult)` event back in.
 - **Not buffering across the TLS upgrade.** A buffered reader over a TCP socket can read an `SSLRequest` and trailing plaintext bytes in one `Read` call. If those buffered plaintext bytes reach the post-TLS parser after the handshake completes, a network attacker can inject unencrypted SQL or startup parameters into an encrypted session—the CVE-2021-23214 vulnerability class in Postgres itself. Instead, `ClientSession` consumes *exactly* the 8 bytes of `SSLRequest` and rejects any byte delivered before `HandshakeDone` as a protocol violation. `BackendSession` enforces the mirror rule after the server's `'S'` (CVE-2021-23222).
 - **Not running real cryptography inside the simulator.** Simulated TLS handshakes in [`internal/sim/simtls`](../../internal/sim/simtls/simtls.go) exchange fixed 16-byte tokens (`SIMTLS-HELLO` and a 16-byte server reply carrying OK, bad certificate, or alert plus a TLS version byte) over a configurable virtual duration (default 2 ms). That models handshake outcomes, stalls, and bad certificates deterministically at simulator speed without paying real key-exchange CPU on every sweep seed.
-- **Not inventing new `sim.Fault` IDs for database TLS faults.** Chunk 2's fault table (`32..55`) and its every-kind tests are frozen. Database-side TLS faults (`Answer: 'N'`, `TLSFailed`, `TLSBadCertificate`, `TLSStall`) are configured through `fakepg.Config.TLS` (changeable mid-run via `Server.SetTLS`), and client-side TLS faults through `workload.Tenant.TLSFault`. All Chunk 2 scenarios stay unchanged by default.
+- **Not inventing new `sim.Fault` IDs for database TLS faults.** [Chapter 2](02-simulated-world.md)'s fault table (`32..55`) and its every-kind tests are frozen. Database-side TLS faults (`Answer: 'N'`, `TLSFailed`, `TLSBadCertificate`, `TLSStall`) are configured through `fakepg.Config.TLS` (changeable mid-run via `Server.SetTLS`), and client-side TLS faults through `workload.Tenant.TLSFault`. All Chapter 2 scenarios stay unchanged by default.
 
 ---
 
@@ -101,7 +101,7 @@ On the server side, `ScramServer` offers only `SCRAM-SHA-256` and refuses `p=` c
 
 ### Database-facing session machine (`backend.go`)
 
-[`BackendSession`](../../internal/pgwire/backend.go) mirrors the client machine to log a pooled connection in to Postgres under `BackendTLSDisable`, `BackendTLSRequire`, or `BackendTLSVerifyFull`. Every startup failure ends under exactly one [`Class`](../../internal/pgwire/snapshot_wire.go) so Chunk 7's circuit breaker can count failures by cause:
+[`BackendSession`](../../internal/pgwire/backend.go) mirrors the client machine to log a pooled connection in to Postgres under `BackendTLSDisable`, `BackendTLSRequire`, or `BackendTLSVerifyFull`. Every startup failure ends under exactly one [`Class`](../../internal/pgwire/snapshot_wire.go) so [Chapter 7](07-pool.md)'s circuit breaker can count failures by cause:
 
 - `tls-refused` (`'N'` when TLS is required) and `tls-failed` (handshake or certificate verification failure)
 - `auth-failed` (wrong server signature, skipped signature, or `FATAL 28xxx`) and `auth-unsupported` (md5, cleartext, GSS, SSPI, Kerberos, SCM, or no `SCRAM-SHA-256` offered)
@@ -114,7 +114,7 @@ Both `ClientSession.close` and `BackendSession.fail` clear `s.scram = nil` on ev
 
 After startup completes:
 - [`CycleTracker`](../../internal/pgwire/cycle.go) follows the database reply stream. Its constructor calls `SkipBodies` on every message type except `Z` (`ReadyForQuery`), `E` (`ErrorResponse`), `S` (`ParameterStatus`), `N` (`NoticeResponse`), and `A` (`NotificationResponse`). `DataRow`, `RowDescription`, `CommandComplete`, and any **unknown well-framed message type** pass through with a 0-byte body buffer (`Known: false`, incrementing `UnknownPassThrough`). `CycleEvent.End` reports exact cumulative stream offsets so the future relay can slice raw buffers on message boundaries. If EOF arrives while a query is outstanding or mid-frame (Probe B9), `PeerClosed` flags `InCycle: true` and increments `EndWithoutMarker`.
-- [`FrontendTracker`](../../internal/pgwire/cycle.go) follows client messages after login. It copies bounded simple `Query` (`'Q'`) payloads and recognises `Terminate` (`'X'`). For all 11 extended-protocol, COPY, and function-call types (`P B E D C H S F d c f`), it skips the message body and reports `FrontExtended` (Chunk 5 will build their discard-until-sync error replies). Any unknown type, including `'p'` after login, is rejected as a violation.
+- [`FrontendTracker`](../../internal/pgwire/cycle.go) follows client messages after login. It copies bounded simple `Query` (`'Q'`) payloads and recognises `Terminate` (`'X'`). For all 11 extended-protocol, COPY, and function-call types (`P B E D C H S F d c f`), it skips the message body and reports `FrontExtended` ([Chapter 5](05-classifier.md) builds their discard-until-sync error replies). Any unknown type, including `'p'` after login, is rejected as a violation.
 
 ---
 
@@ -139,26 +139,26 @@ A fourth real-server check surfaced during the adversarial pass (Attack 11): whe
 
 ---
 
-## Integration with the observability spine (Chunk 3)
+## Integration with the observability spine (Chapter 3)
 
-After rebasing onto Chunk 3, wire counters were wired into the collector without adding any adapter import to `internal/pgwire` (preserving the [one-raw-export rule](../../tools/lint-rules/imports.txt)):
+Connecting to [Chapter 3](03-observability-spine.md)'s spine, wire counters are wired into the collector without adding any adapter import to `internal/pgwire` (preserving the [one-raw-export rule](../../tools/lint-rules/imports.txt)):
 
 - [`internal/obs/wiresrc`](../../internal/obs/wiresrc/wiresrc.go) maps `pgwire.WireSnapshot` to **47 metrics** under component `wire`: 21 `client_*` metrics and 26 `database_*` metrics. Putting the side in the metric name respects the two legs' different failure vocabularies (`Reason` vs `Class`) and leaves `mode` free for request kind (`tls`/`gss`/`cancel`), TLS version (`1.2`/`1.3`/`other`), and ready status (`I`/`T`/`E`). Every enum slot is emitted explicitly, including zero rows.
-- [`internal/obs/simsrc`](../../internal/obs/simsrc/simsrc.go) maps Chunk 4's simulator additions (`fakepg.AuthSnapshot` and `workload.TenantSnapshot.Startup`). [`internal/obs/catalog`](../../internal/obs/catalog/catalog.go) declares `wiresrc.Metrics()`, and that declaration regenerates [`docs/csv-schema.md`](../../docs/csv-schema.md).
+- [`internal/obs/simsrc`](../../internal/obs/simsrc/simsrc.go) maps this chapter's simulator additions (`fakepg.AuthSnapshot` and `workload.TenantSnapshot.Startup`). [`internal/obs/catalog`](../../internal/obs/catalog/catalog.go) declares `wiresrc.Metrics()`, and that declaration regenerates [`docs/csv-schema.md`](../../docs/csv-schema.md).
 - Because `importlint` checks test files and forbids `internal/pgwire/...` from importing `simrun` or adapters, the 19 wire scenarios moved into an importable harness package, [`internal/pgwire/pgwiretest/wireworld`](../../internal/pgwire/pgwiretest/wireworld/wireworld.go). [`simrun.Wire`](../../internal/obs/simrun/wire.go) drives each scenario through all four adapters (`csv`, `json`, `prom`, `log`). It publishes at `t = 0`, every `WireInterval` (5 s virtual—coarser than the 100 ms baseline cadence because wire runs span 30 s), at the scenario's deadline-check instant `CheckAt()`, and at the end.
 
-Flushing all five direct baselines and all 19 wire scenarios for seed 1 and checking them with [`scripts/csv-assert.sh`](../../scripts/csv-assert.sh) validates all 62 SQL files in DuckDB `1.5.5`: 5 baseline files plus 19 × 3 wire files (`startup-failures.sql`, `tls-requests.sql`, and `handshake-failures.sql`):
+Flushing all five direct baselines and all 19 wire scenarios for seed 1 writes 24 run directories whose assertions span 62 SQL files in DuckDB `1.5.5`: 5 baseline files plus 19 × 3 wire files (`startup-failures.sql`, `tls-requests.sql`, and `handshake-failures.sql`). Pass any generated scenario directory and its SQL files explicitly to [`scripts/csv-assert.sh`](../../scripts/csv-assert.sh) to check that scenario on its own (here, `wire-startup-tls`):
 
 ```sh
 $ RUN_DIR=/tmp/c04-wire-runs go test -count=1 -run '^(TestScenarioFlush|TestScenarioWireFlush)$' ./internal/obs/simrun -seed=1
-ok  	github.com/nickstrad/mini-gateway/internal/obs/simrun	11.210s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/simrun	7.354s
 
-$ scripts/csv-assert.sh /tmp/c04-wire-runs | tail -n 5
-ok: test/analysis/wire-startup-plain/tls-requests.sql over 1 runs
+$ scripts/csv-assert.sh /tmp/c04-wire-runs/wire-startup-tls test/analysis/wire-startup-tls/*.sql
+NOTE: v1.5.5 (Variegata) d8cdaa33fd; 1 run directories under /tmp/c04-wire-runs/wire-startup-tls; 3 SQL files
 ok: test/analysis/wire-startup-tls/handshake-failures.sql over 1 runs
 ok: test/analysis/wire-startup-tls/startup-failures.sql over 1 runs
 ok: test/analysis/wire-startup-tls/tls-requests.sql over 1 runs
-csv-assert: 62 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
+csv-assert: 3 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
 ```
 
 Querying the flushed wire `metrics.csv` files directly through [`test/analysis/views.sql`](../../test/analysis/views.sql) summarizes all 19 scenarios on seed 1 (every scenario runs 4 healthy `tenant0` clients at `t = 0` and 4 recovery `tenant1` clients at `t = 8 s`, plus one client-side or database-side fault at `t = 20 ms`):
@@ -195,7 +195,7 @@ In every client-fault scenario, 8 healthy sessions complete on both legs and the
 
 ## Testing, fidelity, and the planted-bug canary
 
-Before prose comments, Chunk 4 adds 2,613 lines of non-test Go in `internal/pgwire`, 1,010 in `pgwiretest`, 383 in `wireworld`, 73 in `simtls`, 159 in `wiresrc`, 90 in `simrun/wire.go`, and ~600 in simulator extensions—backed by 89 test and fuzz functions:
+Before prose comments, this chapter adds 2,613 lines of non-test Go in `internal/pgwire`, 1,010 in `pgwiretest`, 383 in `wireworld`, 73 in `simtls`, 159 in `wiresrc`, 90 in `simrun/wire.go`, and ~600 in simulator extensions—backed by 89 test and fuzz functions:
 
 ```sh
 $ go test -v -count=1 ./internal/pgwire -run '^(TestBytesSentEarlyAfterAnAcceptedTLSRequest|TestWrongPasswordAndUnknownUserLookAlike|TestPlantedEarlyBytesBugFailsTheSmuggleScenario|TestCycleTrackerStreamsManyRowsWithoutBuffering|TestScramRFC7677ServerSide|TestScramRFC7677ClientSide)$'

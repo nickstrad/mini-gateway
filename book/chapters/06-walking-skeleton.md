@@ -1,10 +1,10 @@
 # 6. The first working proxy, and lending connections by the transaction
 
-Chapters 1 through 5 built the simulator, the fake Postgres 17 server, the observability spine, the wire-protocol state machines, and the statement classifier. None of them forwarded a query from a client to a database or compiled into a proxy binary.
+[Chapters 1](01-simulator-kernel.md), [2](02-simulated-world.md), [3](03-observability-spine.md), [4](04-wire-sessions.md), and [5](05-classifier.md) built the simulator, the fake Postgres 17 server, the observability spine, the wire-protocol state machines, and the statement classifier. None of them forwarded a query from a client to a database or compiled into a proxy binary.
 
-Chunk 6 integrates those pieces into the first runnable proxy—a **walking skeleton** that carries real traffic end to end through every architectural seam while leaving advanced policies as pass-throughs. A client connects over TCP or TLS (Transport Layer Security), authenticates with SCRAM-SHA-256 (Postgres's challenge-response password login), runs statements and multi-statement transactions, and receives answers identical to talking directly to Postgres 17.
+This chapter integrates those pieces into the first runnable proxy—a **walking skeleton** that carries real traffic end to end through every architectural seam while leaving advanced policies as pass-throughs. A client connects over TCP or TLS (Transport Layer Security), authenticates with SCRAM-SHA-256 (Postgres's challenge-response password login), runs statements and multi-statement transactions, and receives answers identical to talking directly to Postgres 17.
 
-What this chunk builds:
+What this chapter builds:
 
 - [`internal/proxy`](../../internal/proxy): a single-threaded, **sans-I/O** state machine (**decision D1**)—an engine that takes explicit timestamps and byte or lifecycle events and returns actions, without reading clocks, starting goroutines, or touching sockets. It implements the transaction-lease lifecycle, unconditional `DISCARD ALL` reset after every lease, bounded streaming reply relay, close-on-doubt dirty handling, the error contract, and all stage seams.
 - [`internal/proxy/proxysim`](../../internal/proxy/proxysim): the simulator driver that runs the exact same `proxy.Engine` over `simnet` and `simtls` against `fakepg` (tier S).
@@ -13,17 +13,17 @@ What this chunk builds:
 - [`internal/obs/enginesrc`](../../internal/obs/enginesrc): component `engine` observability export (84 engine and shell metrics) plus the `database` health rule. Four documents come with it: the code-generated [`docs/timeout-budget.md`](../../docs/timeout-budget.md) and [`docs/capacity-table.md`](../../docs/capacity-table.md), the regenerated [`docs/csv-schema.md`](../../docs/csv-schema.md), and [`docs/extension-seams.md`](../../docs/extension-seams.md).
 - [`test/e2e`](../../test/e2e): 21 tier S scenarios, 14 tier R tests against the compiled binary and Postgres 17.11 in Docker (with client TLS on), DuckDB SQL assertions for both tiers, `make chaos`, and the engine operation fuzz target `FuzzEngineOps`.
 
-**What is not built yet.** This proxy is deliberately plain: it holds a small fixed set of database connections (`FixedSet`, opened at start and re-opened one dial at a time on loss) behind one bounded first-in, first-out queue (`FIFO`). Seven policy stages are **not built** yet:
+**What this chapter leaves to pass-throughs.** This proxy is deliberately plain: it holds a small fixed set of database connections (`FixedSet`, opened at start and re-opened one dial at a time on loss) behind one bounded first-in, first-out queue (`FIFO`). Seven policy stages enter in later chapters:
 
-- **The pool** (dynamic sizing, creation rate, active cancel/rollback/reuse, `on-switch` reset, `lease.reseed`, the 5 s idle-in-transaction rule, and the circuit breaker — Chunk 7)
-- **Admission control** (CoDel and adaptive LIFO — Chunk 8)
-- **Fairness** (per-tenant queues — Chunk 9)
-- **The adaptive concurrency limit and rate gate** (Chunk 10)
-- **Shared reads / coalescing** (Chunk 11)
-- **Retries** (Chunk 12)
-- **Multi-instance fleet division and graceful drain** (Chunk 13)
+- **The pool** (dynamic sizing, creation rate, active cancel/rollback/reuse, `on-switch` reset, `lease.reseed`, the 5 s idle-in-transaction rule, and the circuit breaker — [Chapter 7](07-pool.md))
+- **Admission control** (CoDel and adaptive LIFO — [Chapter 8](08-admission-queues.md))
+- **Fairness** (per-tenant queues — [Chapter 9](09-fairness.md))
+- **The adaptive concurrency limit and rate gate** ([Chapter 10](10-adaptive-limit.md))
+- **Shared reads / coalescing** ([Chapter 11](11-coalescer.md))
+- **Retries** ([Chapter 12](12-retry-policy.md))
+- **Multi-instance fleet division and graceful drain** ([Chapter 13](13-fleet-and-drain.md))
 
-Each sits behind an interface in [`internal/proxy/seams.go`](../../internal/proxy/seams.go) backed by a pass-through (`ClosedBreaker`, `OpenRate`, `NoCoalesce`, `RetryOff`, plus a reserved `EvDraining` input) so later chunks replace one stage without re-plumbing the engine.
+Each sits behind an interface in [`internal/proxy/seams.go`](../../internal/proxy/seams.go) backed by a pass-through (`ClosedBreaker`, `OpenRate`, `NoCoalesce`, `RetryOff`, plus a reserved `EvDraining` input) so later chapters replace one stage without re-plumbing the engine.
 
 ---
 
@@ -50,15 +50,15 @@ The central design choice is **decision D1**: keep every decision about queues, 
          sim.Sim wake timer          time.Timer, admin pub
 ```
 
-**Alternatives turned down.** Putting locking and socket I/O directly inside the pool and request handlers (the usual Go server shape) would split the decision code from the simulator, breaking the replay law: a bug in concurrency ordering or deadline ties could no longer be replayed deterministically from a seed. Instead, `internal/proxy`, `internal/proxy/proxysim`, and `internal/obs/enginesrc` are on `tools/lint-rules/det-packages.txt`, so the determinism lint rejects goroutines, locks, wall-clock calls, and floating point at build time. The cost is documented in [PLAN.md](../../PLAN.md#3-design-decisions-this-plan-makes): one engine goroutine uses one CPU core for decisions; scaling past one core means running more instances (Chunk 13).
+**Alternatives turned down.** Putting locking and socket I/O directly inside the pool and request handlers (the usual Go server shape) would split the decision code from the simulator, breaking the replay law: a bug in concurrency ordering or deadline ties could no longer be replayed deterministically from a seed. Instead, `internal/proxy`, `internal/proxy/proxysim`, and `internal/obs/enginesrc` are on `tools/lint-rules/det-packages.txt`, so the determinism lint rejects goroutines, locks, wall-clock calls, and floating point at build time. The cost is documented in [PLAN.md](../../PLAN.md#3-design-decisions-this-plan-makes): one engine goroutine uses one CPU core for decisions; scaling past one core means running more instances ([Chapter 13](13-fleet-and-drain.md)).
 
 To keep the driver contract small, the engine manages all per-client and per-database deadlines on its own min-heap ([`internal/proxy/timers.go`](../../internal/proxy/timers.go)) and emits a single `ActWake{At}` action whenever the earliest deadline changes (`At == 0` cancels it). Every wait nests inside its enclosing wait, checked at config load ([`docs/timeout-budget.md`](../../docs/timeout-budget.md)): `database_connect` (2 s), `reset` (1 s), and `redial_delay` (100 ms) must end before `queue_wait` (5 s), and every active wait must end before `client_idle` (10 m).
 
 Every client request outside a transaction traverses the fixed fail-fast pipeline of [PLAN.md section 10.1](../../PLAN.md#101-the-request-path) (seams documented in [`docs/extension-seams.md`](../../docs/extension-seams.md)):
 
-| Stage | Seam in `internal/proxy/seams.go` | Chunk 6 behaviour | Refusal row |
+| Stage | Seam in `internal/proxy/seams.go` | Chapter 6 behaviour | Refusal row |
 | --- | --- | --- | --- |
-| Classify | `Classifier` | `*pgwire.Classifier` (Chunk 5) | — |
+| Classify | `Classifier` | `*pgwire.Classifier` ([Chapter 5](05-classifier.md)) | — |
 | Reject list | `unit.Class == work.ClassReject` | Courtesy reject list + extended discard-until-`Sync` | `0A000` |
 | Draining | `EvDraining{On}` input | Reserved, unit-tested; closes idle client after reply | `53M05` |
 | Breaker | `Breaker` | `ClosedBreaker` (pass-through) | `53M03` |
@@ -87,7 +87,7 @@ To keep memory bounded (**D5**), the engine pauses a client (`ActClientPause`) a
 
 ### The reset after every lease (decision D8)
 
-Following Nick's Ruling 9 (Chapter 5), session safety never depends on reading SQL. Whenever a lease ends with status `'I'` and zero unread bytes, `ResetAlwaysPolicy` returns `ReleaseReset` and `startReset` sends `DISCARD ALL` as the proxy's own `Query` message. The connection stays in phase `dpResetting` (counted in use, never lendable) under `timeouts.reset` (1 s).
+Following Nick's Ruling 9 ([Chapter 5](05-classifier.md)), session safety never depends on reading SQL. Whenever a lease ends with status `'I'` and zero unread bytes, `ResetAlwaysPolicy` returns `ReleaseReset` and `startReset` sends `DISCARD ALL` as the proxy's own `Query` message. The connection stays in phase `dpResetting` (counted in use, never lendable) under `timeouts.reset` (1 s).
 
 A dedicated framer (`resetJudge`, capped at 4,096 bytes) in [`internal/proxy/lease.go`](../../internal/proxy/lease.go) verifies the reply:
 
@@ -117,7 +117,7 @@ A dedicated framer (`resetJudge`, capped at 4,096 bytes) in [`internal/proxy/lea
 
 The connection returns to idle **only** after seeing exactly one `CommandComplete` carrying the tag `DISCARD ALL` followed by `ReadyForQuery 'I'`, with zero trailing bytes in the same read. Any error, wrong or duplicate tag, status other than `'I'`, unexpected message, connection drop, or deadline closes the connection (`resets_failed{reason}`) and never lends it. Nothing from a reset reply is ever written to a client, and a connection closed at its reset deadline is deleted from `e.dbs`, so a late reply is ignored.
 
-In config, `lease.reset` accepts only `always` (Chunk 7 adds `on-switch` and `lease.reseed` on the same `ReleasePolicy` seam). There is no config setting to turn the reset off; `TestNoConfigOrCommandFileMentionsThePlantSwitch` enforces that the test-only `proxy.PlantNoReset` switch is unreachable from `internal/config` and `cmd/mini-gateway`.
+In config, `lease.reset` accepts only `always` ([Chapter 7](07-pool.md) adds `on-switch` and `lease.reseed` on the same `ReleasePolicy` seam). There is no config setting to turn the reset off; `TestNoConfigOrCommandFileMentionsThePlantSwitch` enforces that the test-only `proxy.PlantNoReset` switch is unreachable from `internal/config` and `cmd/mini-gateway`.
 
 ### Ablation and canary evidence
 
@@ -175,7 +175,7 @@ Review 1's mutation checks (M1 and M2 in [`REVIEW-1.md`](../../agent_work/chunks
 
 ## Configuration, the binary, and building it
 
-[`internal/config`](../../internal/config) reads JSON using the standard library with a strict token-walking pass (`decode.go`) that rejects unknown keys, wrong-case keys, and duplicate keys with full dotted paths. It then checks every cross-field bound and timeout nesting constraint, failing closed with an error naming the offending key (`TestValidationFailsClosedNamingTheKey` checks 62 invalid cases). All tenant SCRAM verifiers must share one iteration count and one salt length (closing Chunk 4's carried item so unknown-user mock challenges match the table's shape).
+[`internal/config`](../../internal/config) reads JSON using the standard library with a strict token-walking pass (`decode.go`) that rejects unknown keys, wrong-case keys, and duplicate keys with full dotted paths. It then checks every cross-field bound and timeout nesting constraint, failing closed with an error naming the offending key (`TestValidationFailsClosedNamingTheKey` checks 62 invalid cases). All tenant SCRAM verifiers must share one iteration count and one salt length (closing [Chapter 4](04-wire-sessions.md)'s carried item so unknown-user mock challenges match the table's shape).
 
 Building and checking [`cmd/mini-gateway`](../../cmd/mini-gateway/main.go):
 
@@ -206,7 +206,7 @@ config: invalid: client_tls.key_file: open internal/config/testdata/server.key: 
 exit status 2
 
 $ /tmp/mini-gateway -config /tmp/mg-example-off.json -check
-config /tmp/mg-example-off.json is valid; fingerprint 4a827a9f43a1174e
+config /tmp/mg-example-off.json is valid; fingerprint a30e7ea3a498b267
 ```
 
 ---
@@ -217,7 +217,7 @@ config /tmp/mg-example-off.json is valid; fingerprint 4a827a9f43a1174e
 
 [`test/e2e`](../../test/e2e) runs 21 named tier S scenarios: `e2e-results`, `e2e-fragment`, `e2e-tx-integrity`, `e2e-reject-list`, `e2e-session-state`, `e2e-client-vanish`, five `e2e-kill-*` database-loss points, `e2e-slow-reader`, `e2e-queue-full`, `e2e-silent-db-startup`, `e2e-silent-db-query`, and six `e2e-reset-*` reset-reply tamper scenarios (injected by [`tamper.go`](../../test/e2e/tamper.go) so the frozen `fakepg` stays untouched). Every seed runs twice to verify bit-identical trace/state digests and byte-identical CSV files, checks the CSV round trip, and runs DuckDB SQL conservation and fault-count assertions under `test/analysis/e2e-*/`.
 
-`make chaos` (now live — its not-built marker was deleted in this chunk) runs `scripts/chaos.sh` concisely, one line per scenario:
+`make chaos` (now live — its not-built marker was deleted in this chapter) runs `scripts/chaos.sh` concisely, one line per scenario:
 
 ```sh
 $ CHAOS_SEEDS=3 CHAOS_TIER_R=0 RUN_DIR=/tmp/c06-prose-chaos scripts/chaos.sh

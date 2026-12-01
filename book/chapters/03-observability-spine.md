@@ -1,10 +1,10 @@
 # 3. Numbers without a framework: snapshots, a collector, exporters
 
-Chapters 1 and 2 built a repeatable simulated world—an event loop, simulated TCP byte streams, a fake Postgres 17 server, and multi-tenant clients—and proved its direct-to-database baselines by reading internal Go structs inside the test process.
+[Chapter 1](01-simulator-kernel.md) and [Chapter 2](02-simulated-world.md) built a repeatable simulated world—an event loop, simulated TCP byte streams, a fake Postgres 17 server, and multi-tenant clients—and proved its direct-to-database baselines by reading internal Go structs inside the test process.
 
 Before any proxy code lands, `mini-gateway` builds its **observability spine**: the path from a component's internal counters and histograms to outputs a person, a scraper, or an automated test can read. Building it up front means every later proxy component (wire sessions, classifier, pool, admission queues, coalescer, retry policy) plugs into one fixed contract on arrival. It also builds the project's external testing path: flushing snapshots to CSV files on disk and checking invariants over those files with SQL in DuckDB, without running a Prometheus server or OpenTelemetry Collector.
 
-This chapter covers Chunk 3:
+This chapter covers:
 
 - the collector, metric registry, instance snapshots, cross-instance merge, three-state health table, and `obs.detail` recording gate in [`internal/obs`](../../internal/obs),
 - the snapshot mappings for the four simulator components in [`internal/obs/simsrc`](../../internal/obs/simsrc),
@@ -20,7 +20,7 @@ This chapter covers Chunk 3:
 
 Most Go services import the Prometheus client library or an OpenTelemetry SDK directly into every package that wants a counter. `mini-gateway` turns that down for four reasons ([section 7.1 of the plan](../../PLAN.md#71-three-layers-one-direction-of-dependency)):
 
-1. **One raw export, one direction of dependency.** Every component keeps its counters, gauges, and integer histograms as plain integers and returns a plain value struct from `Snapshot()`. No component knows that CSV, JSON, Prometheus, DuckDB, or OpenTelemetry exists. Adding a new exporter—such as the hand-written OTLP/HTTP push exporter planned for Chunk 15—touches zero component files.
+1. **One raw export, one direction of dependency.** Every component keeps its counters, gauges, and integer histograms as plain integers and returns a plain value struct from `Snapshot()`. No component knows that CSV, JSON, Prometheus, DuckDB, or OpenTelemetry exists. Adding a new exporter—such as the hand-written OTLP/HTTP push exporter in [Chapter 15](15-otlp-exporter.md)—touches zero component files.
 2. **Zero telemetry dependencies in `go.mod`.** The repository allows only one third-party module (`github.com/jackc/pgx/v5`, restricted to `pgproto3` in the wire layer, fake Postgres, and test client). Everything in `internal/obs/...` is Go standard library.
 3. **Deterministic simulation.** A Prometheus client registry holds locks, maps, and floating-point counters. Inside `mini-gateway`'s simulator, the collector package [`internal/obs`](../../internal/obs) stays in [`tools/lint-rules/det-packages.txt`](../../tools/lint-rules/det-packages.txt): no floats, no locks, no wall clock, no goroutines, and no map-order output.
 4. **Control state stays separate from telemetry.** Admission control and adaptive concurrency limits read queue depth and in-flight counts directly in place. Snapshots are copies for observers, never inputs to a hot-path decision.
@@ -32,7 +32,7 @@ components        Snapshot()  — plain structs: integer counters, gauges, fixed
 collector         internal/obs: validates against the registry, sorts, keeps last copy
     │             fans out through one small interface (obs.Adapter)
     ▼
-adapters          jsonstats │ logline │ promtext │ csvflush  (OTLP/HTTP push in Chunk 15)
+adapters          jsonstats │ logline │ promtext │ csvflush  (OTLP/HTTP push in Chapter 15)
                                                       │
                                                       ▼
                                          files  ←  DuckDB (scripts/csv-assert.sh)
@@ -43,8 +43,8 @@ This boundary is enforced mechanically, not just by convention. Two `deny` rules
 Three other design choices follow from that boundary:
 
 - **CSV files plus DuckDB instead of a live Prometheus in tests.** Running Prometheus inside scenario tests would add scrape-timing jitter, cap per-tenant labels at 32, interpolate latency quantiles over 16 coarse buckets, and make cross-run comparisons awkward. Flushing schema-version-1 CSV files instead gives exact integer counters, unbounded per-tenant rows, full-resolution histogram buckets, byte-identical replay on Tier S (the deterministic simulator), and real SQL joins across runs and arms. DuckDB is invoked only as an external CLI tool by [`scripts/csv-assert.sh`](../../scripts/csv-assert.sh); Go code never imports or links it.
-- **Mappings outside `internal/sim/`.** The simulator API was frozen at the end of Chunk 2 (`freeze-sim`), and `fakepg` and `workload` already import `internal/obs` for `Gauge` and `Histogram`. Putting the four simulator mappings (`sim`, `simnet`, `fakepg`, `workload`) in [`internal/obs/simsrc`](../../internal/obs/simsrc/simsrc.go) avoids circular imports and leaves `internal/sim/...` untouched. Future proxy components will place their `MetricDesc` list and `MapX` function next to their own `Snapshot()`, importing only `internal/obs`.
-- **Single-threaded collector, copy-on-read.** Following [decision D12](../../PLAN.md#3-design-decisions-this-plan-makes) ("health and stats never touch the data path"), `Collector.Publish()` is driven on its interval by the owner—the scenario harness now, and the proxy engine in Chunk 6. Readers call `Collector.Last()` to get a deep copy of the last published snapshot without calling into any component. Because `internal/obs` holds no locks, the shell in Chunk 6 will hand that copy to the admin HTTP listener.
+- **Mappings outside `internal/sim/`.** The simulator API was frozen at the end of [Chapter 2](02-simulated-world.md) (`freeze-sim`), and `fakepg` and `workload` already import `internal/obs` for `Gauge` and `Histogram`. Putting the four simulator mappings (`sim`, `simnet`, `fakepg`, `workload`) in [`internal/obs/simsrc`](../../internal/obs/simsrc/simsrc.go) avoids circular imports and leaves `internal/sim/...` untouched. Later proxy components follow the same pattern, placing their `MetricDesc` lists and mapping functions in sibling `internal/obs/*src` packages (starting with `wiresrc` in [Chapter 4](04-wire-sessions.md)).
+- **Single-threaded collector, copy-on-read.** Following [decision D12](../../PLAN.md#3-design-decisions-this-plan-makes) ("health and stats never touch the data path"), `Collector.Publish()` is driven on its interval by the owner—the scenario harness here, and the proxy engine in [Chapter 6](06-walking-skeleton.md). Readers call `Collector.Last()` to get a deep copy of the last published snapshot without calling into any component. Because `internal/obs` holds no locks, the shell in Chapter 6 hands that copy to the admin HTTP listener.
 
 ---
 
@@ -97,7 +97,7 @@ Adapter errors never propagate out of `Publish()`. Instead, each failure increme
 
 - **`obs.detail` gate ([`internal/obs/detail.go`](../../internal/obs/detail.go)):** On the recording side, `obs.DetailHistogram` holds a `*Histogram` pointer. When `detail` is false, that pointer is `nil`, occupying 0 bytes and reducing `Record(v)` to a single nil check. On the collection side, `Emitter` drops histograms and their clamp counters when `Config.Detail` is false, while still running declaration checks so invalid calls fail. In that same detail-off case it also clears `Labels.Tenant` so `combinePoints` folds per-tenant scalars into the empty tenant using each metric's merge rule.
 - **Cross-instance merge ([`internal/obs/merge.go`](../../internal/obs/merge.go)):** `obs.Merge(reg, instance, snaps...)` combines snapshots from multiple proxy instances. `Seq` takes the maximum, differing `Build` or `ConfigFingerprint` values become `"mixed"`, counters and additive gauges sum, high-water marks take `max`, and histograms merge bucket by bucket via `MergeBuckets`. When `reg` is non-empty, every point and histogram—including singletons—is checked against `reg` first (`ErrUndeclared`, `ErrMergeKind`). Signed 64-bit sums check for overflow and return `ErrMergeOverflow` rather than wrapping silently.
-- **Three-state health ([`internal/obs/health.go`](../../internal/obs/health.go)):** `obs.HealthTable` evaluates named rules (`Rule{Name, Check(InstanceSnapshot) (State, reason)}`) and takes the worst verdict across `StateOK`, `StateDegraded`, and `StateFailed`. Only `obs.CollectorRule()` exists in Chunk 3. It reports `degraded` before the first publish, or while the latest publish had emit errors (`obs.emit_failing`) or failing adapters (`obs.adapter_failing`), and recovers to `ok` once they clear. It never reports `failed`, because telemetry trouble does not stop the proxy serving. `Collector.Health(table)` evaluates `selfView()`—the last snapshot with `obs` points refreshed from live collector state—so health reflects publish `N` immediately with no one-publish lag. `Health.AppendJSON` hand-escapes strings to match `encoding/json` byte-for-byte without importing `encoding/json` into the determinism-linted `internal/obs` package.
+- **Three-state health ([`internal/obs/health.go`](../../internal/obs/health.go)):** `obs.HealthTable` evaluates named rules (`Rule{Name, Check(InstanceSnapshot) (State, reason)}`) and takes the worst verdict across `StateOK`, `StateDegraded`, and `StateFailed`. Only `obs.CollectorRule()` exists in this chapter. It reports `degraded` before the first publish, or while the latest publish had emit errors (`obs.emit_failing`) or failing adapters (`obs.adapter_failing`), and recovers to `ok` once they clear. It never reports `failed`, because telemetry trouble does not stop the proxy serving. `Collector.Health(table)` evaluates `selfView()`—the last snapshot with `obs` points refreshed from live collector state—so health reflects publish `N` immediately with no one-publish lag. `Health.AppendJSON` hand-escapes strings to match `encoding/json` byte-for-byte without importing `encoding/json` into the determinism-linted `internal/obs` package.
 
 ---
 
@@ -126,20 +126,28 @@ Two details in `csvflush` and `promtext` are worth calling out:
 
 [`internal/obs/simrun`](../../internal/obs/simrun/simrun.go) wraps `world.SimDriver` from outside `internal/sim/`, registers all four simulator sources, and attaches all four adapters. It publishes on the virtual clock every 100 ms using a `MarkBackground` timer (so quiesce checks stay clean), plus at `t = 0` and once more after `Stop`.
 
-Running `TestScenarioFlush` with `RUN_DIR` set writes the five direct baselines for seed 1 and then runs [`scripts/csv-assert.sh`](../../scripts/csv-assert.sh) over them:
+Running `TestScenarioFlush` with `RUN_DIR` set writes the five direct baselines for seed 1. Because root mode (`scripts/csv-assert.sh <root>`) expects runs for every scenario in `test/analysis/`, pass each generated scenario directory with its SQL files explicitly to [`scripts/csv-assert.sh`](../../scripts/csv-assert.sh) to check the five baseline assertions on their own:
 
 ```sh
 $ RUN_DIR=/tmp/c03-runs go test -count=1 -run '^TestScenarioFlush$' ./internal/obs/simrun -seed=1
-ok  	github.com/nickstrad/mini-gateway/internal/obs/simrun	3.482s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/simrun	3.189s
 
-$ scripts/csv-assert.sh /tmp/c03-runs
-NOTE: v1.5.5 (Variegata) d8cdaa33fd; 5 run directories; 4 scenarios with SQL files
+$ (set -e; for s in direct-1000-identical-reads direct-500-connections direct-open-loop-overload direct-reconnect-burst; do
+    scripts/csv-assert.sh "/tmp/c03-runs/$s" test/analysis/"$s"/*.sql
+  done)
+NOTE: v1.5.5 (Variegata) d8cdaa33fd; 1 run directories under /tmp/c03-runs/direct-1000-identical-reads; 1 SQL files
 ok: test/analysis/direct-1000-identical-reads/database-reads.sql over 1 runs
+csv-assert: 1 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
+NOTE: v1.5.5 (Variegata) d8cdaa33fd; 1 run directories under /tmp/c03-runs/direct-500-connections; 2 SQL files
 ok: test/analysis/direct-500-connections/peak-connections.sql over 1 runs
 ok: test/analysis/direct-500-connections/sent-equals-intended.sql over 1 runs
+csv-assert: 2 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
+NOTE: v1.5.5 (Variegata) d8cdaa33fd; 1 run directories under /tmp/c03-runs/direct-open-loop-overload; 1 SQL files
 ok: test/analysis/direct-open-loop-overload/sent-equals-intended.sql over 1 runs
+csv-assert: 1 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
+NOTE: v1.5.5 (Variegata) d8cdaa33fd; 1 run directories under /tmp/c03-runs/direct-reconnect-burst; 1 SQL files
 ok: test/analysis/direct-reconnect-burst/refusals.sql over 1 runs
-csv-assert: 5 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
+csv-assert: 1 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
 ```
 
 Here are real excerpts from `/tmp/c03-runs/direct-500-connections/1/base/`:
@@ -244,18 +252,18 @@ Measured from intended arrival time (`latency`), p50 is 507.5 ms and p99 is 998.
 
 All hot-path recording operations are gated by [`TestRecordingAllocatesNothing`](../../internal/obs/cost_test.go) using `testing.AllocsPerRun(1000, ...)`—requiring strictly 0 allocations for `Counter.Inc`, `Gauge.Add`, `Histogram.Record`, and `DetailHistogram.Record` (detail on and off).
 
-Measured on vm-1 (4 vCPU shared DigitalOcean `DO-Regular`, Go 1.26.8; shared-host timings vary roughly ±30% run to run):
+Measured on a shared 4-vCPU virtual machine (`DO-Regular`, Go 1.26.8; shared-host timings vary by ±30% or more under host load). The middle column is one `500×` run of `go test -run '^$' -bench 'Record|Publish' -benchtime 500x -benchmem ./internal/obs/` and `go test -run '^$' -bench FlushFixture -benchtime 500x -benchmem ./internal/obs/csvflush/`, shown alongside the earlier `2000×` reference range:
 
-| Operation | Builder 2000× run (`NOTES.md`) | Prose 500× run | Memory / allocations |
+| Operation | Reference `2000×` range | Single `500×` run | Memory / allocations (`500×` run) |
 | --- | --- | --- | --- |
-| `obs.Counter.Inc` | ~2 ns | 2.36 ns | 0 allocs (hard gate) |
-| `obs.Histogram.Record` (3,302 buckets) | 20–35 ns | 74.8 ns | 0 allocs (hard gate) |
-| `obs.DetailHistogram.Record` (`detail=false`) | 3–5 ns | 4.02 ns | 0 bytes held, 0 allocs |
-| `obs.DetailHistogram.Record` (`detail=true`) | ~20 ns | 74.0 ns | 26,416 bytes held, 0 allocs |
-| `Collector.Publish`, 1 tenant (`detail=false` / `true`) | 30–60 µs / 30–75 µs | 45.5 µs / 32.6 µs | 10.7 KB (14 allocs) / 12.1 KB (22 allocs) |
-| `Collector.Publish`, 32 tenants (`detail=false` / `true`) | 0.24–0.34 ms / 0.5–1.5 ms | 130.5 µs / 510.3 µs | 41.4 KB (18 allocs) / 171.9 KB (187 allocs) |
-| `Collector.Publish`, 1,000 tenants (`detail=false` / `true`) | 3.6–8.7 ms / 15–30 ms | 2.96 ms / 17.15 ms | 1.33 MB (25 allocs) / 4.54 MB (5,040 allocs) |
-| `csvflush` fixture (79 points + 13 histograms), sync / async caller | ~0.33 ms / ~0.03 ms | 287.7 µs / 16.6 µs | 49.5 KB (121 allocs) / 14.3 KB (20 allocs) |
+| `obs.Counter.Inc` | ~2 ns | 6.47 ns | 0 B, 0 allocs (hard gate) |
+| `obs.Histogram.Record` (3,302 buckets) | 20–35 ns | 20.8 ns | 0 B, 0 allocs (hard gate) |
+| `obs.DetailHistogram.Record` (`detail=false`) | 3–5 ns | 5.79 ns | 0 bytes held, 0 B, 0 allocs |
+| `obs.DetailHistogram.Record` (`detail=true`) | ~20 ns | 100.9 ns | 26,416 bytes held, 0 B, 0 allocs |
+| `Collector.Publish`, 1 tenant (`detail=false` / `true`) | 30–60 µs / 30–75 µs | 188.2 µs / 150.4 µs | 20,416 B (15 allocs) / 21,280 B (23 allocs) |
+| `Collector.Publish`, 32 tenants (`detail=false` / `true`) | 0.24–0.34 ms / 0.5–1.5 ms | 583.8 µs / 3.64 ms | 51,136 B (19 allocs) / 180,082 B (188 allocs) |
+| `Collector.Publish`, 1,000 tenants (`detail=false` / `true`) | 3.6–8.7 ms / 15–30 ms | 12.44 ms / 76.47 ms | 1,337,280 B (26 allocs) / 4,542,195 B (5,041 allocs) |
+| `csvflush` fixture (79 points + 13 histograms), sync / async caller | ~0.33 ms / ~0.03 ms | 1.36 ms / 232.4 µs | 71,517 B (122 allocs) / 23,143 B (30 allocs) |
 
 With `obs.detail` enabled, publish time scales linearly with `tenants × histograms × buckets` because each histogram snapshots its 3,302-bucket array.
 
@@ -263,14 +271,14 @@ With `obs.detail` enabled, publish time scales linearly with `tenants × histogr
 
 ## Testing, generated documentation, and the gate
 
-Chunk 3 adds 4,170 lines of non-test Go (before prose comments; about 3,100 excluding `obstest` conformance/golden helpers, the Prometheus grammar checker/decoder, `simrun`, and `catalog`) and 3,135 lines of test Go across 75 test and benchmark functions:
+This chapter adds 4,170 lines of non-test Go (before prose comments; about 3,100 excluding `obstest` conformance/golden helpers, the Prometheus grammar checker/decoder, `simrun`, and `catalog`) and 3,135 lines of test Go across 75 test and benchmark functions:
 
 - **Reusable adapter conformance (`obstest.Conformance`):** Every adapter passes five checks—`values` (at `Exact`, `Folded`, or `Headline` fidelity), `labels`, `deterministic`, `no-retained-reference` (scribbling the input snapshot after `Export` must not alter output), and `error-counted-not-propagated`. The fixture uses 12 hostile tenant names: quotes, newlines, backslashes, commas, leading spaces, a 160-byte string, Unicode, and `"other"`. `TestConformanceCatchesBrokenAdapters` runs all five checks against one compliant toy adapter and six broken ones to prove each check catches its defect.
 - **Golden files and grammar checks:** All four adapters pin golden outputs under `testdata/` (`-update` to refresh). `promtext` tests 10,000 hostile tenants across `TenantMax` 0 (default 32), 1, 32, and 100 over three publishes while preserving folded totals, tests quiet-tenant eviction, and rejects 20 malformed exposition inputs.
 - **Merge laws:** 300 seeded runs over 1–5 partitioned instances prove `Merge` equals a single instance that saw every event, is associative and commutative, merges high-water marks by `max`, and refuses undeclared metrics, kind/unit mismatches, and `int64` overflow.
 - **Counters must move and generated docs:** [`TestMappingsMoveEveryMetric`](../../internal/obs/simsrc/simsrc_test.go) fills every field of `sim`, `simnet`, `fakepg`, and `workload` snapshots with distinct non-zero values via reflection; it fails if any declared metric fails to move or any field is silently dropped. [`TestEveryDeclaredMetricIsEmittedAndEveryEmittedOneDocumented`](../../internal/obs/simrun/registry_test.go) verifies that all 115 declared metrics are emitted across the five baseline runs and documented in [`docs/csv-schema.md`](../../docs/csv-schema.md) (53 stay 0 in the clean baselines: fault, cancel, drop, and in-flight gauges). [`scripts/gen-docs.sh --check`](../../scripts/gen-docs.sh) (Gate G8) regenerates `docs/csv-schema.md` through `internal/obs/catalog`'s package test—avoiding any `main` package inside `internal/obs/...`—and diffs it against the committed file.
 - **Planted-bug canaries and fail-closed self-tests:** Test-only switches `PlantDropLastBucket` and `PlantStaleValue` prove `csvflush.RoundTrip` catches dropped bucket rows and stale metric values on both the fixture and `direct-open-loop-overload`. `TestCSVAssertFailsClosed` and `TestCSVAssertChecksEveryRunAndEveryField` prove `scripts/csv-assert.sh` fails closed on planted wrong numbers, missing metrics, empty runs in a multi-run root, duplicate `run_id`s, empty numeric cells, missing `run.csv`, unknown schema versions/headers, bad SQL, missing roots, and wrong or absent DuckDB binaries.
-- **Gate checks:** The chunk's gate extra ([`agent_work/chunks/c03-obs-spine/gate/extra.sh`](../../agent_work/chunks/c03-obs-spine/gate/extra.sh)) runs DuckDB e2e and self-tests with `MG_REQUIRE_DUCKDB=1` (skip = failure) alongside both planted-bug canaries. It also runs all five baselines in two separate OS processes to confirm `diff -r` across all 15 CSV files is empty, and runs async `csvflush` tests ten times under `-race`. Across the full gate (`G0`–`G10`), all 22 packages, 3,410 sweep seed runs, 7 fuzz targets (20 s each), tier R against Postgres 17.11, G7 DuckDB assertions over 10 sweep run directories, G8 doc generation, and G9 site build passed.
+- **Gate checks:** This chapter's gate extra ([`agent_work/chunks/c03-obs-spine/gate/extra.sh`](../../agent_work/chunks/c03-obs-spine/gate/extra.sh)) runs DuckDB e2e and self-tests with `MG_REQUIRE_DUCKDB=1` (skip = failure) alongside both planted-bug canaries. It also runs all five baselines in two separate OS processes to confirm `diff -r` across all 15 CSV files is empty, and runs async `csvflush` tests ten times under `-race`. Across the full gate (`G0`–`G10`), all 22 packages, 3,410 sweep seed runs, 7 fuzz targets (20 s each), tier R against Postgres 17.11, G7 DuckDB assertions over 10 sweep run directories, G8 doc generation, and G9 site build passed.
 
 ---
 

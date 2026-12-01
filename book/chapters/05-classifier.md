@@ -1,15 +1,15 @@
 # 5. What the proxy says and what it will not guess: the error contract, a courtesy list, and a safe shape for sharing
 
-Chapters 1 through 4 built a deterministic simulator, a fake Postgres 17 server, an observability spine, and sans-I/O wire session state machines. None of them looks inside a client's SQL `Query` message or defines what the proxy answers when it refuses or loses a request.
+[Chapters 1](01-simulator-kernel.md), [2](02-simulated-world.md), [3](03-observability-spine.md), and [4](04-wire-sessions.md) built a deterministic simulator, a fake Postgres 17 server, an observability spine, and sans-I/O wire session state machines. None of them looks inside a client's SQL `Query` message or defines what the proxy answers when it refuses or loses a request.
 
-Chunk 5 adds that boundary across four places:
+This chapter adds that boundary across four places:
 
-- [`internal/work`](../../internal/work/work.go): a small, standard-library-only vocabulary (`Unit`, `Class`, `RejectReason`, `ShareKey`, `Outcome`, `Refusal`) so the future pool, admission queues, coalescer, and retry cores never import Postgres wire types.
+- [`internal/work`](../../internal/work/work.go): a small, standard-library-only vocabulary (`Unit`, `Class`, `RejectReason`, `ShareKey`, `Outcome`, `Refusal`) so the pool, admission queues, coalescer, and retry cores never import Postgres wire types.
 - [`internal/pgwire`](../../internal/pgwire): the 20-row error contract ([`errors.go`](../../internal/pgwire/errors.go)), wire reply builders and the extended-protocol discard-until-`Sync` machine ([`reply.go`](../../internal/pgwire/reply.go)), the SQL lexer and courtesy reject classifier ([`lex.go`](../../internal/pgwire/lex.go), [`classify.go`](../../internal/pgwire/classify.go), [`rejectlist.go`](../../internal/pgwire/rejectlist.go)), and an independent safe-shape recogniser ([`share.go`](../../internal/pgwire/share.go)). Three code-generated reference documents come with them: [`docs/error-contract.md`](../../docs/error-contract.md), [`docs/reject-list.md`](../../docs/reject-list.md), and [`docs/safe-shape.md`](../../docs/safe-shape.md).
-- [`internal/pgwire/pgwiretest/clsworld`](../../internal/pgwire/pgwiretest/clsworld/clsworld.go): a simulated reject-list gateway and two scenarios (`classifier-reject-list` and `classifier-reject-only`) built on Chunk 4's framer.
+- [`internal/pgwire/pgwiretest/clsworld`](../../internal/pgwire/pgwiretest/clsworld/clsworld.go): a simulated reject-list gateway and two scenarios (`classifier-reject-list` and `classifier-reject-only`) built on Chapter 4's framer.
 - [`internal/obs/clssrc`](../../internal/obs/clssrc/clssrc.go) and [`internal/obs/simrun/classifier.go`](../../internal/obs/simrun/classifier.go): 15 counters under component `classifier`, flushed to CSV and checked by three DuckDB SQL assertions under `test/analysis/classifier-*/`.
 
-This chunk has an unusual history: it was built once, failed its second review, was parked while its premise was tested on real Postgres 17, and was then reworked under a new rule. Telling that story honestly explains why the code is shaped the way it is.
+This chapter has an unusual history: it was built once, failed its second review, was parked while its premise was tested on real Postgres 17, and was then reworked under a new rule. Telling that story honestly explains why the code is shaped the way it is.
 
 ---
 
@@ -18,13 +18,13 @@ This chunk has an unusual history: it was built once, failed its second review, 
 Under **transaction pooling**, the proxy lends a database connection to a client for a single transaction and returns it to the pool when Postgres reports idle status `'I'`. Two things go wrong if the proxy is careless:
 
 1. **Session state crosses tenants.** A client runs `SET search_path = app`, `PREPARE q AS ...`, `LISTEN jobs`, `CREATE TEMP TABLE`, or `SELECT pg_advisory_lock(1)`, and the next tenant to borrow that backend connection inherits the state.
-2. **Unsafe reads are shared or retried.** The proxy may let identical in-flight reads share one database round trip (**coalescing**, planned for Chunk 11). It may also tell a client after a lost connection that retrying is safe (`08006` rather than `08007`). If it does either for a statement that writes or depends on the current clock, that statement would corrupt data or return stale answers.
+2. **Unsafe reads are shared or retried.** The proxy may let identical in-flight reads share one database round trip (**coalescing**, covered in [Chapter 11](11-coalescer.md)). It may also tell a client after a lost connection that retrying is safe (`08006` rather than `08007`). If it does either for a statement that writes or depends on the current clock, that statement would corrupt data or return stale answers.
 
-The first build of Chunk 5 (`work/c05-classifier`, parked under `agent_work/chunks/c05-classifier/parked/`) tried to solve both problems by reading SQL text with a hand-written lexer: reject every SQL form that changes session state, and prove from tokens whether a statement was read-only and coalescable.
+The first build of Chapter 5 (`work/c05-classifier`, parked under `agent_work/chunks/c05-classifier/parked/`) tried to solve both problems by reading SQL text with a hand-written lexer: reject every SQL form that changes session state, and prove from tokens whether a statement was read-only and coalescable.
 
 Three rounds of building, reviewing, and attacking exposed **11 holes** in that approach ([`SCOPE-ASSESSMENT.md`](../../agent_work/chunks/c05-classifier/SCOPE-ASSESSMENT.md)): 3 during the build (`SET local.x`, `UPDATE pg_settings`, `SET LOCAL standard_conforming_strings`), 6 in Review 1 and Attack 1 (schema-qualified keyword calls like `public.select()`, attribute-notation calls like `t.evil_write`, `search_path` strings naming `pg_temp`, quoted `EXPLAIN ("analyze")`, `'now'::timestamp`, and Postgres's trailing-sign operator splitting), and 2 more in Review 2 (single-quoted strings continued across a newline—which let an escape string hide a `SET` from the lexer—and temporal range/array casts). The hole count per round was not falling to zero. A survey of 19 existing proxies and databases ([`CANVAS.md`](../../agent_work/chunks/c05-classifier/CANVAS.md)) found the same pattern: even projects embedding Postgres's real C parser (`libpg_query`) still had list holes, because a function or view can change session state without naming the change in query text.
 
-Chunk 5 was parked. An options memo ([`OPTIONS.md`](../../agent_work/chunks/c05-classifier/OPTIONS.md)) evaluated mechanisms that take SQL reading out of the trust base, and a three-stage lease experiment on real Postgres 17 ([`lease-exp/REPORT.md`](../../agent_work/chunks/c05-classifier/lease-exp/REPORT.md)) measured them:
+Chapter 5 was parked. An options memo ([`OPTIONS.md`](../../agent_work/chunks/c05-classifier/OPTIONS.md)) evaluated mechanisms that take SQL reading out of the trust base, and a three-stage lease experiment on real Postgres 17 ([`lease-exp/REPORT.md`](../../agent_work/chunks/c05-classifier/lease-exp/REPORT.md)) measured them:
 
 | Release policy on real Postgres 17 | Session state crossing tenants (column checks) | Secrets read back across tenants | Idle cost per action | Goodput at 80% load (5 ms leases) | Goodput at 80% load (0.5 ms leases, sim) | Wait p99 vs baseline (real / sim) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -35,9 +35,9 @@ Chunk 5 was parked. An options memo ([`OPTIONS.md`](../../agent_work/chunks/c05-
 
 On that evidence, Nick issued [Ruling 9](../../PLAN.md#18-nicks-rulings-the-decision-record) ([decision D8](../../PLAN.md#3-design-decisions-this-plan-makes)):
 
-- **Session safety never depends on reading SQL.** The proxy will send `DISCARD ALL` (Postgres's own session-reset command) after every lease, with `lease.reset: on-switch` and `lease.reseed: on` as config options on the same code point.
+- **Session safety never depends on reading SQL.** The proxy sends `DISCARD ALL` (Postgres's own session-reset command) after every lease, with `lease.reset: on-switch` and `lease.reseed: on` as config options on the same code point.
 - **Alternatives turned down:** the conditional "known clean" reset (it puts SQL reading back into the trust base), close-on-tenant-switch (5.4–9.7× p99 wait on real Postgres), privilege-revocation deny-lists (they miss unrevoked functions and `nextval`/`lastval`), and embedding `libpg_query` (adds cgo/WASM and still cannot see catalog side effects).
-- **Important boundary:** **the `DISCARD ALL` reset itself is not built in Chunk 5.** It lands in Chunk 6 (the walking skeleton) and Chunk 7 (the pool).
+- **Important boundary:** **the `DISCARD ALL` reset itself is not built in this chapter.** It is built in [Chapter 6](06-walking-skeleton.md) (the walking skeleton) and extended in [Chapter 7](07-pool.md) (the pool).
 
 What Ruling 9 changed here is the classifier's design rule: **a reading mistake may cost speed or a courtesy error, never correctness.**
 
@@ -48,7 +48,7 @@ What Ruling 9 changed here is the classifier's design rule: **a reading mistake 
 
 ---
 
-## Inside the reworked Chunk 5
+## Inside the reworked Chapter 5
 
 ```text
 Query text (raw bytes), tenant, inTx
@@ -70,8 +70,8 @@ Query text (raw bytes), tenant, inTx
 
 - `Class` (`ClassReject`, `ClassStartLease`, `ClassContinueLease`; `ClassAnswerLocally` is reserved and never produced in v1) and `Reason` (16 `RejectReason` labels from `session-set` to `extended-protocol`).
 - `SafeRead` (`ShareFits(text)`), reported on every message regardless of transaction state or rejection. This single boolean is what the error contract means by "a statement that fits the safe shape" (`08006` vs `08007`).
-- `Shareable` (`SafeRead && !inTx && Class != ClassReject`), which Chunk 11's `coalesce: auto` mode will share.
-- `Hinted` (exact leading bytes `/* mg:share */`). Because `/` and `*` are outside the safe-shape alphabet, a hinted text is never `SafeRead` or `Shareable`. In `coalesce: hinted` mode, Chunk 11 shares on the client's explicit mark.
+- `Shareable` (`SafeRead && !inTx && Class != ClassReject`), which [Chapter 11](11-coalescer.md)'s `coalesce: auto` mode shares.
+- `Hinted` (exact leading bytes `/* mg:share */`). Because `/` and `*` are outside the safe-shape alphabet, a hinted text is never `SafeRead` or `Shareable`. In `coalesce: hinted` mode, Chapter 11 shares on the client's explicit mark.
 - `Key` and `HasKey`: present when `!inTx && Class != ClassReject && (Shareable || Hinted)`. `Key.Text` is a fresh `bytes.Clone` of the raw query bytes (so the framer can reuse its buffer), and `Key.Tenant` is filled only under `work.ScopeTenant`.
 - `Opaque` (the lexer saw a `TokenBad`) and `Statements` (non-empty statements split on `;`).
 
@@ -84,7 +84,7 @@ Every refusal or failure the proxy produces itself is an ordinary Postgres `Erro
 - Post-forward connection loss splits cleanly on `SafeRead`: `08006` (`lost-after-read`, safe to retry) when `SafeRead` was true outside a transaction, and `08007` (`lost-after-write`, transaction resolution unknown) for everything else.
 - `FATAL` rows (`lost-in-transaction`, `idle-in-transaction`, `tls-required`, `startup-parameter`, `auth-failed`, `too-many-clients`, `protocol-violation`) emit no `ReadyForQuery` and close the connection. `tls-handshake` and `partial-reply` close without writing any message, and `pass-through` accounts for Postgres's own error relayed unchanged.
 
-[`ReplyBuilder.Build`](../../internal/pgwire/reply.go) encodes messages with Chunk 4's local framing helpers (`beginMessage`, `appendCString`, `finishMessage`, `AppendReadyForQuery`) rather than `pgproto3` because `internal/pgwire` is determinism-checked. Refused calls—an out-of-range row ID, a status byte other than `'I'`, `'T'`, or `'E'`, or `ErrRowPassThrough`—leave `dst` untouched and increment only `Failed`:
+[`ReplyBuilder.Build`](../../internal/pgwire/reply.go) encodes messages with [Chapter 4](04-wire-sessions.md)'s local framing helpers (`beginMessage`, `appendCString`, `finishMessage`, `AppendReadyForQuery`) rather than `pgproto3` because `internal/pgwire` is determinism-checked. Refused calls—an out-of-range row ID, a status byte other than `'I'`, `'T'`, or `'E'`, or `ErrRowPassThrough`—leave `dst` untouched and increment only `Failed`:
 
 ```go
 func (b *ReplyBuilder) Build(dst []byte, id ErrRowID, status byte) ([]byte, ReplyAction, error) {
@@ -148,21 +148,22 @@ Three notable invariants live in the lexer and classifier:
 
 [`internal/obs/clssrc`](../../internal/obs/clssrc/clssrc.go) maps `ClassifierSnapshot`, `ReplySnapshot`, and `SyncDiscardSnapshot` into **15 counters** under component `classifier`: `statements` (headline), `statements_by_class{outcome}`, `rejects{reason}`, `opaque`, `safe_read`, `shareable`, `hinted`, `share_keys`, `sql_statements`, `replies{reason}`, `replies_built`, `reply_failures`, `extended_refused`, `extended_discarded`, and `extended_synced`. They are registered in [`internal/obs/catalog`](../../internal/obs/catalog/catalog.go) and regenerated into [`docs/csv-schema.md`](../../docs/csv-schema.md). Every enum slot is emitted even when zero, and `replies_built` avoids colliding with the Prometheus name of `replies`.
 
-[`simrun.Classifier`](../../internal/obs/simrun/classifier.go) drives the two `clsworld` scenarios (`classifier-reject-list` and `classifier-reject-only`) through all four adapters, flushing at `t = 0`, every 100 ms virtual, and at run end. Three DuckDB SQL files (`test/analysis/classifier-reject-only/rejects-equal-sent.sql`, `fakepg-statements-zero.sql`, and `test/analysis/classifier-reject-list/forwarded-equal-started.sql`) check the flushed CSV files: every sent query was classified, every reject-only query was refused locally, and `fakepg.statements_started` stays 0 on reject-only runs. Flushing all 26 baseline, wire, and classifier scenarios on seed 1 validates all 65 SQL assertion files in DuckDB `1.5.5`:
+[`simrun.Classifier`](../../internal/obs/simrun/classifier.go) drives the two `clsworld` scenarios (`classifier-reject-list` and `classifier-reject-only`) through all four adapters, flushing at `t = 0`, every 100 ms virtual, and at run end. Three DuckDB SQL files (`test/analysis/classifier-reject-only/rejects-equal-sent.sql`, `fakepg-statements-zero.sql`, and `test/analysis/classifier-reject-list/forwarded-equal-started.sql`) check the flushed CSV files: every sent query was classified, every reject-only query was refused locally, and `fakepg.statements_started` stays 0 on reject-only runs. Flushing all 26 baseline, wire, and classifier scenarios on seed 1 writes runs covering 65 SQL files in DuckDB `1.5.5`; passing the two classifier scenario directories and their SQL globs explicitly checks all three classifier assertions on their own:
 
 ```sh
 $ RUN_DIR=/tmp/c05-all-runs go test -count=1 -run '^(TestScenarioFlush|TestScenarioWireFlush|TestScenarioClassifierFlush)$' ./internal/obs/simrun -seed=1
-ok  	github.com/nickstrad/mini-gateway/internal/obs/simrun	14.248s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/simrun	7.017s
 
-$ scripts/csv-assert.sh /tmp/c05-all-runs | head -n 5
-NOTE: v1.5.5 (Variegata) d8cdaa33fd; 26 run directories; 25 scenarios with SQL files
+$ scripts/csv-assert.sh /tmp/c05-all-runs/classifier-reject-list test/analysis/classifier-reject-list/*.sql
+NOTE: v1.5.5 (Variegata) d8cdaa33fd; 1 run directories under /tmp/c05-all-runs/classifier-reject-list; 1 SQL files
 ok: test/analysis/classifier-reject-list/forwarded-equal-started.sql over 1 runs
+csv-assert: 1 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
+
+$ scripts/csv-assert.sh /tmp/c05-all-runs/classifier-reject-only test/analysis/classifier-reject-only/*.sql
+NOTE: v1.5.5 (Variegata) d8cdaa33fd; 1 run directories under /tmp/c05-all-runs/classifier-reject-only; 2 SQL files
 ok: test/analysis/classifier-reject-only/fakepg-statements-zero.sql over 1 runs
 ok: test/analysis/classifier-reject-only/rejects-equal-sent.sql over 1 runs
-ok: test/analysis/direct-1000-identical-reads/database-reads.sql over 1 runs
-
-$ scripts/csv-assert.sh /tmp/c05-all-runs | tail -n 1
-csv-assert: 65 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
+csv-assert: 2 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
 ```
 
 ---
