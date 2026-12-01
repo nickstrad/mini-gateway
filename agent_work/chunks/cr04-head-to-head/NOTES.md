@@ -58,9 +58,14 @@ run this cost one rule shed (104 to 103) and moved which requests waited longest
 - Doing it only in `LeaseEnd` does not restore it (still 177.21 / 209.72 / 103).
 - Doing it only in `LeaseStart` restores it.
 
-`LeaseEnd`'s inspection is harmless in practice. At a lease end the heads have not changed
-since their last inspection, and the planted test below agrees. It gets the same treatment
-anyway, so that lease accounting never inspects the rule.
+`LeaseEnd`'s inspection does not move this table, but it is not harmless in general
+(corrected in the repair round; review 1 finding 1). A pop exposes a new head without
+inspecting it, and `Engine.release` reports `LeaseEnd` before `startReset`, so a lease end
+can fall at an instant that is neither a deadline nor a pop. Inspecting there clears
+`ControlLaw.FirstAbove` early. The repaired sampling test catches it: with only `LeaseEnd`
+back on `advance` it fails (`leases, control-law lifo 2 seed 10: next deadline without
+leases 114000000, with leases 15500000`). Both lease reports get the same treatment, so
+lease accounting never inspects the rule.
 
 ## Why a regression and not an intended consequence
 
@@ -92,14 +97,19 @@ effect of lease accounting.
   `now`. `advance(now)` is now `stepDue(now)` followed by `step(now)`, so it behaves
   exactly as before for `Push`, `Pop`, `Sweep` and `SetLimit`.
 - `internal/admission/fair.go`: `LeaseStart` and `LeaseEnd` call `stepDue(now)` instead of
-  `advance(now)`. Time at share and saturated time are still split at every due deadline
-  (`TestTimeAtShareChangesAtTheInstantASweepEmptiesAQueue` and the reference-model property
-  test pass).
-- Not changed: `SetLimit` (chunk 10) still calls `advance`. When the adaptive limit moves,
-  it can inspect heads at a non-queue instant too. The table's runs use a static limit, so
-  this does not affect them, and `TestScenarioLimitReRunAdmissionHeadToHead` checks
-  claims, not the table. Left as is to keep this change to the question asked. It is the
-  same kind of coupling, so it is listed for whoever owns chunk 10.
+  `advance(now)`. Time at share and saturated time are still split at every due deadline:
+  `TestLeaseEndStepsAnUnsweptDeadlineAtItsOwnInstant` and
+  `TestLeaseStartStepsAnUnsweptDeadlineAtItsOwnInstant` (`lease_deadline_test.go`) report a
+  lease at 300 ms across an unswept 100 ms shed deadline and require the shed at 100 ms and
+  `AtShare == 100ms`. `TestUnpopIsRefusedOnceTheLeaseHasStarted` holds that `stepDue` still
+  clears the undo slot.
+- Repair round (review 1 finding 2): `Queues.applyLimit` (`limit.go`; behind `LimitSent`,
+  `LimitSample`, `LimitTimeout`, `LimitConnectionLost`, `LimitIgnore`) and `Queues.SetLimit`
+  (`fair.go`) also call `stepDue(now)` instead of `advance(now)`. The first fix missed
+  `applyLimit`: the engine calls `LimitSent` right after `Pop` while lending, so with the
+  adaptive limit on (always, in the binary: `internal/config/limit.go`) every pop still
+  inspected the new head, and the CR-4 regression stayed live in every real-binary run.
+  After this change no limit or lease report inspects the queue rule.
 
 ### The test that holds it
 
@@ -107,21 +117,38 @@ effect of lease accounting.
 `TestLeaseAccountingNeverChangesWhatTheQueueRuleSheds`:
 - It drives two queues with the same single-tenant workload. Pushes arrive at random
   gaps. Four connections serve each lease for 10 ms and then spend 2 ms resetting before
-  they can be lent again, so lease ends do not coincide with pops. Every deadline is
-  swept as a timer.
+  they can be lent again, so lease ends do not coincide with pops. Each queue is swept
+  only when its own `Next()` deadline is due, as `Engine.admT` does (repair round: the
+  first version swept both queues at every event, lease ends included, which hid a
+  `LeaseEnd` revert).
 - One queue has no dispatcher and no lease reports. The other has the fair dispatcher,
   with `LeaseStart` after every pop and `LeaseEnd` at every lease end.
 - After every event, the two queues must agree on pops, sheds (in order) and the next
   deadline, and at the end on shed counts.
 - It covers 60 seeds x {FIFO, timeout, control law} x {LIFO off, adaptive}, and requires
   the timeout and control-law rules to shed at least once (counters must move).
+- Two companions use the same harness (repair round):
+  `TestLimitReportsNeverChangeWhatTheQueueRuleSheds` attaches an adaptive limit with
+  floor = ceiling = 4 (so the dispatcher's choices cannot change), calls `LimitSent` after
+  every `LeaseStart` and, before every `LeaseEnd`, one of `LimitTimeout`,
+  `LimitConnectionLost`, `LimitIgnore` or `LimitSample` (under and over the threshold),
+  and requires every signal kind to be seen; `TestSetLimitNeverChangesWhatTheQueueRuleSheds`
+  calls `SetLimit(now, 4)` before every `LeaseEnd`.
 
 Planted check:
 - With `LeaseStart` back on `advance`, the test fails:
   `control-law lifo 2 seed 3: next deadline without leases 111500000, with leases 16000000`,
   followed by the last events.
-- With only `LeaseEnd` back on `advance` it passes, matching the table bisection above.
-- With the fix it passes in about 3 s.
+- With only `LeaseEnd` back on `advance` it fails (repair round; the first version passed
+  here because of its per-event sweep): `leases, control-law lifo 2 seed 10: next deadline
+  without leases 114000000, with leases 15500000`. The table does not move with this plant
+  alone (bisection above), but the queue's decisions do.
+- With `applyLimit` back on `advance`, `TestLimitReportsNeverChangeWhatTheQueueRuleSheds`
+  fails (`control-law lifo 2 seed 3: next deadline without leases 111500000, with leases
+  16000000`); with `SetLimit` back on `advance`, `TestSetLimitNeverChangesWhatTheQueueRuleSheds`
+  fails (`control-law lifo 2 seed 10: ... 114000000, with leases 15500000`). Both were run
+  on the code before the repair fix, which is exactly that revert.
+- With the fix the three tests pass in about 5 s together.
 
 ## What runs the check now
 
@@ -191,8 +218,9 @@ installed, so G3 runs them in every gate. It is not the same disease, so it is n
 - **Write mode:** `admission-head-to-head.sh` has no write mode of its own (`--run` prints
   the table). The generator's write mode uses `--run` into a temporary folder and moves
   the printed table into place. It was not needed here because the table is unchanged.
-- **The fix is minimal:** `advance` keeps its behaviour for every existing caller. Only
-  the two lease reports change.
+- **The fix is minimal:** `advance` keeps its behaviour for `Push`, `Pop` and `Sweep`.
+  The two lease reports, the five limit reports (through `applyLimit`) and `SetLimit`
+  change.
 - **No `docs/knowledge` entry:** the brief forbids editing `docs/` prose. This file and
   the INDEX row record the facts: lease reports step deadlines but do not inspect heads,
   and G8 checks the head-to-head table.
@@ -205,7 +233,10 @@ installed, so G3 runs them in every gate. It is not the same disease, so it is n
 - The test models a single tenant, which is what the table runs. With several tenants,
   lease reports never inspected the rule more than once per head change at the same
   instant, so the property holds there as well. The test does not exercise it.
-- `SetLimit` still inspects heads (see above).
+- The limit-report test holds the adaptive limit fixed (floor = ceiling) so the plain
+  queue stays a valid reference; a moving limit changes which pops happen, so it cannot be
+  compared against a queue with no dispatcher. The property it pins is the sampling, not
+  the limit's own law.
 
 ## Commands run
 
@@ -237,3 +268,79 @@ pre-existing side effect is not related to this change. A first gate run was sto
 2 h tool limit during G7. Its appended files would have made the next run dirty, so I
 restored them with `git checkout` before relaunching, and again after the run. Launch the
 gate detached (`setsid nohup`, with an exit file): a full gate takes about 2 h 10 min here.
+
+## Repair round
+
+Review 1 (`REVIEW-1.md`, FAIL, four findings). No adversarial run exists for this chunk
+(`agent_work/adversarial/cr04-head-to-head/` is absent), so there are no BROKEN attacks to
+answer.
+
+- **Finding 1 (MAJOR), the sampling test hid a `LeaseEnd` revert:** fixed in `e054396`.
+  Reproduced first: with only `LeaseEnd` back on `advance`, the old test passed.
+  `runSamplingPair` now sweeps each queue only when its own `Next()` is due
+  (`sweepDue`). Regression check: `TestLeaseAccountingNeverChangesWhatTheQueueRuleSheds`
+  now fails with either `LeaseStart` or `LeaseEnd` alone back on `advance`. NOTES text
+  about `LeaseEnd` being harmless is corrected above.
+- **Finding 2 (MAJOR), `applyLimit` and `SetLimit` still inspected heads:** fixed in
+  `fbbde36` (both now call `stepDue`). Regression tests in `e054396`:
+  `TestLimitReportsNeverChangeWhatTheQueueRuleSheds` and
+  `TestSetLimitNeverChangesWhatTheQueueRuleSheds`, both seen failing on the code before
+  `fbbde36`. Reproduced the review's Probe B in a scratch copy: with
+  `Limit = {Adaptive: true}` on the head-to-head engine config, the 2.0 control-law row was
+  177.21 / 209.72 / 103 before the fix and 187.7 / 221.25 / 104 (the committed row) after.
+  Note: `e054396` is red on its own (the two new tests fail until `fbbde36`); that is
+  the before-fix evidence, kept as separate commits on purpose.
+- **Finding 3 (MINOR), INDEX row named the wrong plant:** fixed in `52b7899`
+  (`lease-end` to `lease-start`).
+- **Finding 4 (MINOR), no test of lease reports across an unswept deadline:** fixed in
+  `fc77d9d`. `TestLeaseEndStepsAnUnsweptDeadlineAtItsOwnInstant`,
+  `TestLeaseStartStepsAnUnsweptDeadlineAtItsOwnInstant` and
+  `TestUnpopIsRefusedOnceTheLeaseHasStarted` (`lease_deadline_test.go`). These pin
+  existing behaviour, so they pass on the code before; the mutation the review named
+  (`fairAccount` in place of `stepDue`) fails them: in `LeaseStart` alone it fails the
+  LeaseStart test and the Unpop test; in `LeaseEnd` alone it fails the LeaseEnd test.
+
+No claims were narrowed, no finding is disputed, nothing is declined.
+
+## Figures that moved
+
+None moved. Finding 2 changes the real binary (the adaptive limit is always on there), so
+I checked everything the book quotes from chapters 8 to 13:
+
+- `scripts/gen-docs.sh --check`: exit 0. `docs/csv-schema.md`, `docs/timeout-budget.md`,
+  `docs/capacity-table.md`, `docs/fault-matrix.md`, `docs/fleet-guarantees.md` and
+  `test/analysis/admission-head-to-head/head-to-head.md` are all current.
+- Simulator scenarios, run on the tree before the repair (`53e8de5`, exported to a scratch
+  folder) and after it, with `-v`, and the outputs compared with timings and paths
+  stripped and lines sorted (parallel subtests interleave): byte-identical, 254 lines each.
+  - `DST_SEEDS=1 go test -v -run '^TestScenario(Fair|Limit|Admission|Coalesce|Fleet|Retry)' ./test/e2e`
+    (191 subtests; includes every scenario the review's answer 2 lists:
+    `TestScenarioFairNoisyNeighbour`, `...Ablation`, the two `FairNarrowedQuiet...`
+    scenarios, `TestScenarioLimitNoisyNeighbourBackendStall`,
+    `TestScenarioLimitFallsOnTheStallAndRecoversAfterIt`,
+    `TestScenarioLimitAndTheControlLawDoNotFight`,
+    `TestScenarioLimitUnderTheBinaryDefaultsProtectsBOnlyThroughAStallShorterThanTheQueueInterval`,
+    `TestScenarioLimitReRunAdmissionHeadToHead`, `TestScenarioRetry`, plus the chapter 11
+    and 13 scenarios).
+  - `DST_SEEDS=3 ... -run '^TestScenarioLimitAndTheControlLawDoNotFight$'`: identical.
+  - `MG_C11_HEAVY=1 DST_SEEDS=1 ... -run '^TestCoalesceHotKeyNumbers$'`: identical.
+- Not re-run: the chapter 14 live benchmark archives (`b3/full-control-law` is the only
+  arm on the control law) and the tier R tests. They are recorded live runs, not
+  reproduced figures. For the prose seat: the recorded `b3/full-control-law` campaign
+  predates this sampling fix; review 1 (answer 2) argues its `2.899x` verdict cannot move
+  because the quiet tenant's ring never enters dropping. A provenance sentence in chapter
+  14 may be wanted; I did not edit `book/`.
+
+## Repair round commands
+
+```
+export PATH=/usr/local/go/bin:/root/.local/bin:$PATH
+go test -count=1 -timeout 5m -run 'NeverChange' ./internal/admission/          # before fbbde36: the two new tests fail
+go test -count=1 -timeout 5m -run 'Unswept|UnpopIsRefused' ./internal/admission/
+go test -count=1 -timeout 20m ./internal/admission/... ./internal/proxy/... ./internal/obs/...
+scripts/gen-docs.sh --check
+DST_SEEDS=1 go test -v -count=1 -timeout 60m -run '^TestScenario(Fair|Limit|Admission|Coalesce|Fleet|Retry)' ./test/e2e
+go test -count=1 -timeout 60m ./...
+git checkout -- agent_work/adversarial/lease-lab-port/evidence/
+GATE_BASE=23873a6 scripts/gate.sh cr04-head-to-head
+```
