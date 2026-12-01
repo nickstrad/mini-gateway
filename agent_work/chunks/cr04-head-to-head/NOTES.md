@@ -95,7 +95,7 @@ effect of lease accounting.
   did before its final `step(now)`: clear `lastPop.ok`, `LimitAccount(now)`, step each due
   deadline at its own instant with fair accounting before each, and fair-account up to
   `now`. `advance(now)` is now `stepDue(now)` followed by `step(now)`, so it behaves
-  exactly as before for `Push`, `Pop`, `Sweep` and `SetLimit`.
+  exactly as before for `Push`, `Pop` and `Sweep`.
 - `internal/admission/fair.go`: `LeaseStart` and `LeaseEnd` call `stepDue(now)` instead of
   `advance(now)`. Time at share and saturated time are still split at every due deadline:
   `TestLeaseEndStepsAnUnsweptDeadlineAtItsOwnInstant` and

@@ -1,0 +1,8 @@
+ok  	detlint	2.636s
+ok  	detlint/cmd/astdiff	0.066s
+ok  	detlint/cmd/boundlint	0.044s
+ok  	detlint/cmd/importcheck	0.026s
+ok  	detlint/cmd/importlint	0.042s
+ok  	detlint/cmd/nocomments	0.013s
+ok  	detlint/cmd/paniccheck	0.010s
+?   	detlint/internal/report	[no test files]
