@@ -175,3 +175,25 @@ csv-assert: 1 SQL files run, 0 failures; v1.5.5 (Variegata) d8cdaa33fd
 - `MG_TIER_R=1 RUN_DIR=/tmp/opencode/c08-tierr-check go test -timeout 2m -count=1 -v -run '^TestTierRAdmissionOverloadWithPgSleep$' ./test/e2e` and `scripts/csv-assert.sh .../tierr-admission-overload test/analysis/tierr-admission-overload/admission-conservation.sql`
 - `scripts/site.sh /tmp/opencode/mg-site-fix` (built 35 pages, exit 0)
 - `git diff --stat 8e46c72^ HEAD` and `git status --short`
+
+## Chapter 14 provenance run — `b3/full-control-law`
+
+### What changed
+
+- `book/chapters/14-benchmarks-and-trade-offs.md`: added two sentences at the end of `### Headline 3: noisy neighbour and shed attribution (b3)` (not in `## Stated limits`, which is the chapter's final section and was left untouched per the merge-cleanliness rule) recording that the committed `b3/full-control-law` runs predate a correction to when the `control-law` rule inspects the queue head, that the quiet tenant's queue never entered the dropping state in those runs (`0` sheds; `300` of `300` requests succeeded in each of the `12` runs), and that the measured `2.899×` ratio against `fifo` is not affected and the campaign was not re-run.
+- `README.md` and `book/chapters/00-preface.md`: checked with `grep` for `control-law`, `b3`, `2.899`, and `noisy`. The preface has no matches; `README.md` line 48 describes the two selectable queue rules and line 93 summarizes `b3`'s unaffected headline numbers while line 86 points to Chapter 14 for caveats. Neither file was changed.
+
+### Evidence and provenance
+
+- Fault mechanism and impact: `work/cr04-head-to-head:agent_work/chunks/cr04-head-to-head/NOTES.md` and `REVIEW-1.md` (answer 2, `Chunk 14 live benchmarks`).
+- `2.899×` ratio, `12` valid runs, `300` of `300` quiet requests answered (`spread 0`), and `0` quiet sheds (`1,000,000 ppm` flooder shed share, `spread 0`): verified against `book/chapters/14-benchmarks-and-trade-offs.md` lines 104–108 and `agent_work/chunks/c14-bench/evidence/EVIDENCE.csv` lines 97 and 105–107 (`h3.control-law.quiet_p99_ratio`, `h3.full-control-law.flooder_shed_share_ppm`, `h3.full-control-law.quiet_intended`, `h3.full-control-law.quiet_ok`).
+- No claims were narrowed or left out for lack of evidence.
+
+### Commands run
+
+- `git show work/cr04-head-to-head:agent_work/chunks/cr04-head-to-head/NOTES.md | sed -n 1,70p` and `tail -n 30`
+- `git show work/cr04-head-to-head:agent_work/chunks/cr04-head-to-head/REVIEW-1.md | grep -n 'Chunk 14 live benchmarks' -A 12`
+- `grep -n -i 'control-law\|b3\|2\.899\|noisy' README.md book/chapters/00-preface.md`
+- `grep -n 'h3\|b3' agent_work/chunks/c14-bench/evidence/EVIDENCE.csv`
+- `PATH=/usr/local/go/bin:$PATH scripts/site.sh /tmp/opencode/mg-site-ch14` (built 35 pages, exit 0)
+- `git diff --stat HEAD~1 HEAD` and `git status --short`
