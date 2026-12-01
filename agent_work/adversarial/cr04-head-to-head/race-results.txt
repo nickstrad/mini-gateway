@@ -1,0 +1,1 @@
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/cr04-head-to-head	18.665s

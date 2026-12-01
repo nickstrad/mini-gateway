@@ -1,0 +1,87 @@
+{
+  "base": "0a459d781aa8fe4fb0932749838a094ef2b6220c",
+  "command": "PATH=/usr/local/go/bin:$PATH go test -json -count=1 -timeout 120s ./agent_work/adversarial/cr04-head-to-head/...",
+  "package_seconds": 1.874,
+  "attacks": [
+    {
+      "test": "TestAdv_1_ReportsAtDeadlineTie",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "test": "TestAdv_1_ReportsLeapAcrossTenants",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "test": "TestAdv_1_DenseReportsCannotStarveTimer",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "test": "TestAdv_1_ShareIntegralAcrossMovingLimit",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "test": "TestAdv_1_FloorIntegralAcrossRecovery",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "test": "TestAdv_1_SameInstantReportsDoNotDoubleCount",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "test": "TestAdv_2_LeaseStartsDoNotSample",
+      "result": "pass",
+      "seconds": 0.27
+    },
+    {
+      "test": "TestAdv_2_LeaseEndsDoNotSample",
+      "result": "pass",
+      "seconds": 0.27
+    },
+    {
+      "test": "TestAdv_2_SetLimitDoesNotSample",
+      "result": "pass",
+      "seconds": 0.25
+    },
+    {
+      "test": "TestAdv_2_SentAndIgnoredDoNotSample",
+      "result": "pass",
+      "seconds": 0.28
+    },
+    {
+      "test": "TestAdv_2_CompletionReportsDoNotSample",
+      "result": "pass",
+      "seconds": 0.32
+    },
+    {
+      "test": "TestAdv_2_MixedReportsDoNotSample",
+      "result": "pass",
+      "seconds": 0.49
+    },
+    {
+      "test": "TestAdv_3_LeaseEndExactlyAtHeadExpiry",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "test": "TestAdv_3_CancelLeaseBeforeDeadlineStillWakes",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "test": "TestAdv_3_ResetStallPreservesControlLawWake",
+      "result": "pass",
+      "seconds": 0
+    },
+    {
+      "test": "TestAdv_3_LeaseEndWithoutAdmissionTimer",
+      "result": "pass",
+      "seconds": 0
+    }
+  ]
+}

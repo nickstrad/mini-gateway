@@ -1,0 +1,18 @@
+NOTE: 11 package patterns under the race detector
+ok  	github.com/nickstrad/mini-gateway/internal/obs/csvflush	12.055s
+ok  	github.com/nickstrad/mini-gateway/internal/shell	13.608s
+ok  	github.com/nickstrad/mini-gateway/internal/shell/otlphttp	2.231s
+ok  	github.com/nickstrad/mini-gateway/internal/shell/procsrc	1.211s
+ok  	github.com/nickstrad/mini-gateway/internal/config	2.227s
+?   	github.com/nickstrad/mini-gateway/internal/config/certtest	[no test files]
+ok  	github.com/nickstrad/mini-gateway/internal/pool	18.319s
+ok  	github.com/nickstrad/mini-gateway/internal/loadgen	17.861s
+ok  	github.com/nickstrad/mini-gateway/internal/loadgen/live	24.828s
+?   	github.com/nickstrad/mini-gateway/internal/loadgen/loadgentest	[no test files]
+ok  	github.com/nickstrad/mini-gateway/internal/admission	178.354s
+ok  	github.com/nickstrad/mini-gateway/internal/coalesce	8.822s
+ok  	github.com/nickstrad/mini-gateway/internal/retry	5.692s
+?   	github.com/nickstrad/mini-gateway/internal/retry/retrytest	[no test files]
+ok  	github.com/nickstrad/mini-gateway/internal/obs/otlp	85.800s
+ok  	github.com/nickstrad/mini-gateway/test/bench/benchrun	1.052s
+?   	github.com/nickstrad/mini-gateway/test/bench/gwarm	[no test files]

@@ -1,0 +1,16 @@
+NOTE: Postgres 17.11 (Debian 17.11-1.pgdg13+2) in mg-tier-r-992746-main (127.0.0.1:33187), mg-tier-r-992746-burst (127.0.0.1:59613) and mg-tier-r-992746-scram (127.0.0.1:41597)
+tier-r: 75 passed, 0 failed, 0 skipped; log /tmp/gate.HgnQkP/runs/tier-r/tier-r.log
+classify_tierr_test.go:231: tier R: classifier differential: 407 forwarded statements left the session state unchanged; 192 not run (rejected or noexec)
+share_tierr_test.go:212: tier R: 5 of 6 texts on table big get a parallel plan
+share_tierr_test.go:230: tier R: safe shape differential: 81 corpus, 400 generated and 6 parallel-plan texts that fit the safe shape gave the same outcome inside BEGIN READ ONLY (never 25006), left the tables and the session clean, and returned the same multiset of rows twice; 37 of them end in a Postgres error, the same each time
+backend_tierr_test.go:150: tier R: SCRAM client: plaintext, TLS with -PLUS offered, wrong password, verify-full, TLS refused, unknown database as expected
+backend_tierr_test.go:323: tier R: psql accepted by the SCRAM server machine in 9 cases
+fidelity_test.go:164: tier R: startup fidelity: 12 steps identical
+tierr_test.go:306: tier R: 500 clients held 500 database connections
+tierr_test.go:349: tier R: 1000 identical reads cost 1000 database executions
+tierr_test.go:395: tier R: burst of 500 within 50ms against max_connections=100: 100 accepted, 400 refused with 53300
+c07_tierr_test.go:86: tier R: SHOW tcp_keepalives_* = 30/10/3 on a pooled connection; 1 database sockets with a keepalive timer; pool dials 1
+tierr_test.go:161: tier R: results equal direct for 12 clients
+tierr_test.go:271: tier R: 15 reject-list examples refused; database statement calls moved by 2 (one SELECT and its reset)
+tierr_test.go:480: tier R: 0 dirty observations over 24 hostile leases
+tierr_test.go:971: tier R: pgbench -S -M simple through the binary over TLS: 800/800

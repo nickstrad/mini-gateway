@@ -1,0 +1,30 @@
+engine-loses-wake: CAUGHT; exit=1; test=TestAdv_3_CancelLeaseBeforeDeadlineStillWakes
+    engine_test.go:102: at=0 event=client-data: admission: next deadline 272000000 is not armed
+
+start-sweeps: CAUGHT; exit=1; test=TestAdv_2_LeaseStartsDoNotSample
+    --- FAIL: TestAdv_2_LeaseStartsDoNotSample/control-law/off/seed=41 (0.00s)
+        core_test.go:244: phase=0 j=8 Next plain=37198917 reports=26094095
+
+end-sweeps: CAUGHT; exit=1; test=TestAdv_2_LeaseEndsDoNotSample
+    --- FAIL: TestAdv_2_LeaseEndsDoNotSample/control-law/off/seed=41 (0.00s)
+        core_test.go:244: phase=0 j=8 Next plain=37198917 reports=26094095
+
+set-sweeps: CAUGHT; exit=1; test=TestAdv_2_SetLimitDoesNotSample
+    --- FAIL: TestAdv_2_SetLimitDoesNotSample/control-law/off/seed=41 (0.00s)
+        core_test.go:244: phase=0 j=8 Next plain=37198917 reports=26094095
+
+limit-sweeps: CAUGHT; exit=1; test=TestAdv_2_CompletionReportsDoNotSample
+    --- FAIL: TestAdv_2_CompletionReportsDoNotSample/control-law/off/seed=41 (0.00s)
+        core_test.go:244: phase=0 j=8 Next plain=37198917 reports=26094095
+
+start-skips-deadlines: CAUGHT; exit=1; test=TestAdv_1_ReportsAtDeadlineTie
+    --- FAIL: TestAdv_1_ReportsAtDeadlineTie/start (0.00s)
+        core_test.go:100: report at 17000000 leaves due Next=17000000 depth=3
+
+end-skips-deadlines: CAUGHT; exit=1; test=TestAdv_1_ReportsAtDeadlineTie
+    --- FAIL: TestAdv_1_ReportsAtDeadlineTie/end (0.00s)
+        core_test.go:100: report at 17000000 leaves due Next=17000000 depth=3
+
+limit-skips-deadlines: CAUGHT; exit=1; test=TestAdv_1_ReportsAtDeadlineTie
+    --- FAIL: TestAdv_1_ReportsAtDeadlineTie/sent (0.00s)
+        core_test.go:100: report at 17000000 leaves due Next=17000000 depth=3

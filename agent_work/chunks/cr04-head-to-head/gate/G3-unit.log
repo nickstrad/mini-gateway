@@ -1,0 +1,81 @@
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/c01-sim-kernel	2.941s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/c02-sim-world	8.956s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/c03-obs-spine	12.022s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/c04-wire-sessions	0.257s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/c05-classifier	8.445s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/c05-classifier-neon	109.027s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/c06-walking-skeleton	1.011s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/c06a-operator-tools	27.228s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/c07-pool	10.964s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/c08-admission	32.738s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/c09-fairness	4.319s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/c10-limit-gate	16.458s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/c11-coalescer	2.832s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/c12-retry	0.500s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/c13-fleet-drain	71.191s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/c14-bench	103.097s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/c15-otlp	6.301s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/cr01-shrink-fuzz-rules	23.368s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/cr02-fuzz-deadline-retry	12.614s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/cr03-growth-tests	17.243s
+ok  	github.com/nickstrad/mini-gateway/agent_work/adversarial/lease-lab-port	34.309s
+ok  	github.com/nickstrad/mini-gateway/cmd/loadgen	13.907s
+ok  	github.com/nickstrad/mini-gateway/cmd/mgctl	8.519s
+ok  	github.com/nickstrad/mini-gateway/cmd/mgsim	0.334s
+ok  	github.com/nickstrad/mini-gateway/cmd/mini-gateway	0.378s
+ok  	github.com/nickstrad/mini-gateway/internal/admission	27.534s
+ok  	github.com/nickstrad/mini-gateway/internal/coalesce	2.026s
+ok  	github.com/nickstrad/mini-gateway/internal/config	0.624s
+?   	github.com/nickstrad/mini-gateway/internal/config/certtest	[no test files]
+ok  	github.com/nickstrad/mini-gateway/internal/loadgen	3.306s
+ok  	github.com/nickstrad/mini-gateway/internal/loadgen/live	23.833s
+?   	github.com/nickstrad/mini-gateway/internal/loadgen/loadgentest	[no test files]
+ok  	github.com/nickstrad/mini-gateway/internal/mgctl	0.557s
+ok  	github.com/nickstrad/mini-gateway/internal/obs	1.948s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/admsrc	0.491s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/catalog	0.131s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/clssrc	0.013s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/coalsrc	0.008s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/csvflush	1.959s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/enginesrc	0.022s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/fleetsrc	0.007s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/jsonstats	0.058s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/logline	0.030s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/obstest	0.098s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/otlp	39.296s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/poolsrc	0.012s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/promtext	2.178s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/retrysrc	0.010s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/simrun	512.884s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/simsrc	0.012s
+ok  	github.com/nickstrad/mini-gateway/internal/obs/wiresrc	0.011s
+ok  	github.com/nickstrad/mini-gateway/internal/pgwire	14.819s
+?   	github.com/nickstrad/mini-gateway/internal/pgwire/clscount	[no test files]
+ok  	github.com/nickstrad/mini-gateway/internal/pgwire/pgwiretest	0.228s
+?   	github.com/nickstrad/mini-gateway/internal/pgwire/pgwiretest/clsworld	[no test files]
+?   	github.com/nickstrad/mini-gateway/internal/pgwire/pgwiretest/wireworld	[no test files]
+ok  	github.com/nickstrad/mini-gateway/internal/pool	4.738s
+ok  	github.com/nickstrad/mini-gateway/internal/proxy	37.167s
+ok  	github.com/nickstrad/mini-gateway/internal/proxy/proxysim	0.071s
+ok  	github.com/nickstrad/mini-gateway/internal/randdist	0.018s
+ok  	github.com/nickstrad/mini-gateway/internal/retry	1.786s
+?   	github.com/nickstrad/mini-gateway/internal/retry/retrytest	[no test files]
+ok  	github.com/nickstrad/mini-gateway/internal/shell	4.763s
+ok  	github.com/nickstrad/mini-gateway/internal/shell/otlphttp	0.437s
+ok  	github.com/nickstrad/mini-gateway/internal/shell/procsrc	0.076s
+ok  	github.com/nickstrad/mini-gateway/internal/sim	2.730s
+ok  	github.com/nickstrad/mini-gateway/internal/sim/fakepg	1.836s
+ok  	github.com/nickstrad/mini-gateway/internal/sim/simnet	3.322s
+ok  	github.com/nickstrad/mini-gateway/internal/sim/simtest	0.010s
+ok  	github.com/nickstrad/mini-gateway/internal/sim/simtls	0.007s
+ok  	github.com/nickstrad/mini-gateway/internal/sim/simtoy	1.126s
+ok  	github.com/nickstrad/mini-gateway/internal/sim/workload	0.608s
+ok  	github.com/nickstrad/mini-gateway/internal/sim/world	26.011s
+ok  	github.com/nickstrad/mini-gateway/internal/testclient	0.073s
+ok  	github.com/nickstrad/mini-gateway/internal/work	0.044s
+ok  	github.com/nickstrad/mini-gateway/scripts	114.982s
+ok  	github.com/nickstrad/mini-gateway/test/analysis/bench	691.008s
+ok  	github.com/nickstrad/mini-gateway/test/analysis/report	88.085s
+ok  	github.com/nickstrad/mini-gateway/test/bench/benchrun	0.013s
+?   	github.com/nickstrad/mini-gateway/test/bench/gwarm	[no test files]
+ok  	github.com/nickstrad/mini-gateway/test/e2e	640.513s

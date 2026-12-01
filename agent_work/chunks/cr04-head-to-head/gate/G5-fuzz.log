@@ -1,0 +1,327 @@
+fuzz.sh: 24 fuzz targets, 20s each, rate floor 100/s for simulation-level targets
+fuzz: ./internal/admission FuzzAdmissionOps
+fuzz: elapsed: 0s, gathering baseline coverage: 0/340 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 340/340 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 3742 (1247/sec), new interesting: 0 (total: 340)
+fuzz: elapsed: 6s, execs: 3742 (0/sec), new interesting: 0 (total: 340)
+fuzz: elapsed: 9s, execs: 3742 (0/sec), new interesting: 0 (total: 340)
+fuzz: elapsed: 12s, execs: 3742 (0/sec), new interesting: 0 (total: 340)
+fuzz: elapsed: 15s, execs: 3742 (0/sec), new interesting: 0 (total: 340)
+fuzz: elapsed: 18s, execs: 3742 (0/sec), new interesting: 0 (total: 340)
+fuzz: elapsed: 21s, execs: 3742 (0/sec), new interesting: 0 (total: 340)
+fuzz: elapsed: 21s, execs: 3742 (0/sec), new interesting: 0 (total: 340)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/admission	21.227s
+fuzz: ./internal/admission FuzzFairnessOps
+fuzz: elapsed: 0s, gathering baseline coverage: 0/338 completed
+fuzz: elapsed: 1s, gathering baseline coverage: 338/338 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 1077 (359/sec), new interesting: 0 (total: 338)
+fuzz: elapsed: 6s, execs: 1416 (113/sec), new interesting: 1 (total: 339)
+fuzz: elapsed: 9s, execs: 2354 (313/sec), new interesting: 2 (total: 340)
+fuzz: elapsed: 12s, execs: 2921 (189/sec), new interesting: 3 (total: 341)
+fuzz: elapsed: 15s, execs: 2945 (8/sec), new interesting: 3 (total: 341)
+fuzz: elapsed: 18s, execs: 3675 (244/sec), new interesting: 4 (total: 342)
+fuzz: elapsed: 21s, execs: 5898 (741/sec), new interesting: 6 (total: 344)
+fuzz: elapsed: 21s, execs: 5898 (0/sec), new interesting: 6 (total: 344)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/admission	21.241s
+fuzz: ./internal/admission FuzzLimitOps
+fuzz: elapsed: 0s, gathering baseline coverage: 0/150 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 150/150 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 16614 (5537/sec), new interesting: 1 (total: 151)
+fuzz: elapsed: 6s, execs: 29941 (4443/sec), new interesting: 2 (total: 152)
+fuzz: elapsed: 9s, execs: 31409 (487/sec), new interesting: 2 (total: 152)
+fuzz: elapsed: 12s, execs: 67258 (12007/sec), new interesting: 4 (total: 154)
+fuzz: elapsed: 15s, execs: 91940 (8224/sec), new interesting: 5 (total: 155)
+fuzz: elapsed: 18s, execs: 111632 (6567/sec), new interesting: 7 (total: 157)
+fuzz: elapsed: 21s, execs: 115022 (1129/sec), new interesting: 7 (total: 157)
+fuzz: elapsed: 21s, execs: 115022 (0/sec), new interesting: 7 (total: 157)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/admission	21.145s
+fuzz: ./internal/admission FuzzRateGateOps
+fuzz: elapsed: 0s, gathering baseline coverage: 0/122 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 122/122 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 2381 (789/sec), new interesting: 0 (total: 122)
+fuzz: elapsed: 6s, execs: 10022 (2552/sec), new interesting: 1 (total: 123)
+fuzz: elapsed: 9s, execs: 10022 (0/sec), new interesting: 1 (total: 123)
+fuzz: elapsed: 12s, execs: 10022 (0/sec), new interesting: 1 (total: 123)
+fuzz: elapsed: 15s, execs: 10022 (0/sec), new interesting: 1 (total: 123)
+fuzz: elapsed: 18s, execs: 10022 (0/sec), new interesting: 1 (total: 123)
+fuzz: elapsed: 21s, execs: 10022 (0/sec), new interesting: 1 (total: 123)
+fuzz: elapsed: 21s, execs: 10022 (0/sec), new interesting: 1 (total: 123)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/admission	21.102s
+fuzz: ./internal/coalesce FuzzCoalesceOps
+fuzz: elapsed: 0s, gathering baseline coverage: 0/236 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 236/236 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 2503 (832/sec), new interesting: 0 (total: 236)
+fuzz: elapsed: 6s, execs: 2503 (0/sec), new interesting: 0 (total: 236)
+fuzz: elapsed: 9s, execs: 2503 (0/sec), new interesting: 0 (total: 236)
+fuzz: elapsed: 12s, execs: 2503 (0/sec), new interesting: 0 (total: 236)
+fuzz: elapsed: 15s, execs: 2503 (0/sec), new interesting: 0 (total: 236)
+fuzz: elapsed: 18s, execs: 2503 (0/sec), new interesting: 0 (total: 236)
+fuzz: elapsed: 21s, execs: 2503 (0/sec), new interesting: 0 (total: 236)
+fuzz: elapsed: 21s, execs: 2503 (0/sec), new interesting: 0 (total: 236)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/coalesce	21.165s
+fuzz: ./internal/coalesce FuzzShareKeyIsUnambiguous
+fuzz: elapsed: 0s, gathering baseline coverage: 0/3 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 3/3 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 147156 (49039/sec), new interesting: 0 (total: 3)
+fuzz: elapsed: 6s, execs: 304726 (52524/sec), new interesting: 0 (total: 3)
+fuzz: elapsed: 9s, execs: 470472 (55266/sec), new interesting: 0 (total: 3)
+fuzz: elapsed: 12s, execs: 638031 (55843/sec), new interesting: 0 (total: 3)
+fuzz: elapsed: 15s, execs: 799990 (53966/sec), new interesting: 0 (total: 3)
+fuzz: elapsed: 18s, execs: 962147 (54066/sec), new interesting: 0 (total: 3)
+fuzz: elapsed: 20s, execs: 1069981 (53263/sec), new interesting: 0 (total: 3)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/coalesce	20.035s
+fuzz: ./internal/pgwire FuzzBackendSession
+fuzz: elapsed: 0s, gathering baseline coverage: 0/180 completed
+fuzz: elapsed: 1s, gathering baseline coverage: 180/180 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 23536 (7845/sec), new interesting: 0 (total: 180)
+fuzz: elapsed: 6s, execs: 65710 (14055/sec), new interesting: 0 (total: 180)
+fuzz: elapsed: 9s, execs: 106161 (13482/sec), new interesting: 0 (total: 180)
+fuzz: elapsed: 12s, execs: 149211 (14353/sec), new interesting: 0 (total: 180)
+fuzz: elapsed: 15s, execs: 195884 (15556/sec), new interesting: 0 (total: 180)
+fuzz: elapsed: 18s, execs: 241182 (15099/sec), new interesting: 0 (total: 180)
+fuzz: elapsed: 20s, execs: 267941 (12712/sec), new interesting: 0 (total: 180)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/pgwire	20.195s
+fuzz: ./internal/pgwire FuzzClassify
+fuzz: elapsed: 0s, gathering baseline coverage: 0/1186 completed
+fuzz: elapsed: 3s, gathering baseline coverage: 557/1186 completed
+fuzz: elapsed: 6s, gathering baseline coverage: 1093/1186 completed
+fuzz: elapsed: 7s, gathering baseline coverage: 1186/1186 completed, now fuzzing with 4 workers
+fuzz: elapsed: 9s, execs: 35327 (11414/sec), new interesting: 0 (total: 1186)
+fuzz: elapsed: 12s, execs: 75992 (13557/sec), new interesting: 1 (total: 1187)
+fuzz: elapsed: 15s, execs: 115252 (13087/sec), new interesting: 1 (total: 1187)
+fuzz: elapsed: 18s, execs: 156864 (13857/sec), new interesting: 1 (total: 1187)
+fuzz: elapsed: 20s, execs: 184399 (12976/sec), new interesting: 2 (total: 1188)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/pgwire	20.415s
+fuzz: ./internal/pgwire FuzzClientSession
+fuzz: elapsed: 0s, gathering baseline coverage: 0/128 completed
+fuzz: elapsed: 1s, gathering baseline coverage: 128/128 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 8922 (2974/sec), new interesting: 0 (total: 128)
+fuzz: elapsed: 6s, execs: 22453 (4510/sec), new interesting: 0 (total: 128)
+fuzz: elapsed: 9s, execs: 34391 (3977/sec), new interesting: 0 (total: 128)
+fuzz: elapsed: 12s, execs: 50736 (5450/sec), new interesting: 0 (total: 128)
+fuzz: elapsed: 15s, execs: 66483 (5249/sec), new interesting: 1 (total: 129)
+fuzz: elapsed: 18s, execs: 77542 (3687/sec), new interesting: 1 (total: 129)
+fuzz: elapsed: 21s, execs: 89177 (4363/sec), new interesting: 1 (total: 129)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/pgwire	20.808s
+fuzz: ./internal/pgwire FuzzCycle
+fuzz: elapsed: 0s, gathering baseline coverage: 0/234 completed
+fuzz: elapsed: 1s, gathering baseline coverage: 234/234 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 20125 (6708/sec), new interesting: 0 (total: 234)
+fuzz: elapsed: 6s, execs: 57674 (12515/sec), new interesting: 0 (total: 234)
+fuzz: elapsed: 9s, execs: 96134 (12820/sec), new interesting: 0 (total: 234)
+fuzz: elapsed: 12s, execs: 133453 (12437/sec), new interesting: 0 (total: 234)
+fuzz: elapsed: 15s, execs: 171520 (12691/sec), new interesting: 0 (total: 234)
+fuzz: elapsed: 18s, execs: 207616 (12030/sec), new interesting: 0 (total: 234)
+fuzz: elapsed: 20s, execs: 231367 (11338/sec), new interesting: 0 (total: 234)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/pgwire	20.234s
+fuzz: ./internal/pgwire FuzzFramer
+fuzz: elapsed: 0s, gathering baseline coverage: 0/49 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 49/49 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 38385 (12794/sec), new interesting: 0 (total: 49)
+fuzz: elapsed: 6s, execs: 84080 (15232/sec), new interesting: 0 (total: 49)
+fuzz: elapsed: 9s, execs: 127075 (14328/sec), new interesting: 0 (total: 49)
+fuzz: elapsed: 12s, execs: 151784 (8236/sec), new interesting: 0 (total: 49)
+fuzz: elapsed: 15s, execs: 187565 (11927/sec), new interesting: 0 (total: 49)
+fuzz: elapsed: 18s, execs: 228416 (13618/sec), new interesting: 0 (total: 49)
+fuzz: elapsed: 20s, execs: 254620 (12449/sec), new interesting: 0 (total: 49)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/pgwire	20.144s
+fuzz: ./internal/pgwire FuzzLex
+fuzz: elapsed: 0s, gathering baseline coverage: 0/876 completed
+fuzz: elapsed: 3s, gathering baseline coverage: 497/876 completed
+fuzz: elapsed: 5s, gathering baseline coverage: 876/876 completed, now fuzzing with 4 workers
+fuzz: elapsed: 6s, execs: 9368 (2956/sec), new interesting: 0 (total: 876)
+fuzz: elapsed: 9s, execs: 53978 (14870/sec), new interesting: 0 (total: 876)
+fuzz: elapsed: 12s, execs: 96896 (14298/sec), new interesting: 0 (total: 876)
+fuzz: elapsed: 15s, execs: 133555 (12227/sec), new interesting: 0 (total: 876)
+fuzz: elapsed: 18s, execs: 165115 (10520/sec), new interesting: 0 (total: 876)
+fuzz: elapsed: 20s, execs: 189439 (11312/sec), new interesting: 0 (total: 876)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/pgwire	20.346s
+fuzz: ./internal/pgwire FuzzSafeShape
+fuzz: elapsed: 0s, gathering baseline coverage: 0/441 completed
+fuzz: elapsed: 3s, gathering baseline coverage: 441/441 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 6709 (2236/sec), new interesting: 0 (total: 441)
+fuzz: elapsed: 6s, execs: 54038 (15774/sec), new interesting: 0 (total: 441)
+fuzz: elapsed: 9s, execs: 101348 (15773/sec), new interesting: 0 (total: 441)
+fuzz: elapsed: 12s, execs: 145854 (14828/sec), new interesting: 0 (total: 441)
+fuzz: elapsed: 15s, execs: 189139 (14436/sec), new interesting: 0 (total: 441)
+fuzz: elapsed: 18s, execs: 226589 (12486/sec), new interesting: 0 (total: 441)
+fuzz: elapsed: 21s, execs: 249923 (7778/sec), new interesting: 0 (total: 441)
+fuzz: elapsed: 21s, execs: 249923 (0/sec), new interesting: 0 (total: 441)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/pgwire	21.181s
+fuzz: ./internal/pool FuzzPoolOps
+fuzz: elapsed: 0s, gathering baseline coverage: 0/471 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 471/471 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 38191 (12727/sec), new interesting: 0 (total: 471)
+fuzz: elapsed: 6s, execs: 79541 (13787/sec), new interesting: 1 (total: 472)
+fuzz: elapsed: 9s, execs: 125138 (15196/sec), new interesting: 1 (total: 472)
+fuzz: elapsed: 12s, execs: 170169 (15010/sec), new interesting: 1 (total: 472)
+fuzz: elapsed: 15s, execs: 217996 (15942/sec), new interesting: 2 (total: 473)
+fuzz: elapsed: 18s, execs: 268739 (16826/sec), new interesting: 2 (total: 473)
+fuzz: elapsed: 20s, execs: 300978 (15446/sec), new interesting: 2 (total: 473)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/pool	20.392s
+fuzz: ./internal/retry FuzzRetryOps
+fuzz: elapsed: 0s, gathering baseline coverage: 0/78 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 78/78 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 32792 (10930/sec), new interesting: 0 (total: 78)
+fuzz: elapsed: 6s, execs: 57993 (8399/sec), new interesting: 1 (total: 79)
+fuzz: elapsed: 9s, execs: 64482 (2155/sec), new interesting: 1 (total: 79)
+fuzz: elapsed: 12s, execs: 64482 (0/sec), new interesting: 1 (total: 79)
+fuzz: elapsed: 15s, execs: 64482 (0/sec), new interesting: 1 (total: 79)
+fuzz: elapsed: 18s, execs: 64482 (0/sec), new interesting: 1 (total: 79)
+fuzz: elapsed: 21s, execs: 64482 (0/sec), new interesting: 1 (total: 79)
+fuzz: elapsed: 21s, execs: 64482 (0/sec), new interesting: 1 (total: 79)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/retry	21.075s
+fuzz: ./internal/sim FuzzParseSchedule
+fuzz: elapsed: 0s, gathering baseline coverage: 0/119 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 119/119 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 71104 (23693/sec), new interesting: 0 (total: 119)
+fuzz: elapsed: 6s, execs: 172073 (33663/sec), new interesting: 2 (total: 121)
+fuzz: elapsed: 9s, execs: 283700 (37212/sec), new interesting: 2 (total: 121)
+fuzz: elapsed: 12s, execs: 347892 (21392/sec), new interesting: 2 (total: 121)
+fuzz: elapsed: 15s, execs: 458976 (37033/sec), new interesting: 3 (total: 122)
+fuzz: elapsed: 18s, execs: 515408 (18807/sec), new interesting: 3 (total: 122)
+fuzz: elapsed: 21s, execs: 592678 (25730/sec), new interesting: 3 (total: 122)
+fuzz: elapsed: 21s, execs: 592678 (0/sec), new interesting: 3 (total: 122)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/sim	21.154s
+fuzz: ./internal/sim FuzzScheduleFromBytes
+fuzz: elapsed: 0s, gathering baseline coverage: 0/45 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 45/45 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 83704 (27897/sec), new interesting: 0 (total: 45)
+fuzz: elapsed: 6s, execs: 180424 (32244/sec), new interesting: 0 (total: 45)
+fuzz: elapsed: 9s, execs: 281440 (33669/sec), new interesting: 0 (total: 45)
+fuzz: elapsed: 12s, execs: 393956 (37470/sec), new interesting: 0 (total: 45)
+fuzz: elapsed: 15s, execs: 495844 (33987/sec), new interesting: 0 (total: 45)
+fuzz: elapsed: 18s, execs: 603078 (35753/sec), new interesting: 0 (total: 45)
+fuzz: elapsed: 20s, execs: 673809 (33037/sec), new interesting: 0 (total: 45)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/sim	20.311s
+fuzz: ./internal/sim/fakepg FuzzFramer
+fuzz: elapsed: 0s, gathering baseline coverage: 0/39 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 39/39 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 105789 (35245/sec), new interesting: 0 (total: 39)
+fuzz: elapsed: 6s, execs: 216795 (37017/sec), new interesting: 0 (total: 39)
+fuzz: elapsed: 9s, execs: 333518 (38903/sec), new interesting: 0 (total: 39)
+fuzz: elapsed: 12s, execs: 449442 (38639/sec), new interesting: 0 (total: 39)
+fuzz: elapsed: 15s, execs: 564484 (38350/sec), new interesting: 0 (total: 39)
+fuzz: elapsed: 18s, execs: 678995 (38178/sec), new interesting: 0 (total: 39)
+fuzz: elapsed: 20s, execs: 754021 (36295/sec), new interesting: 0 (total: 39)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/sim/fakepg	20.097s
+fuzz: ./internal/sim/fakepg FuzzMatch
+fuzz: elapsed: 0s, gathering baseline coverage: 0/380 completed
+fuzz: elapsed: 1s, gathering baseline coverage: 380/380 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 75650 (25209/sec), new interesting: 0 (total: 380)
+fuzz: elapsed: 6s, execs: 184222 (36194/sec), new interesting: 0 (total: 380)
+fuzz: elapsed: 9s, execs: 296537 (37439/sec), new interesting: 0 (total: 380)
+fuzz: elapsed: 12s, execs: 408545 (37342/sec), new interesting: 0 (total: 380)
+fuzz: elapsed: 15s, execs: 514832 (35426/sec), new interesting: 0 (total: 380)
+fuzz: elapsed: 18s, execs: 611472 (32207/sec), new interesting: 0 (total: 380)
+fuzz: elapsed: 20s, execs: 676331 (31444/sec), new interesting: 0 (total: 380)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/sim/fakepg	20.239s
+fuzz: ./internal/sim/fakepg FuzzServerInput
+fuzz: elapsed: 0s, gathering baseline coverage: 0/151 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 151/151 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 48029 (16003/sec), new interesting: 0 (total: 151)
+fuzz: elapsed: 6s, execs: 103816 (18603/sec), new interesting: 0 (total: 151)
+fuzz: elapsed: 9s, execs: 162576 (19568/sec), new interesting: 0 (total: 151)
+fuzz: elapsed: 12s, execs: 218032 (18498/sec), new interesting: 0 (total: 151)
+fuzz: elapsed: 15s, execs: 277864 (19947/sec), new interesting: 0 (total: 151)
+fuzz: elapsed: 18s, execs: 337878 (19995/sec), new interesting: 0 (total: 151)
+fuzz: elapsed: 20s, execs: 379137 (19840/sec), new interesting: 0 (total: 151)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/sim/fakepg	20.164s
+fuzz: ./internal/sim/simtoy FuzzToySchedule
+fuzz: elapsed: 0s, gathering baseline coverage: 0/261 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 261/261 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 2842 (945/sec), new interesting: 0 (total: 261)
+fuzz: elapsed: 6s, execs: 2842 (0/sec), new interesting: 0 (total: 261)
+fuzz: elapsed: 9s, execs: 2842 (0/sec), new interesting: 0 (total: 261)
+fuzz: elapsed: 12s, execs: 2842 (0/sec), new interesting: 0 (total: 261)
+fuzz: elapsed: 15s, execs: 2842 (0/sec), new interesting: 0 (total: 261)
+fuzz: elapsed: 18s, execs: 2842 (0/sec), new interesting: 0 (total: 261)
+fuzz: elapsed: 21s, execs: 2842 (0/sec), new interesting: 0 (total: 261)
+fuzz: elapsed: 21s, execs: 2842 (0/sec), new interesting: 0 (total: 261)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/sim/simtoy	21.171s
+fuzz: ./internal/sim/world FuzzWorldSchedule
+fuzz: elapsed: 0s, gathering baseline coverage: 0/712 completed
+fuzz: elapsed: 3s, gathering baseline coverage: 442/712 completed
+fuzz: elapsed: 5s, gathering baseline coverage: 712/712 completed, now fuzzing with 4 workers
+fuzz: elapsed: 6s, execs: 1018 (192/sec), new interesting: 0 (total: 712)
+fuzz: elapsed: 9s, execs: 1803 (262/sec), new interesting: 0 (total: 712)
+fuzz: elapsed: 12s, execs: 2310 (169/sec), new interesting: 0 (total: 712)
+fuzz: elapsed: 15s, execs: 2585 (92/sec), new interesting: 0 (total: 712)
+fuzz: elapsed: 18s, execs: 2761 (59/sec), new interesting: 0 (total: 712)
+fuzz: elapsed: 21s, execs: 2761 (0/sec), new interesting: 0 (total: 712)
+fuzz: elapsed: 21s, execs: 2761 (0/sec), new interesting: 0 (total: 712)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/sim/world	21.451s
+fuzz: ./internal/testclient FuzzSession
+fuzz: elapsed: 0s, gathering baseline coverage: 0/142 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 142/142 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 97965 (32636/sec), new interesting: 0 (total: 142)
+fuzz: elapsed: 6s, execs: 205841 (35966/sec), new interesting: 0 (total: 142)
+fuzz: elapsed: 9s, execs: 313083 (35754/sec), new interesting: 0 (total: 142)
+fuzz: elapsed: 12s, execs: 425400 (37432/sec), new interesting: 0 (total: 142)
+fuzz: elapsed: 15s, execs: 533144 (35916/sec), new interesting: 0 (total: 142)
+fuzz: elapsed: 18s, execs: 635812 (34222/sec), new interesting: 0 (total: 142)
+fuzz: elapsed: 20s, execs: 702539 (31833/sec), new interesting: 0 (total: 142)
+PASS
+ok  	github.com/nickstrad/mini-gateway/internal/testclient	20.188s
+fuzz: ./test/e2e FuzzEngineOps
+fuzz: elapsed: 0s, gathering baseline coverage: 0/596 completed
+fuzz: elapsed: 3s, gathering baseline coverage: 284/596 completed
+fuzz: elapsed: 6s, gathering baseline coverage: 571/596 completed
+fuzz: elapsed: 7s, gathering baseline coverage: 596/596 completed, now fuzzing with 4 workers
+fuzz: elapsed: 9s, execs: 1959 (463/sec), new interesting: 1 (total: 597)
+fuzz: elapsed: 12s, execs: 2411 (150/sec), new interesting: 1 (total: 597)
+fuzz: elapsed: 15s, execs: 2411 (0/sec), new interesting: 1 (total: 597)
+fuzz: elapsed: 18s, execs: 12046 (3226/sec), new interesting: 2 (total: 598)
+fuzz: elapsed: 21s, execs: 12627 (193/sec), new interesting: 2 (total: 598)
+fuzz: elapsed: 21s, execs: 12627 (0/sec), new interesting: 2 (total: 598)
+PASS
+ok  	github.com/nickstrad/mini-gateway/test/e2e	21.476s
+fuzz: summary
+package              target                     execs    execs_per_sec  class  retried
+internal/admission   FuzzAdmissionOps           3742     178            fuzz   0
+internal/admission   FuzzFairnessOps            5898     280            fuzz   0
+internal/admission   FuzzLimitOps               115022   5477           fuzz   0
+internal/admission   FuzzRateGateOps            10022    477            fuzz   0
+internal/coalesce    FuzzCoalesceOps            2503     119            fuzz   0
+internal/coalesce    FuzzShareKeyIsUnambiguous  1069981  53499          fuzz   0
+internal/pgwire      FuzzBackendSession         267941   13397          fuzz   0
+internal/pgwire      FuzzClassify               184399   9219           fuzz   0
+internal/pgwire      FuzzClientSession          89177    4246           fuzz   0
+internal/pgwire      FuzzCycle                  231367   11568          fuzz   0
+internal/pgwire      FuzzFramer                 254620   12731          fuzz   0
+internal/pgwire      FuzzLex                    189439   9471           fuzz   0
+internal/pgwire      FuzzSafeShape              249923   11901          fuzz   0
+internal/pool        FuzzPoolOps                300978   15048          fuzz   0
+internal/retry       FuzzRetryOps               64482    3070           fuzz   0
+internal/sim         FuzzParseSchedule          592678   28222          fuzz   0
+internal/sim         FuzzScheduleFromBytes      673809   33690          fuzz   0
+internal/sim/fakepg  FuzzFramer                 754021   37701          fuzz   0
+internal/sim/fakepg  FuzzMatch                  676331   33816          fuzz   0
+internal/sim/fakepg  FuzzServerInput            379137   18956          fuzz   0
+internal/sim/simtoy  FuzzToySchedule            2842     135            fuzz   0
+internal/sim/world   FuzzWorldSchedule          2761     131            fuzz   0
+internal/testclient  FuzzSession                702539   35126          fuzz   0
+test/e2e             FuzzEngineOps              12627    601            fuzz   0
+NOTE: 24 fuzz targets, 20s each: 24 fuzz, 0 seed-sweep (floor 100/s), 0 without a rate, 0 unclassified, 0 retried
