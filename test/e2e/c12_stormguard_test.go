@@ -171,11 +171,75 @@ func TestStormFirstSeedTakesTheReplaySeed(t *testing.T) {
 	}
 }
 
+func readings(values ...int64) (func() int64, *int) {
+	var reads int
+	return func() int64 {
+		reads++
+		return values[reads-1]
+	}, &reads
+}
+
+func noReplay(string) string { return "" }
+
+func armSeeds(t *testing.T, getenv func(string) string, clock func() int64) []uint64 {
+	t.Helper()
+	var seeds []uint64
+	try, err := tierRArmTry(getenv, clock, func(n int, seed uint64) stormTry {
+		seeds = append(seeds, seed)
+		return stormTry{hit: n == tierRRetryStorms}
+	})
+	if err != nil {
+		t.Fatalf("arm seed: %v", err)
+	}
+	if err := untilStormHits(tierRRetryStorms, func(string, ...any) {}, try); err != nil {
+		t.Fatalf("scripted arm failed: %v", err)
+	}
+	return seeds
+}
+
 func TestStormFirstSeedsDifferFromRunToRun(t *testing.T) {
-	a, _ := tierRStormFirstSeed("", time.Now().UnixNano())
-	time.Sleep(time.Microsecond)
-	b, _ := tierRStormFirstSeed("", time.Now().UnixNano())
-	if a == b {
-		t.Fatalf("two runs without a replay seed both used seed %d", a)
+	clock, reads := readings(1796170418131273967, 1796170426489865793)
+	a, b := armSeeds(t, noReplay, clock), armSeeds(t, noReplay, clock)
+	if *reads != 2 {
+		t.Fatalf("two arms read the clock %d times, want once each", *reads)
+	}
+	if a[0] != 1796170418131273967 || b[0] != 1796170426489865793 {
+		t.Fatalf("storm 1 seeds %d and %d, want the clock readings 1796170418131273967 and 1796170426489865793", a[0], b[0])
+	}
+	if a[0] == b[0] {
+		t.Fatalf("two runs without a replay seed both used seed %d", a[0])
+	}
+}
+
+func TestStormSeedsReachEveryStormOfTheArm(t *testing.T) {
+	clock, _ := readings(42)
+	seeds := armSeeds(t, noReplay, clock)
+	if len(seeds) != tierRRetryStorms {
+		t.Fatalf("the arm ran %d storms, want %d", len(seeds), tierRRetryStorms)
+	}
+	for n, s := range seeds {
+		if want := tierRStormSeed(42, n+1); s != want {
+			t.Fatalf("storm %d got seed %d, want %d", n+1, s, want)
+		}
+		if n > 0 && s == seeds[0] {
+			t.Fatalf("storm %d reuses storm 1's seed %d", n+1, s)
+		}
+	}
+}
+
+func TestStormSeedsTakeTheReplayVariable(t *testing.T) {
+	clock, _ := readings(5, 6)
+	env := func(k string) string {
+		if k == "MG_RETRY_STORM_SEED" {
+			return "18446744073709551615"
+		}
+		return ""
+	}
+	if seeds := armSeeds(t, env, clock); seeds[0] != 18446744073709551615 {
+		t.Fatalf("storm 1 seed %d with MG_RETRY_STORM_SEED=18446744073709551615", seeds[0])
+	}
+	bad := func(string) string { return "off-1" }
+	if _, err := tierRArmTry(bad, clock, func(int, uint64) stormTry { return stormTry{} }); err == nil {
+		t.Fatal("a malformed MG_RETRY_STORM_SEED was accepted")
 	}
 }

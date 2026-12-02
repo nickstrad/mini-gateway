@@ -72,6 +72,14 @@ func tierRStormFirstSeed(replay string, clock int64) (uint64, error) {
 	return seed, nil
 }
 
+func tierRArmTry(getenv func(string) string, clock func() int64, storm func(n int, seed uint64) stormTry) (func(n int) stormTry, error) {
+	first, err := tierRStormFirstSeed(getenv(tierRStormSeedEnv), clock())
+	if err != nil {
+		return nil, err
+	}
+	return func(n int) stormTry { return storm(n, tierRStormSeed(first, n)) }, nil
+}
+
 type tierROp struct {
 	client, n int
 	ok        bool
@@ -284,14 +292,13 @@ func TestTierRRetryStorm(t *testing.T) {
 		retry map[string]any
 	}{{"off", nil}, {"on", map[string]any{"policy": "pre-forward-once", "bucket_cap": 20, "floor": 4}}} {
 		t.Run(arm.name, func(t *testing.T) {
-			first, err := tierRStormFirstSeed(os.Getenv(tierRStormSeedEnv), time.Now().UnixNano())
+			try, err := tierRArmTry(os.Getenv, time.Now().UnixNano, func(n int, seed uint64) stormTry {
+				return tierRRetryStorm(t, env, arm.name, arm.retry, n, seed)
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = untilStormHits(tierRRetryStorms, t.Logf, func(n int) stormTry {
-				return tierRRetryStorm(t, env, arm.name, arm.retry, n, tierRStormSeed(first, n))
-			})
-			if err != nil {
+			if err := untilStormHits(tierRRetryStorms, t.Logf, try); err != nil {
 				t.Fatal(err)
 			}
 		})
