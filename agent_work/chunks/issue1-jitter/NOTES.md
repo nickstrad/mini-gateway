@@ -10,7 +10,9 @@ Commits:
   `test/e2e/c12_stormguard_test.go`.
 - `0296ec9` `issue1: add the storm loop script` — `agent_work/chunks/issue1-jitter/storm-loop.sh`
   and its row in `agent_work/INDEX.md`.
-- this notes commit.
+- `92d8d64` `issue1: add the jitter notes`.
+- Repair round (after `REVIEW-1.md`, FAIL): `a866102`, `65a00d7`, `6546300`, and the notes commit
+  that adds "Repair round" below.
 
 ## What changed
 
@@ -30,7 +32,12 @@ In `test/e2e/c12_tierr_test.go`:
 - `tierRStormFirstSeed(replay, clock)`: storm 1's seed. With `replay` empty (the default) it is the
   clock (`time.Now().UnixNano()` at the start of the arm). With `replay` set it is that decimal
   `uint64`; a malformed value is an error and fails the arm (`t.Fatal`).
-- `MG_RETRY_STORM_SEED` (`tierRStormSeedEnv`): the replay knob, read in `TestTierRRetryStorm` per arm.
+- `tierRArmTry(getenv, clock, storm)`: one arm's seeds. It reads `MG_RETRY_STORM_SEED` through
+  `getenv` and the clock once through `clock`, forms storm 1's seed with `tierRStormFirstSeed`, and
+  returns the `try` function `untilStormHits` calls, which hands storm `n` the seed
+  `tierRStormSeed(first, n)`. `TestTierRRetryStorm` calls it per arm with `os.Getenv` and
+  `time.Now().UnixNano`; the unit tests call it with a fake environment and fixed clock readings.
+- `MG_RETRY_STORM_SEED` (`tierRStormSeedEnv`): the replay knob, read per arm by `tierRArmTry`.
 - `tierRRetryStorm` takes the storm's seed and, before running the storm, logs one line (below).
 - Everything else of the storm is as it was: the kill query (`random() < 0.3`), the 3 s window, the
   12 clients, the timings, the gateway options. `untilStormHits`, its log lines, its error text,
@@ -70,6 +77,10 @@ In `test/e2e/c12_tierr_test.go`:
        c12_tierr_test.go:292: off-1: kill gap seed 1796170418131273967; REPLAY: MG_RETRY_STORM_SEED=1796170418131273967 MG_TIER_R=1 go test -count=1 -v -run '^TestTierRRetryStorm$/^off$' ./test/e2e (needs Docker; storm 1 of the arm draws these gaps)
        c12_tierr_test.go:292: off-1: 27 kills, 4314 operations, 4310 ok, codes map[08007:4]; after the errors 989 of 989 ok
 
+   After the repair round the arm's closure moved down four lines, so the log now names line
+   `296` (from the repair's 2-run loop: `c12_tierr_test.go:296: off-1: kill gap seed
+   1796172275040557255; REPLAY: …`).
+
    It follows the `REPLAY:` convention of the other `test/e2e` tests (a `REPLAY: go test …` line),
    with an environment variable in place of `-seed`, because `-seed` is the simulator's seed
    (`simtest.Seeds`) and means something else. `MG_TIER_R=1` alone is enough: `TestMain` starts
@@ -88,13 +99,15 @@ All in `test/e2e/c12_stormguard_test.go` (no Docker; part of every `go test`).
 
 | Requirement | Test |
 | --- | --- |
-| every gap in [50 ms, 150 ms]; not degenerate (reaches within 1 ms of both ends) over 20,000 draws for 5 seeds | `TestKillGapsStayWithinTheirBoundsAndReachBothEnds` |
+| every gap within the literals `50 * time.Millisecond` and `150 * time.Millisecond`; not degenerate (lowest ≤ 51 ms, highest ≥ 149 ms, also literals) over 20,000 draws for 5 seeds. The test does not read `tierRRetryKillGapMin`/`Max`, so a symmetric change of both constants (20–180 ms, 99–101 ms) fails it | `TestKillGapsStayWithinTheirBoundsAndReachBothEnds` |
 | bounds average 100 ms; mean of 20,000 draws within 100 ms ± 1 ms for 5 seeds | `TestKillGapsAverageTheOldFixedGap` |
 | same seed → same sequence; different seeds → different sequences | `TestKillGapsRepeatForTheSameSeedAndDifferAcrossSeeds` |
-| generator output fixed by its definition (reference SplitMix64 vectors) | `TestKillGapsFollowSplitMix64` |
+| generator output fixed by its definition (reference SplitMix64 vectors); seed 0's first gap is the literal `66524998 * time.Nanosecond` | `TestKillGapsFollowSplitMix64` |
 | storms of one arm: storm 1 uses the first seed; storms 1–5 have distinct seeds and distinct gap sequences | `TestStormSeedsOfOneArmDiffer` |
 | replay knob yields the seed it was given; empty knob uses the clock; malformed knob is an error | `TestStormFirstSeedTakesTheReplaySeed` |
-| by default seeds differ from run to run (two clock reads give two seeds) | `TestStormFirstSeedsDifferFromRunToRun`; also every one of the 42 storms below logged a different seed |
+| by default seeds differ from run to run: without the replay variable storm 1's seed is the clock reading, read once per arm, so two readings give two seeds (fixed readings, no wall clock, no sleep) | `TestStormFirstSeedsDifferFromRunToRun`; also every one of the 42 storms below logged a different seed |
+| the arm hands storm `n` the seed `tierRStormSeed(first, n)` (storms 1–5 of a scripted arm, through `untilStormHits`) | `TestStormSeedsReachEveryStormOfTheArm` |
+| the arm reads `MG_RETRY_STORM_SEED` for storm 1; a malformed value is an error | `TestStormSeedsTakeTheReplayVariable` |
 | the killer sleeps the drawn gaps | by construction: `killer` calls `gaps.next()` (`c12_tierr_test.go`, `killer`), the same method the tests pin |
 | repeat loop unchanged | `TestUntilStormHitsRepeatsANoHitStorm`, `TestUntilStormHitsFailsWhenNoStormHits`, `TestUntilStormHitsStopsAtTheFirstHit`, unchanged and passing |
 
@@ -162,33 +175,103 @@ needed a repeated storm, 40 storms all hit on the first try.
 
 ## For the comments seat
 
-- `test/e2e/c12_tierr_test.go:274-276`, the doc comment above `TestTierRRetryStorm`: still true. It
+- `test/e2e/c12_tierr_test.go:282-284`, the doc comment above `TestTierRRetryStorm`: still true. It
   says nothing about the gap; the seat may want to add that the gaps are jittered from a logged seed
   and replayable with `MG_RETRY_STORM_SEED`.
 - `book/chapters/12-retry-policy.md:303`: "calls `pg_terminate_backend` on 30% of backend sessions
   every 100 ms for 3 seconds" is now inexact: the gap between kill rounds is drawn uniformly from
   50–150 ms (mean 100 ms) from a per-storm seed.
 - `book/chapters/12-retry-policy.md:309` and `:311`: the transcript shows `c12_tierr_test.go:238:`
-  and only the storm's result line. The log now reports line `292` (the arm's closure; the helper
-  is `t.Helper()`), and each storm is preceded by its seed line. The new transcript looks like:
+  and only the storm's result line. The log now reports line `296` (the arm's closure that calls
+  `tierRRetryStorm`, a `t.Helper()`; it was `292` before the repair round), and each storm is preceded by its seed line. The new transcript looks like:
 
       === RUN   TestTierRRetryStorm/off
-          c12_tierr_test.go:292: off-1: kill gap seed 1796170418131273967; REPLAY: MG_RETRY_STORM_SEED=1796170418131273967 MG_TIER_R=1 go test -count=1 -v -run '^TestTierRRetryStorm$/^off$' ./test/e2e (needs Docker; storm 1 of the arm draws these gaps)
-          c12_tierr_test.go:292: off-1: 27 kills, 4314 operations, 4310 ok, codes map[08007:4]; after the errors 989 of 989 ok
+          c12_tierr_test.go:296: off-1: kill gap seed 1796170418131273967; REPLAY: MG_RETRY_STORM_SEED=1796170418131273967 MG_TIER_R=1 go test -count=1 -v -run '^TestTierRRetryStorm$/^off$' ./test/e2e (needs Docker; storm 1 of the arm draws these gaps)
+          c12_tierr_test.go:296: off-1: 27 kills, 4314 operations, 4310 ok, codes map[08007:4]; after the errors 989 of 989 ok
       === RUN   TestTierRRetryStorm/on
-          c12_tierr_test.go:292: on-1: kill gap seed 1796170426489865793; REPLAY: MG_RETRY_STORM_SEED=1796170426489865793 MG_TIER_R=1 go test -count=1 -v -run '^TestTierRRetryStorm$/^on$' ./test/e2e (needs Docker; storm 1 of the arm draws these gaps)
-          c12_tierr_test.go:292: on-1: 30 kills, 4547 operations, 4540 ok, codes map[08007:7]; after the errors 1133 of 1133 ok
+          c12_tierr_test.go:296: on-1: kill gap seed 1796170426489865793; REPLAY: MG_RETRY_STORM_SEED=1796170426489865793 MG_TIER_R=1 go test -count=1 -v -run '^TestTierRRetryStorm$/^on$' ./test/e2e (needs Docker; storm 1 of the arm draws these gaps)
+          c12_tierr_test.go:296: on-1: 30 kills, 4547 operations, 4540 ok, codes map[08007:7]; after the errors 1133 of 1133 ok
 
 - `agent_work/chunks/issue1-storm-guard/NOTES.md` says the storm kills "every 100 ms"; it is a
   record of that earlier change and was left as it is.
 - New identifiers without doc comments (per the builder rules): `tierRRetryKillGapMin`,
   `tierRRetryKillGapMax`, `splitMixGamma`, `stormSeedStep`, `tierRStormSeedEnv`, `splitMix`,
-  `killGaps`, `newKillGaps`, `next64`, `next`, `tierRStormSeed`, `tierRStormFirstSeed`.
+  `killGaps`, `newKillGaps`, `next64`, `next`, `tierRStormSeed`, `tierRStormFirstSeed`, `tierRArmTry`.
+
+## Repair round
+
+Review: `REVIEW-1.md` (Neon, FAIL, three findings). Brief: `/root/briefs/zgateway-p2-issue1-jitter-repair.md`.
+
+- **Finding 1 (MAJOR): fixed** in `a866102`. Reproduced first: with the constants set to 20–180 ms
+  (M2c) and to 99–101 ms (M2d) all 10 unit tests passed. Now
+  `TestKillGapsStayWithinTheirBoundsAndReachBothEnds` checks every gap against the literals
+  `50 * time.Millisecond` and `150 * time.Millisecond` and the reach against `51 ms` and `149 ms`,
+  and `TestKillGapsFollowSplitMix64` pins seed 0's first gap as `66524998 * time.Nanosecond`. M2c
+  and M2d now fail both tests (M2c: `seed 0 gap 5 is 25.071068ms, outside [50ms, 150ms]`; M2d:
+  `seed 0: gaps span only [99.000017ms, 100.999897ms]`). The notes' table row is corrected.
+- **Finding 2 (MINOR): fixed** in `65a00d7`. `TestStormFirstSeedsDifferFromRunToRun` no longer reads
+  the wall clock or sleeps: it runs two scripted arms through `tierRArmTry` with a fake clock that
+  returns two fixed readings, and checks the clock was read once per arm, storm 1 of each arm used
+  its reading, and the two seeds differ.
+- **Finding 3 (MINOR): fixed** in `6546300`. `storm-loop.sh` counts storms and repeats over
+  `run1.log..run<runs>.log` only; repeats are the lines that say `; repeating` (the fifth miss of a
+  failing arm is not a repeat); the no-op `s/; REPLAY:.*//` is gone. Checked on hand-made logs
+  (two runs plus a stale `run3.log`, one arm with five misses): `7 storms, 5 repeated`, the stale
+  log ignored.
+- **M4b, M5b: closed** in `65a00d7` with one helper, `tierRArmTry`, which both the arm and the unit
+  tests call. The per-storm derivation and the environment lookup moved from the arm's closure into
+  it, so the reviewer's two call-site mutations now live in the helper and fail:
+  `TestStormSeedsReachEveryStormOfTheArm` (M4b), `TestStormSeedsTakeTheReplayVariable` (M5b).
+  What still escapes is a deliberate rewrite of the arm's call site: passing a function other than
+  `os.Getenv` (M5c below) or ignoring the `seed` argument inside the storm closure (M4c below).
+  The call site is now two arguments and a one-line closure.
+- **M6: stays as it is.** Catching a killer that sleeps a constant needs the killer's loop taken
+  apart (an injected sleep or clock), which is restructuring the storm; the brief rules that out.
+  The link is one line, `time.Sleep(gaps.next())`, and Go rejects an unused `gaps` without `_ =`.
+
+Mutations after the fix (`go test -count=1 -timeout 2m -run 'UntilStormHits|KillGaps|StormSeed|StormFirstSeed' -v ./test/e2e/`,
+each applied to `test/e2e/c12_tierr_test.go` in the worktree, run, restored):
+
+| Mutation | Result | Failing tests |
+| --- | --- | --- |
+| M1 `next()` returns a fixed 100 ms | caught | `TestKillGapsStayWithinTheirBoundsAndReachBothEnds`, `TestKillGapsRepeatForTheSameSeedAndDifferAcrossSeeds`, `TestKillGapsFollowSplitMix64`, `TestStormSeedsOfOneArmDiffer` |
+| M2a max 160 ms | caught | `…StayWithinTheirBoundsAndReachBothEnds`, `TestKillGapsAverageTheOldFixedGap`, `TestKillGapsFollowSplitMix64` |
+| M2b 60–160 ms | caught | same three |
+| M2c 20–180 ms | caught (was escaped) | `TestKillGapsStayWithinTheirBoundsAndReachBothEnds`, `TestKillGapsFollowSplitMix64` |
+| M2d 99–101 ms | caught (was escaped) | `TestKillGapsStayWithinTheirBoundsAndReachBothEnds`, `TestKillGapsFollowSplitMix64` |
+| M2e span to 160 ms in `next()` | caught | `…StayWithinTheirBoundsAndReachBothEnds`, `…AverageTheOldFixedGap`, `…FollowSplitMix64` |
+| M2f `next()` shifted +10 ms | caught | same three |
+| M3 `newKillGaps` ignores the seed | caught | `…RepeatForTheSameSeedAndDifferAcrossSeeds`, `…FollowSplitMix64`, `TestStormSeedsOfOneArmDiffer` |
+| M4a `tierRStormSeed` ignores `n` | caught | `TestStormSeedsOfOneArmDiffer`, `TestStormSeedsReachEveryStormOfTheArm` |
+| M4b the arm hands every storm `first` (now inside `tierRArmTry`) | caught (was escaped) | `TestStormSeedsReachEveryStormOfTheArm` |
+| M4c the storm closure in `TestTierRRetryStorm` ignores its `seed` | escaped | none: a deliberate call-site rewrite (above) |
+| M5a `tierRStormFirstSeed` ignores `replay` | caught | `TestStormFirstSeedTakesTheReplaySeed`, `TestStormSeedsTakeTheReplayVariable` |
+| M5b the arm ignores `MG_RETRY_STORM_SEED` (now inside `tierRArmTry`) | caught (was escaped) | `TestStormSeedsTakeTheReplayVariable` |
+| M5c `TestTierRRetryStorm` passes a getenv that returns `""` | escaped | none: a deliberate call-site rewrite (above) |
+| M5d `tierRArmTry` ignores the clock (seed 0) | caught | `TestStormFirstSeedsDifferFromRunToRun`, `TestStormSeedsReachEveryStormOfTheArm` |
+| M6 killer sleeps a constant 100 ms | escaped | none (above) |
+
+Tests first: the three new arm tests were run against a stub `tierRArmTry` that ignored `getenv`
+and handed every storm `first`: `TestStormSeedsReachEveryStormOfTheArm` and
+`TestStormSeedsTakeTheReplayVariable` failed; `TestStormFirstSeedsDifferFromRunToRun` passed,
+since the stub still used the clock (M5d is the mutation that fails it).
+
+Checks after the repair (load average before the loop `3.16, 5.18, 5.10`):
+
+- `go vet ./test/e2e/` clean; `gofmt -l test/e2e` prints nothing.
+- `go test -count=1 -timeout 2m -run 'UntilStormHits|KillGaps|StormSeed|StormFirstSeed' -v ./test/e2e/` → 12 tests PASS.
+- `go test -short -count=1 -timeout 15m ./test/e2e/` → `ok … 40.786s`.
+- `GATE_BASE=f97d830 GATE_ONLY=G0,G1,G2 scripts/gate.sh issue1-jitter` → `overall=pass` (G2 comments
+  pass); its `gate/` output deleted.
+- `agent_work/chunks/issue1-jitter/storm-loop.sh 2 /tmp/zgw-issue1-jitter/loop2` → exit 0,
+  `2 passed, 0 failed of 2 runs; 4 storms, 0 repeated`; lost statements off/on `7/4`, `6/4`; no
+  `mg-storm-loop-*` container left. The 20-run loop and full tier R were not rerun (the
+  orchestrator runs acceptance after the second review).
 
 ## Commands
 
     export PATH=/usr/local/go/bin:/root/.local/bin:$PATH
-    go test -count=1 -run 'UntilStormHits|KillGaps|StormSeed|StormFirstSeed' -v ./test/e2e/
+    go test -count=1 -timeout 2m -run 'UntilStormHits|KillGaps|StormSeed|StormFirstSeed' -v ./test/e2e/
     agent_work/chunks/issue1-jitter/storm-loop.sh 20 /tmp/<dir>
     scripts/csv-assert.sh /tmp/<dir> test/analysis/tierr-retry-storm/*.sql
     MG_RETRY_STORM_SEED=<seed> MG_TIER_R=1 go test -count=1 -timeout 10m -v -run '^TestTierRRetryStorm$/^<arm>$' ./test/e2e
