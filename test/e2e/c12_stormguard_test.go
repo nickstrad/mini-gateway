@@ -78,12 +78,12 @@ func TestKillGapsStayWithinTheirBoundsAndReachBothEnds(t *testing.T) {
 		gaps := drawGaps(seed, 20000)
 		lo, hi := gaps[0], gaps[0]
 		for i, g := range gaps {
-			if g < tierRRetryKillGapMin || g > tierRRetryKillGapMax {
-				t.Fatalf("seed %d gap %d is %v, outside [%v, %v]", seed, i, g, tierRRetryKillGapMin, tierRRetryKillGapMax)
+			if g < 50*time.Millisecond || g > 150*time.Millisecond {
+				t.Fatalf("seed %d gap %d is %v, outside [50ms, 150ms]", seed, i, g)
 			}
 			lo, hi = min(lo, g), max(hi, g)
 		}
-		if lo > tierRRetryKillGapMin+time.Millisecond || hi < tierRRetryKillGapMax-time.Millisecond {
+		if lo > 51*time.Millisecond || hi < 149*time.Millisecond {
 			t.Fatalf("seed %d: gaps span only [%v, %v] over 20000 draws", seed, lo, hi)
 		}
 	}
@@ -129,9 +129,7 @@ func TestKillGapsFollowSplitMix64(t *testing.T) {
 			}
 		}
 	}
-	span := uint64(tierRRetryKillGapMax - tierRRetryKillGapMin + 1)
-	want := tierRRetryKillGapMin + time.Duration(0xe220a8397b1dcdaf%span)
-	if got := newKillGaps(0).next(); got != want {
+	if got, want := newKillGaps(0).next(), 66524998*time.Nanosecond; got != want {
 		t.Fatalf("seed 0 first gap %v, want %v", got, want)
 	}
 }
