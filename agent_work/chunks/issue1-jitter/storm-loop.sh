@@ -8,9 +8,10 @@
 #   go test -p 1 -count=1 -timeout 10m -v -run '^TestTierRRetryStorm$' ./test/e2e/
 # <runs> times, one after the other, each with its own RUN_DIR (<out-dir>/run<i>) and log
 # (<out-dir>/run<i>.log). Removes its containers on exit, also on failure or interrupt.
-# Prints a summary: runs passed and failed, storms run, storms that were repeats (the
-# "storm <n> of 5: ... no statement lost in flight" lines), each storm's seed line, and each
-# storm's lost-statement codes.
+# Prints a summary over this invocation's runs (run1..run<runs>) only: runs passed and failed,
+# storms run, storms that were repeats (the "storm <n> of 5: ... no statement lost in flight;
+# repeating ..." lines; the fifth miss of a failing arm is not a repeat), each storm's seed
+# line, and each storm's lost-statement codes.
 # Set MG_RETRY_STORM_SEED to pin storm 1 of every arm to one gap sequence.
 #
 # Exit status: 0 every run passed, 1 a run failed, 2 usage or setup error.
@@ -102,11 +103,13 @@ for i in $(seq 1 "$runs"); do
   echo "run $i: $verdict ($log)"
 done
 
-storms=$(cat "$out"/run*.log | grep -cE ': kill gap seed [0-9]+;' || true)
-repeats=$(cat "$out"/run*.log | grep -cE 'storm [0-9]+ of [0-9]+: .*no statement lost in flight' || true)
+logs=()
+for i in $(seq 1 "$runs"); do logs+=("$out/run$i.log"); done
+storms=$(cat "${logs[@]}" | grep -cE ': kill gap seed [0-9]+;' || true)
+repeats=$(cat "${logs[@]}" | grep -cE 'storm [0-9]+ of [0-9]+: .*no statement lost in flight; repeating' || true)
 echo "storm-loop: $passed passed, $failed failed of $runs runs; $storms storms, $repeats repeated (no statement lost in flight)"
 for i in $(seq 1 "$runs"); do
-  grep -hoE '(off|on)-[0-9]+: (kill gap seed [0-9]+|[0-9]+ kills, [0-9]+ operations, [0-9]+ ok, codes map\[[^]]*\])' "$out/run$i.log" | sed "s/^/run $i: /; s/; REPLAY:.*//"
+  grep -hoE '(off|on)-[0-9]+: (kill gap seed [0-9]+|[0-9]+ kills, [0-9]+ operations, [0-9]+ ok, codes map\[[^]]*\])' "$out/run$i.log" | sed "s/^/run $i: /"
   grep -hoE 'storm [0-9]+ of [0-9]+: .*no statement lost in flight.*' "$out/run$i.log" | sed "s/^/run $i: /"
 done
 [ "$failed" = 0 ] || exit 1
