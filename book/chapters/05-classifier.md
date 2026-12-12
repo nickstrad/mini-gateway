@@ -103,6 +103,21 @@ For clients that speak Postgres's **extended query protocol** (`Parse`, `Bind`, 
 
 ### 3. The safe-shape recogniser (`internal/pgwire/share.go`)
 
+**[An eligible read still needs a second check](https://github.com/nickstrad/mini-gateway/blob/main/book/visuals.github.md#05-classifier)**
+
+Even identical SQL loses its chance to share inside a transaction. The classifier supplies eligibility and the coalescer decides whether to join.
+
+<!-- draw-visual: ../diagrams/05-classifier.mmd -->
+```text
+┌────────┐   ┌────────────────────┐   ┌──────────┐
+│SafeRead├──►│   In transaction   ├──►│No sharing│
+└────┬───┘   └────────────────────┘   └──────────┘
+     │
+     │       ┌────────────────────┐   ┌──────────┐
+     └──────►│Outside and accepted├──►│Shareable │
+             └────────────────────┘   └──────────┘
+```
+
 [`ShareFits(text []byte) bool`](../../internal/pgwire/share.go) (196 lines before comments, zero imports, zero heap allocations) decides `SafeRead` directly on raw bytes without calling the lexer or classifier:
 
 ```go

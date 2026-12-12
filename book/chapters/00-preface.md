@@ -6,6 +6,21 @@ It is written for a working programmer who has not seen the project before. You 
 
 ## What `mini-gateway` is, and what it is not
 
+**[One database, two connection counts](https://github.com/nickstrad/mini-gateway/blob/main/book/visuals.github.md#00-preface)**
+
+A client can stay connected across many transactions. The pool lends a backend for one transaction at a time.
+
+<!-- draw-visual: ../diagrams/00-preface.mmd -->
+```text
+┌────────┐   ┌────────────┐   ┌────────────┐   ┌───────────┐
+│Client A├──►│mini-gateway├──►│Bounded pool├──►│Postgres 17│
+└────────┘   └────────────┘   └────────────┘   └───────────┘
+                    ▲
+┌────────┐          │
+│Client B├──────────┘
+└────────┘
+```
+
 A Postgres server spawns one operating-system process per client connection and caps how many it will accept (`max_connections`, 200 by default in this project's test container, with 3 slots reserved for superusers). `mini-gateway` bounds both the connections and the work reaching that database. It collapses many client connections into a bounded pool lent one transaction at a time (**transaction pooling**), terminates client **TLS** (Transport Layer Security, encrypted connections), and lets identical in-flight read-only statements share one database round trip (**coalescing**). Under overload, it enforces per-tenant admission controls: bounded queues, two selectable **CoDel** (Controlled Delay) shedding modes with newest-first service (**adaptive LIFO**, last-in first-out), weighted per-tenant fairness, an integer **AIMD** (additive-increase, multiplicative-decrease) concurrency limit, and an optional **GCRA** (Generic Cell Rate Algorithm, equivalent to a leaky bucket) rate gate.
 
 Its boundaries are deliberate and hold across every chapter:

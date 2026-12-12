@@ -55,6 +55,17 @@ Both fields carry Go's `omitzero` JSON tag, so existing configuration files with
 
 ### Off-engine export and bounded queue
 
+**[Where the engine stops waiting](https://github.com/nickstrad/mini-gateway/blob/main/book/visuals.github.md#15-otlp-exporter)**
+
+On a due push the engine hands a frozen copy to the queue. The worker pays the encoding and network costs.
+
+<!-- draw-visual: ../diagrams/15-otlp-exporter.mmd -->
+```text
+┌──────┐   ┌─────┐   ┌─────────────┐   ┌──────┐   ┌────┐
+│Engine├──►│Clone├──►│Bounded queue├──►│Worker├──►│HTTP│
+└──────┘   └─────┘   └─────────────┘   └──────┘   └────┘
+```
+
 `Collector.Publish()` runs on the engine goroutine, so `Export(s)` must never encode JSON, allocate an HTTP request, or wait on a channel. On every publish, `Core.Export` updates the tenant slot tracker (`c.fold.Update(s)`) so slot ownership and quiet-tenant eviction match `promtext` publish for publish. Only when a push is due—the first publish, every `interval` anchored to the first, or when `PushNext()` forces the next publish—does `Export` take one deep copy (`s.Clone()`) plus a frozen copy of the slot set and append it to the queue ([`internal/obs/otlp/otlp.go`](../../internal/obs/otlp/otlp.go)):
 
 ```go

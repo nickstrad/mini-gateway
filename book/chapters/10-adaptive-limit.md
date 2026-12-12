@@ -49,6 +49,21 @@ The gate uses GCRA in integer nanoseconds rather than a periodic refill timer or
 
 ### Inside `Limit` and `Queues`
 
+**[Why four is too few](https://github.com/nickstrad/mini-gateway/blob/main/book/visuals.github.md#10-adaptive-limit)**
+
+At a limit of nine, even a fast completion needs five in flight to pass the load check. Assume the upper bound allows growth.
+
+<!-- draw-visual: ../diagrams/10-adaptive-limit.mmd -->
+```text
+┌───────┐   ┌───────────┐   ┌─────────────────┐
+│Limit 9├──►│4 in flight├──►│ 8 below 9 - hold│
+└───┬───┘   └───────────┘   └─────────────────┘
+    │
+    │       ┌───────────┐   ┌─────────────────┐
+    └──────►│5 in flight├──►│10 above 9 - grow│
+            └───────────┘   └─────────────────┘
+```
+
 `Limit.Sample`, `increase`, and `decrease` in [`internal/admission/limit.go`](../../internal/admission/limit.go) hold the entire AIMD law:
 
 ```go

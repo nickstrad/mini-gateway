@@ -44,6 +44,21 @@ A fair scheduler in front of a transaction pool faces two opposing failure modes
 
 ### Selection and turns
 
+**[What changes when a second tenant wakes up?](https://github.com/nickstrad/mini-gateway/blob/main/book/visuals.github.md#09-fairness)**
+
+With four slots and equal weights, B joining the active set cuts A’s calculated share in half. Existing leases run to completion.
+
+<!-- draw-visual: ../diagrams/09-fairness.mmd -->
+```text
+┌───────┐   ┌──────────────┐   ┌─────────────────┐
+│Limit 4├──►│Only A active ├──►│  A gets share 4 │
+└───┬───┘   └──────────────┘   └─────────────────┘
+    │
+    │       ┌──────────────┐   ┌─────────────────┐
+    └──────►│A and B active├──►│Each gets share 2│
+            └──────────────┘   └─────────────────┘
+```
+
 The entire selection decision sits in `Fair.reserved` and `Fair.Pick` in [`internal/admission/fair.go`](../../internal/admission/fair.go):
 
 ```go

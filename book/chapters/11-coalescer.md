@@ -30,6 +30,21 @@ The flight key is `Unit.Key` (`work.ShareKey`), encoded by `keyOf` as an 8-byte 
 
 ### Strict versus relaxed joins
 
+**[The same key arrives after dispatch](https://github.com/nickstrad/mini-gateway/blob/main/book/visuals.github.md#11-coalescer)**
+
+With room for another waiter, the join mode decides which database snapshot the late arrival can see.
+
+<!-- draw-visual: ../diagrams/11-coalescer.mmd -->
+```text
+┌────────────┐   ┌───────┐   ┌──────────────────┐
+│Read running├──►│ Strict├──►│Wait for next read│
+└──────┬─────┘   └───────┘   └──────────────────┘
+       │
+       │         ┌───────┐   ┌──────────────────┐
+       └────────►│Relaxed├──►│Join current read │
+                 └───────┘   └──────────────────┘
+```
+
 A **flight** is one shared database read owned by one request (the **owner** or **leader**) and waited on by zero or more **followers**. The coalesce stage sits directly after the draining, circuit-breaker, and rate gates and directly before the admission queue: followers have already cleared the gates and take neither a queue slot nor a database connection.
 
 When a second eligible request arrives for a key that already has a flight, what happens depends on whether the first flight's query has been written to Postgres yet and on `coalesce.join`:

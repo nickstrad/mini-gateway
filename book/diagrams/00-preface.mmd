@@ -1,0 +1,5 @@
+%% draw-visual: -x 3 -y 1 -p 0
+graph LR
+  A[Client A] --> G[mini-gateway]
+  B[Client B] --> G
+  G --> P[Bounded pool] --> D[Postgres 17]

@@ -84,6 +84,25 @@ Through `mini-gateway`, all **500** clients connected with **0** connect refusal
 
 ### Headline 2: hot-key burst (`b2h`) and Zipf reads (`b2z`)
 
+**[Count the reads that reached Postgres](https://github.com/nickstrad/mini-gateway/blob/main/book/visuals.github.md#14-benchmarks-and-trade-offs)**
+
+For the `b2h` workload, follow the same 300 requests through each configuration. Strict varied across 11 valid runs. The other counts held across 12 runs each.
+
+<!-- draw-visual: ../diagrams/14-benchmarks-and-trade-offs.mmd -->
+```text
+┌────────────┐   ┌───────┐   ┌────────────┐
+│300 requests├──►│  Off  ├──►│ 300 reads  │
+└──────┬─────┘   └───────┘   └────────────┘
+       │
+       │         ┌───────┐   ┌────────────┐
+       ├────────►│ Strict├──►│6 to 8 reads│
+       │         └───────┘   └────────────┘
+       │
+       │         ┌───────┐   ┌────────────┐
+       └────────►│Relaxed├──►│  4 reads   │
+                 └───────┘   └────────────┘
+```
+
 Coalescing split into two sharply different stories—one exact count in our favour (with a shape caveat) and one latency claim that did not show up at open-loop load.
 
 In `b2h`, 300 identical reads of a 200 ms `pg_sleep(0.2)` view ran over 100 connections (open loop at declared 2,000/s, pool 16, client TLS off, relaxed queue `interval=5s`, `target=1s`, `limit.threshold=2.5s`). Because a Postgres connection holds one statement at a time, 300 reads over 100 connections arrive as **three waves of 100**, not [Chapter 11](11-coalescer.md)'s single burst of 1,000 clients. With coalescing `off`, Postgres executed **300** reads on every one of 12 runs (spread 0). With `relaxed` joins, Postgres executed **4** reads on every one of 12 runs (spread 0). With `strict` joins (11 valid runs), Postgres executed a median of **8** reads (min-max 6..8, spread 2). Chapter 11's `≤ 2` strict / `1` relaxed bound belongs to the single-burst shape (1,000 clients sending one read each), which re-measured as `1,000 / 1 / 1` in one Postgres 17 tier R run (`h2.tierr14.hot.*`).

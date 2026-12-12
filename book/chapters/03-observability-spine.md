@@ -66,6 +66,21 @@ After each source finishes, `requireUnlabelled` enforces the schema's zero-row r
 
 ### Publish isolation and collector self-metrics
 
+**[One publication, two ways to read it](https://github.com/nickstrad/mini-gateway/blob/main/book/visuals.github.md#03-observability-spine)**
+
+An adapter receives the published snapshot directly. A later caller can inspect the last publication without asking each component to report again.
+
+<!-- draw-visual: ../diagrams/03-observability-spine.mmd -->
+```text
+┌─────────────────┐   ┌────────┐   ┌──────────────┐
+│Collector.Publish├──►│Snapshot├──►│     Last     │
+└─────────────────┘   └────┬───┘   └──────────────┘
+                           │
+                           │       ┌──────────────┐
+                           └──────►│Adapter.Export│
+                                   └──────────────┘
+```
+
 `Collector.Publish()` captures a sorted, timeless `obs.InstanceSnapshot`, saves it for `Last()`, and calls `Export(snap)` on each attached `obs.Adapter`:
 
 ```go

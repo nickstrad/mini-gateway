@@ -1,0 +1,5 @@
+%% draw-visual: -x 3 -y 1 -p 0
+graph LR
+  A[300 requests] --> B[Off] --> C[300 reads]
+  A --> D[Strict] --> E[6 to 8 reads]
+  A --> F[Relaxed] --> G[4 reads]

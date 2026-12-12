@@ -42,6 +42,21 @@ Two further checks guard Postgres connections and shutdown deadlines:
 
 ### Two signals and a bounded graceful drain
 
+**[The second signal cuts the wait short](https://github.com/nickstrad/mini-gateway/blob/main/book/visuals.github.md#13-fleet-and-drain)**
+
+During a drain the client listener closes while the admin endpoint still reports degraded health. A second signal interrupts that grace period.
+
+<!-- draw-visual: ../diagrams/13-fleet-and-drain.mmd -->
+```text
+┌────────────┐   ┌────────┐   ┌──────────────────┐   ┌────────┐
+│First signal├──►│Draining├──►│Finish or time out│   │Cut work│
+└────────────┘   └────┬───┘   └──────────────────┘   └────────┘
+                      │                                   ▲
+                      │       ┌──────────────────┐        │
+                      └──────►│  Second signal   ├────────┘
+                              └──────────────────┘
+```
+
 A **graceful drain** lets an operator take an instance out of service without cutting in-flight work. `mini-gateway` separates the first and second termination signals (`SIGTERM` or `SIGINT`):
 
 1. **First signal (`drain`).** The instance stays alive up to `DrainBound`. Health immediately switches to `degraded` (`draining` rule in `enginesrc` plus the listener check reporting `"closed for the drain"` instead of `failed`, so `/healthz` continues returning HTTP `200` with degraded status and `/stats` and `/metrics` remain queryable). The client listener closes so no new TCP connections are accepted. Clients still mid-handshake finish startup and receive `ERROR 53M05` (pre-forward, safe to retry elsewhere) on their first request, after which their connection closes. Idle clients sending a new request get the same `53M05` and close. Work already accepted before the drain—queued requests, active statements, coalesced flights, open transactions, and pending pre-forward retries—runs under its ordinary rules, including the admission queue rule, which stays in force while draining. Idle database connections close immediately once no work is queued or waiting; busy connections close after their lease and reset finish.

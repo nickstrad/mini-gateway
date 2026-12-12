@@ -76,6 +76,21 @@ Every client request outside a transaction traverses the fixed fail-fast pipelin
 
 ### Lending by the transaction (decisions D3, D4, D5)
 
+**[When does the lease end?](https://github.com/nickstrad/mini-gateway/blob/main/book/visuals.github.md#06-walking-skeleton)**
+
+Follow the status byte in `ReadyForQuery`. An error inside a transaction still ties the client to its backend.
+
+<!-- draw-visual: ../diagrams/06-walking-skeleton.mmd -->
+```text
+┌─────────────┐   ┌──────┐   ┌─────────────────┐
+│ReadyForQuery├──►│T or E├──►│    Keep lease   │
+└──────┬──────┘   └──────┘   └─────────────────┘
+       │
+       │          ┌──────┐   ┌─────────────────┐
+       └─────────►│  I   ├──►│Release for reset│
+                  └──────┘   └─────────────────┘
+```
+
 A client outside a transaction (`status == 'I'`) enters the queue only once; there is no second hidden queue inside the pool (**D3**). When a database connection is lent, the engine forwards the client's `Query` and relays Postgres's response frames as they arrive without buffering the whole reply.
 
 Only two backend message types are held whole (bounded by `MaxMessage + 5` bytes): `ErrorResponse` and `ReadyForQuery`. Holding `ErrorResponse` lets the engine intercept a Postgres `FATAL` or `PANIC` and translate it into the error contract (`08006`/`08007` if nothing was relayed, or an immediate close if part of the reply was already sent). Holding `ReadyForQuery` lets the engine inspect Postgres's transaction-status byte before ending the turn:

@@ -56,6 +56,31 @@ Accepted sessions receive `AuthenticationOk`, the exact 14 `ParameterStatus` mes
 
 ### Transactions, statement snapshots, and the write log
 
+**[The value freezes before the reply](https://github.com/nickstrad/mini-gateway/blob/main/book/visuals.github.md#02-simulated-world)**
+
+A second session commits during the service delay. The first read still returns the value captured when it took a slot.
+
+<!-- draw-visual: ../diagrams/02-simulated-world.mmd -->
+```text
+┌────────┐     ┌─────────┐     ┌────────┐
+│ Reader │     │ Fake PG │     │ Writer │
+└────┬───┘     └────┬────┘     └────┬───┘
+     │              │               │
+     │ Read x       │               │
+     ├─────────────►│               │
+     │              │               │
+     │      ┌───────────────┐       │
+     │      │ Capture x = 1 │       │
+     │      └───────────────┘       │
+     │              │               │
+     │              │ Commit x = 2  │
+     │              │◄──────────────┤
+     │              │               │
+     │ Return 1     │               │
+     │◄─────────────┤               │
+     │              │               │
+```
+
 The server holds one sorted slice of `(key, value)` rows capped at `Config.MaxRows` (default 1,048,576). Each backend tracks explicit transactions (`BEGIN`/`START TRANSACTION`, `COMMIT`/`END`, `ROLLBACK`/`ABORT`), implicit transactions (multi-statement `Query` messages outside an explicit transaction), transactional `SET`/`RESET` state, and status bytes `'I'`, `'T'`, and `'E'`.
 
 Two details are essential for later proxy chapters—especially the read coalescer in [Chapter 11](11-coalescer.md) and the exact write checks from [Chapter 6](06-walking-skeleton.md) onward:

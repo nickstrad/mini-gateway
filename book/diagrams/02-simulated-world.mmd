@@ -1,0 +1,9 @@
+%% draw-visual:
+sequenceDiagram
+participant A as Reader
+participant B as Fake PG
+participant C as Writer
+A->>B: Read x
+Note over B: Capture x = 1
+C->>B: Commit x = 2
+B->>A: Return 1

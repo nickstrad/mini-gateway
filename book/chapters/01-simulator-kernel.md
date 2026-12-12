@@ -55,6 +55,17 @@ Each pipe of each simulated connection draws from its own stream (`simnet/conn/<
 
 ### An opaque-event min-heap with real cancellation
 
+**[Breaking a tie](https://github.com/nickstrad/mini-gateway/blob/main/book/visuals.github.md#01-simulator-kernel)**
+
+All three events are pending. Time wins first, then the scheduling counter orders the two events due at 9 ns.
+
+<!-- draw-visual: ../diagrams/01-simulator-kernel.mmd -->
+```text
+┌────────────┐   ┌────────────┐   ┌────────────┐
+│8 ns / seq 3├──►│9 ns / seq 1├──►│9 ns / seq 2│
+└────────────┘   └────────────┘   └────────────┘
+```
+
 The event queue in [`internal/sim/queue.go`](../../internal/sim/queue.go) is an indexed binary min-heap ordered by `(at, seq)`, where `seq` is a monotonically increasing scheduling counter. Because `seq` breaks ties, events scheduled for the exact same virtual nanosecond always execute in the order they were scheduled, independent of heap swaps.
 
 Every event stores its own heap slot (`hi`), so `Timer.Cancel()` removes the entry from the heap in `O(log n)` time rather than leaving a tombstone behind. That matters once a proxy holds thousands of per-request deadline timers that are cancelled on every normal reply.

@@ -22,6 +22,21 @@ A proxy retry policy has to answer two questions: *which* failures are safe to r
 
 ### The one fact a retry may rest on
 
+**[A lost reply proves too little](https://github.com/nickstrad/mini-gateway/blob/main/book/visuals.github.md#12-retry-policy)**
+
+Even outside a transaction, only a confirmed refusal before the first request byte with no reply relayed can reach the remaining retry checks.
+
+<!-- draw-visual: ../diagrams/12-retry-policy.mmd -->
+```text
+┌─────────────┐   ┌─────────────┐   ┌────────────┐
+│Write failure├──►│Proven unsent├──►│Check policy│
+└──────┬──────┘   └─────────────┘   └────────────┘
+       │
+       │          ┌─────────────┐   ┌────────────┐
+       └─────────►│Possibly sent├──►│  No retry  │
+                  └─────────────┘   └────────────┘
+```
+
 Under `PreForwardOnce`, the proxy retries a failed statement **only** when nothing of that request reached the database for certain. In `proxy.Engine`, that fact is `Failure.Reached == work.No`, computed by `reachedFor` in [`internal/proxy/lease.go`](../../internal/proxy/lease.go). The engine sets `Reached` to `work.No` in one situation only: the socket driver explicitly reported a write refusal (`EvDBWriteRefused`) at an acknowledged byte offset at or before the request's first byte, and zero bytes of a reply were relayed to the client.
 
 Every other loss is treated as "may have reached" (`work.Yes`) and is never retried under any product policy:

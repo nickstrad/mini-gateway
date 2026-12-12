@@ -1,0 +1,4 @@
+%% draw-visual: -x 3 -y 1 -p 0
+graph LR
+  A[Write failure] --> B[Proven unsent] --> C[Check policy]
+  A --> D[Possibly sent] --> E[No retry]

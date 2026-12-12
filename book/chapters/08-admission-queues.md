@@ -46,6 +46,17 @@ One subtle boundary matters for a 1-slot ring (`tenant_capacity = 1`) or when to
 
 ### Time passes before the event
 
+**[A slot opens at the deadline](https://github.com/nickstrad/mini-gateway/blob/main/book/visuals.github.md#08-admission-queues)**
+
+The head request expires at 5 ms. A pop at exactly 5 ms can only choose from the survivors.
+
+<!-- draw-visual: ../diagrams/08-admission-queues.mmd -->
+```text
+┌───────────┐   ┌───────────────────┐   ┌───────────┐
+│Pop at 5 ms├──►│Expire through 5 ms├──►│Choose next│
+└───────────┘   └───────────────────┘   └───────────┘
+```
+
 Both product rules follow the engine's deadline law: at every `Push`, `Pop`, `Remove`, `Expire`, `Sweep`, or `Close` call with timestamp `now`, `Queues.advance(now)` steps every internal deadline due at or before `now` at its own exact instant before running the event. Equality counts as expired.
 
 The entire timeout rule fits in a few lines of [`internal/admission/rule.go`](../../internal/admission/rule.go):

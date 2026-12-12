@@ -47,6 +47,21 @@ bytes / HandshakeDone / Deadline / PeerClosed
 
 ### The incremental framer (`frame.go`)
 
+**[Two ways to find the frame boundary](https://github.com/nickstrad/mini-gateway/blob/main/book/visuals.github.md#04-wire-sessions)**
+
+The length includes its own four bytes. In a typed message the leading type byte sits outside that count.
+
+<!-- draw-visual: ../diagrams/04-wire-sessions.mmd -->
+```text
+┌───────┐   ┌───────────────┐   ┌───────────────┐
+│Startup├──►│Length and body│   │Length and body│
+└───────┘   └───────────────┘   └───────────────┘
+                                        ▲
+┌───────┐   ┌───────────────┐           │
+│ Typed ├──►│   Type byte   ├───────────┘
+└───────┘   └───────────────┘
+```
+
 [`Framer`](../../internal/pgwire/frame.go) handles two wire formats: untyped startup packets (4-byte big-endian length, minimum 8 bytes, capped at `MaxStartupPacket = 10,000`) and typed messages (1-byte type plus 4-byte length, minimum 4 bytes, default cap `DefaultMaxMessage = 1 MiB`).
 
 Two properties hold on every call to `Take(b []byte) (consumed int, done bool, err error)`:

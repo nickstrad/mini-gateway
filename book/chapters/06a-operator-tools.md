@@ -72,6 +72,17 @@ When `-seed` is omitted, `loadgen` draws a 63-bit seed from `crypto/rand` and pr
 
 ### Back pressure, conservation, and `SHORTFALL`
 
+**[One late request, two latencies](https://github.com/nickstrad/mini-gateway/blob/main/book/visuals.github.md#06a-operator-tools)**
+
+The tracker records 40 ms from the scheduled time and 10 ms from send. The 30 ms delay before send exceeds the default 25 ms lateness threshold.
+
+<!-- draw-visual: ../diagrams/06a-operator-tools.mmd -->
+```text
+┌───────────┐   ┌─────────────┐   ┌─────────────┐
+│Due at 0 ms├──►│Sent at 30 ms├──►│Done at 40 ms│
+└───────────┘   └─────────────┘   └─────────────┘
+```
+
 Connections are assigned to tenants round-robin (`c mod -tenants`, requiring `-conns >= -tenants`). On each connection, requests may pipeline up to `-max-outstanding` (default 64, capped at 1,024). When an operation becomes due in `Tracker.Tick`:
 
 - If the tenant has an open connection below `-max-outstanding`, the least-loaded connection takes the request (`Queued++`).

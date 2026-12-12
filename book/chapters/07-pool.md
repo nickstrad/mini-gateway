@@ -29,6 +29,25 @@ This chapter replaces the walking skeleton's `FixedSet`, `ClosedBreaker`, and `R
 
 ### Accounting and on-demand dialing
 
+**[A full pool with nothing to lend](https://github.com/nickstrad/mini-gateway/blob/main/book/visuals.github.md#07-pool)**
+
+Suppose the cap is four. Three connections are open, two lent and one resetting. An unfinished dial occupies the last slot.
+
+<!-- draw-visual: ../diagrams/07-pool.mmd -->
+```text
+┌────────┐   ┌────────────┐
+│Cap of 4├──►│   2 lent   │
+└────┬───┘   └────────────┘
+     │
+     │       ┌────────────┐
+     ├──────►│1 resetting │
+     │       └────────────┘
+     │
+     │       ┌────────────┐
+     └──────►│1 connecting│
+             └────────────┘
+```
+
 Every backend connection in [`internal/pool/pool.go`](../../internal/pool/pool.go) sits in exactly one of six states: `connecting`, `idle`, `checking`, `lent`, `cleaning`, or `resetting`. Two accounting rules never bend:
 
 1. **Hard cap:** `open + connecting ≤ pool.connections` at every step, where `open` is the sum of the five non-connecting states. A connection that is being checked, drained, rolled back, or reset still occupies a slot and is never lendable.
