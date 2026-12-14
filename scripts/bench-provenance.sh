@@ -18,7 +18,7 @@ margins=$2
 [ -f "$margins" ] || { echo "provenance: the margins file $margins does not exist" >&2; exit 2; }
 command -v duckdb >/dev/null 2>&1 || { echo "provenance: duckdb is not installed" >&2; exit 2; }
 csv=${dir//\'/\'\'}/bench.csv
-rows=$(duckdb -batch -bail -csv -noheader :memory: \
+rows=$(duckdb -no-agent -batch -bail -csv -noheader :memory: \
   "SELECT coalesce(margins_commit, ''), CASE WHEN count(*) FILTER (WHERE try_cast(start_unix_ns AS BIGINT) > 0) = count(*) THEN min(try_cast(start_unix_ns AS BIGINT)) // 1000000000 END FROM read_csv('$csv', header = true, all_varchar = true)
    WHERE phase = 'main' GROUP BY 1 ORDER BY 1" 2>&1) || { echo "provenance: duckdb: $rows" >&2; exit 2; }
 [ -n "$rows" ] || { echo "ok   no main-phase run to check"; exit 0; }

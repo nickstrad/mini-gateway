@@ -15,7 +15,7 @@ Operational facts needed before starting a benchmark run on this host. The full 
 - Reduce and pack a campaign: `BENCH_ARCHIVE=<file.tar.gz>` (or
   `scripts/bench-archive.sh <dir> <file>`). The report over the reduced archive matches the report
   over the raw campaign.
-- Required tools: Docker, DuckDB 1.5.x (`~/.local/bin/duckdb`), Go, and `flock`.
+- Required tools: Docker, DuckDB 2.x (`~/.local/bin/duckdb`), Go, and `flock`.
 
 ## The lock and the foreign-CPU rule
 

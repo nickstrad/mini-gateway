@@ -22,7 +22,7 @@ set -u
 set -o pipefail
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 sqldir="$root/test/analysis/bench/sql"
-pinned='^v1\.5\.'
+pinned='^v2\.[0-9]+\.'
 command -v duckdb >/dev/null 2>&1 || PATH="$PATH:$HOME/.local/bin"
 PATH="$PATH:/usr/local/go/bin"
 GO=${BENCH_GO:-go}
@@ -50,9 +50,9 @@ soakseg=${BENCH_SOAK_SEGMENT:-1m}
 [ -z "${BENCH_ONLY:-}" ] || [[ "$BENCH_ONLY" =~ ^[a-z0-9]+(,[a-z0-9]+)*$ ]] || setup "BENCH_ONLY=$BENCH_ONLY (want ids separated by commas)"
 [ -f "$margins" ] || setup "the margins file $margins does not exist"
 
-command -v duckdb >/dev/null 2>&1 || setup "duckdb is not installed (the pinned family is 1.5.x)"
-version=$(duckdb --version 2>&1 | head -n1)
-[[ "$version" =~ $pinned ]] || setup "duckdb version '$version' is not the pinned family 1.5.x"
+command -v duckdb >/dev/null 2>&1 || setup "duckdb is not installed (the pinned family is 2.x)"
+version=$(duckdb --version 2>/dev/null | head -n1)
+[[ "$version" =~ $pinned ]] || setup "duckdb version '$version' is not the pinned family 2.x"
 
 run() { if [ "$verbose" = 1 ]; then "$@"; else "$@" >>"$out/bench.log" 2>&1; fi; }
 sqlq() {
@@ -60,7 +60,7 @@ sqlq() {
   { printf "SET memory_limit = '2GB';\nSET threads = 2;\n"
     printf "SET VARIABLE root = '%s';\nSET VARIABLE margins = '%s';\nSET VARIABLE carried = '%s';\n" "${out//\'/\'\'}" "${margins//\'/\'\'}" "$carried"
     [ -n "${BENCH_PLANT:-}" ] && printf "SET VARIABLE plant = '%s';\n" "$BENCH_PLANT"
-    cat "$sqldir/views.sql" "$file"; } | duckdb -batch -bail "$@" :memory: 2>&1
+    cat "$sqldir/views.sql" "$file"; } | duckdb -no-agent -batch -bail "$@" :memory: 2>&1
 }
 
 if [ -n "${BENCH_REPORT:-}" ]; then

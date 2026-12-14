@@ -91,7 +91,7 @@ BUILT = {
     "o-wiresrc": 4,   # internal/obs/wiresrc
     "o-clssrc": 5,    # internal/obs/clssrc
     "csvfiles": 3,    # written by internal/obs/csvflush; described in docs/csv-schema.md
-    "duckdb": 3,      # the command-line tool, pinned to 1.5.x in scripts/csv-assert.sh (chunk 14: and in scripts/bench.sh)
+    "duckdb": 3,      # the command-line tool, pinned to 2.x in scripts/csv-assert.sh (chunk 14: and in scripts/bench.sh)
     # chunk 4 — wire sessions (diagram 6)
     "w-framer": 4,    # internal/pgwire: frame.go
     "w-msgs": 4,      # internal/pgwire: frame_encode.go, params.go
@@ -480,7 +480,7 @@ system("csvfiles", "Flushed CSV files",
        "is written last, so a run without it did not finish. Nothing has to be running to read them.",
        tech="CSV files", tags=("external",))
 system("duckdb", "DuckDB (analysis tool)",
-       "The DuckDB command-line tool (version family 1.5.x), run after a run by scripts/csv-assert.sh, "
+       "The DuckDB command-line tool (version family 2.x), run after a run by scripts/csv-assert.sh, "
        "scripts/report.sh and scripts/bench.sh, and by hand. "
        "Reads the flushed files with read_csv and runs SQL over them. Never imported, linked or started by the proxy.",
        tech="DuckDB CLI, SQL", tags=("external",))

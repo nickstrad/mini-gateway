@@ -21,7 +21,7 @@
 # empty; two run directories with one run id; a run without metric rows; a run whose final
 # flush has no rows for a required metric; a SQL file
 # without a `-- requires:` line; a scenario with SQL files and no run; no run at all; a root
-# that does not exist; DuckDB missing or not the pinned version family (1.5.x).
+# that does not exist; DuckDB missing or not the pinned version family (2.x).
 # Exit status: 0 green, 1 a check failed, 2 usage or setup error.
 set -u
 set -o pipefail
@@ -29,16 +29,16 @@ root=$(cd "$(dirname "$0")/.." && pwd -P)
 analysis="$root/test/analysis"
 views="$analysis/views.sql"
 guard_sql="$analysis/guard.sql"
-pinned='^v1\.5\.'
+pinned='^v2\.[0-9]+\.'
 command -v duckdb >/dev/null 2>&1 || PATH="$PATH:$HOME/.local/bin"
 
 die() { echo "csv-assert: $*" >&2; exit 1; }
 [ $# -ge 1 ] || { sed -n '2,25p' "$0" >&2; exit 2; }
 case "$1" in -h|-help|--help) sed -n '2,25p' "$0"; exit 0 ;; esac
 
-command -v duckdb >/dev/null 2>&1 || die "FAIL: duckdb is not installed (the pinned family is 1.5.x)"
-version=$(duckdb --version 2>&1 | head -n1)
-[[ "$version" =~ $pinned ]] || die "FAIL: duckdb version '$version' is not the pinned family 1.5.x"
+command -v duckdb >/dev/null 2>&1 || die "FAIL: duckdb is not installed (the pinned family is 2.x)"
+version=$(duckdb --version 2>/dev/null | head -n1)
+[[ "$version" =~ $pinned ]] || die "FAIL: duckdb version '$version' is not the pinned family 2.x"
 [ -f "$views" ] || die "FAIL: $views is missing"
 [ -f "$guard_sql" ] || die "FAIL: $guard_sql is missing"
 
@@ -67,7 +67,7 @@ check_run() {
 guard() {
   local out rc=0
   out=$( { preamble "$@"; echo "SET VARIABLE expected_runs = $#;"; cat "$guard_sql"; } \
-    | duckdb -batch -bail -csv -noheader :memory: 2>&1) || rc=$?
+    | duckdb -no-agent -batch -bail -csv -noheader :memory: 2>&1) || rc=$?
   if [ $rc != 0 ]; then echo "FAIL: schema guard: duckdb exit $rc: $out"; return 1; fi
   [ -z "$out" ] && return 0
   printf '%s\n' "$out" | head -n 20 | sed 's/^/FAIL: /'
@@ -101,7 +101,7 @@ assert() {
       "SELECT r.run_id FROM runs r" \
       "WHERE NOT EXISTS (SELECT 1 FROM final f WHERE f.run_id = r.run_id AND f.component = '${name%%.*}' AND f.metric = '${name#*.}')" \
       "  AND NOT EXISTS (SELECT 1 FROM final_hist h WHERE h.run_id = r.run_id AND h.component = '${name%%.*}' AND h.metric = '${name#*.}')" \
-      "ORDER BY r.run_id;"; } | duckdb -batch -bail -csv -noheader :memory: 2>&1) || { fail "FAIL: $sql: duckdb: $out"; return; }
+      "ORDER BY r.run_id;"; } | duckdb -no-agent -batch -bail -csv -noheader :memory: 2>&1) || { fail "FAIL: $sql: duckdb: $out"; return; }
     if [ -n "$out" ]; then
       fail "FAIL: $sql: no rows for the metric under test $name in the final flush of $(printf '%s\n' "$out" | grep -c '') of $# runs:"
       printf '%s\n' "$out" | head -n 20 | sed 's/^/  /'
@@ -109,7 +109,7 @@ assert() {
     fi
   done
   rc=0
-  out=$( { preamble "$@"; cat "$sql"; } | duckdb -batch -bail -csv -noheader :memory: 2>&1) || rc=$?
+  out=$( { preamble "$@"; cat "$sql"; } | duckdb -no-agent -batch -bail -csv -noheader :memory: 2>&1) || rc=$?
   checked=$((checked + 1))
   if [ $rc != 0 ]; then fail "FAIL: $sql: duckdb exit $rc: $out"; return; fi
   if [ -n "$out" ]; then

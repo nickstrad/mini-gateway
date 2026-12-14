@@ -3,7 +3,7 @@
 # compared number for number with the CSV flush of the same run (PLAN.md section 7.9, chunk 15).
 #
 # Usage: scripts/obs-chain.sh
-# Needs Docker with compose, DuckDB 1.5.x (duckdb on PATH or /root/.local/bin/duckdb), Go, jq and
+# Needs Docker with compose, DuckDB 2.x (duckdb on PATH or /root/.local/bin/duckdb), Go, jq and
 # python3. On demand only; not a gate stage.
 #
 # Environment:
@@ -33,8 +33,8 @@ command -v duckdb >/dev/null 2>&1 || PATH="$PATH:$HOME/.local/bin"
 setup() { echo "obs-chain: setup: $*" >&2; exit 2; }
 for c in docker go jq python3 curl git; do command -v "$c" >/dev/null 2>&1 || setup "$c is not on PATH"; done
 duck=${DUCKDB:-$(command -v duckdb || true)}
-[ -n "$duck" ] && [ -x "$duck" ] || setup "duckdb is not installed (the pinned family is 1.5.x)"
-[[ "$("$duck" --version 2>&1 | head -n1)" =~ ^v1\.5\. ]] || setup "duckdb $("$duck" --version 2>&1 | head -n1) is not the pinned family 1.5.x"
+[ -n "$duck" ] && [ -x "$duck" ] || setup "duckdb is not installed (the pinned family is 2.x)"
+[[ "$("$duck" --version 2>/dev/null | head -n1)" =~ ^v2\.[0-9]+\. ]] || setup "duckdb $("$duck" --version 2>/dev/null | head -n1) is not the pinned family 2.x"
 docker compose version >/dev/null 2>&1 || setup "docker compose is not available"
 docker info >/dev/null 2>&1 || setup "the Docker daemon is not reachable"
 

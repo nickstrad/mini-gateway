@@ -60,7 +60,7 @@ Several groups also stand well on their own if you came for one mechanism:
 Requirements are taken directly from [`README.md`](../../README.md):
 
 - **Go 1.26** — sufficient to run `make test`, `go test -count=1 ./...`, the standalone simulator (`go run ./cmd/mgsim list`), and to build `cmd/mini-gateway`, `cmd/loadgen`, and `cmd/mgctl`.
-- **DuckDB CLI `1.5.x`** (on `PATH` or in `~/.local/bin`) — needed for `scripts/csv-assert.sh`, `make report`, and the DuckDB-backed Go tests (`internal/obs/simrun` and `test/analysis/bench`).
+- **DuckDB CLI `2.x`** (on `PATH` or in `~/.local/bin`) — needed for `scripts/csv-assert.sh`, `make report`, and the DuckDB-backed Go tests (`internal/obs/simrun` and `test/analysis/bench`).
 - **Docker with `postgres:17`** — needed for live Postgres 17 tests (`scripts/tier-r.sh`, `make chaos`), the local dev stack (`make run-up`, `make load`, `make run-down`), the OTLP chain check (`scripts/obs-chain.sh`), and `make bench`.
 - **Python 3** — needed to build the static site locally (`make site` / `scripts/site.sh`).
 

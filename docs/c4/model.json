@@ -110,7 +110,7 @@
     "id": "duckdb",
     "kind": "softwareSystem",
     "name": "DuckDB (analysis tool)",
-    "description": "The DuckDB command-line tool (version family 1.5.x), run after a run by scripts/csv-assert.sh, scripts/report.sh and scripts/bench.sh, and by hand. Reads the flushed files with read_csv and runs SQL over them. Never imported, linked or started by the proxy.",
+    "description": "The DuckDB command-line tool (version family 2.x), run after a run by scripts/csv-assert.sh, scripts/report.sh and scripts/bench.sh, and by hand. Reads the flushed files with read_csv and runs SQL over them. Never imported, linked or started by the proxy.",
     "status": "existing",
     "tags": [
      "external"

@@ -446,7 +446,7 @@ The CSV adapter flushes snapshots to files on disk. It has two purposes: evidenc
 DuckDB reads the flushed files directly with `read_csv` so that tests and ad-hoc analysis can run real SQL over the metrics. It is an analysis-side tool and never a runtime dependency: the proxy does not import it, link it or start it (section 6.5 has the enforcement and says where the assertions run).
 
 - **Shape.** `test/analysis/views.sql` defines the views `metrics`, `hist`, `runs` and `final` (the last flush of each run) over a directory of runs, with the column types written out instead of detected. DuckDB reads an empty field as NULL, so the views turn empty label columns back into the empty string. A glob over several run directories puts many runs, arms and seeds in one table, which is what makes comparisons between runs a join.
-- **Version.** Nick named DuckDB 2.0. vm-1 has the DuckDB command-line tool 1.5.5 today. Chunk 3 pins the version the scripts require and the gate records `duckdb --version` beside its result. The SQL uses only `read_csv` with explicit columns, aggregates and window functions.
+- **Version.** The scripts require DuckDB CLI 2.x. The Docker test image uses 2.0.0 and the gate records `duckdb --version` beside its result. The SQL uses only `read_csv` with explicit columns, aggregates and window functions.
 - **Checked on vm-1, 2026-11-24:** a sample `metrics.csv` and `histograms.csv` in this schema were read with DuckDB 1.5.5, and the two queries below returned the expected answers.
 
 ```sql
@@ -1164,7 +1164,7 @@ Chunk 0 has no chapter (the front page only). Titles are placeholders for Neon.
 | Wave merges conflict in `internal/proxy` | Several chunks wire into one engine | Stage seams fixed in chunk 6; chunks in a wave land one at a time and the later one rebases |
 | Shared-VM noise | 4 shared vCPUs | Section 11; exact counts as headlines |
 | The CSV schema drifts and SQL assertions silently read the wrong thing | Files outlive the code that wrote them | Schema version in every row and checked first by every query; golden header; generated metric registry with a test; the runner fails on empty input |
-| DuckDB differs between machines | Nick named 2.0; vm-1 has 1.5.5 | Version pinned in the scripts and recorded by the gate; plain `read_csv` with explicit column types; DuckDB is absent from CI and from `go.mod`, so it cannot break the build |
+| DuckDB differs between machines | Older environments may have 1.5.5 | Version pinned in the scripts and recorded by the gate; plain `read_csv` with explicit column types; DuckDB is absent from CI and from `go.mod`, so it cannot break the build |
 | Neon or another pool runs out mid-wave | Subscription limits | Gauge check before each wave; recorded fallback route for Neon |
 | vm-1 Claude sign-in expires Nov 25–28 | STATE.md | Owner: Nick/Twin; everything resumes from files |
 

@@ -633,14 +633,14 @@ func TestReportWithoutDuckDBFails(t *testing.T) {
 	}
 }
 
-// TestReportWrongDuckDBVersionFails proves any DuckDB version outside 1.5.x
+// TestReportWrongDuckDBVersionFails proves any DuckDB version outside 2.x
 // fails the DuckDB structural check with exit 1.
 func TestReportWrongDuckDBVersionFails(t *testing.T) {
 	t.Parallel()
 	bin := t.TempDir()
-	must(t, os.WriteFile(filepath.Join(bin, "duckdb"), []byte("#!/bin/sh\necho 'v2.0.0 (Future) 0000'\n"), 0o755))
+	must(t, os.WriteFile(filepath.Join(bin, "duckdb"), []byte("#!/bin/sh\necho 'v3.0.0 (Future) 0000'\n"), 0o755))
 	r := runReport(t, []string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + t.TempDir()}, testdata(t, "load-errors"))
-	if r.code != 1 || !strings.Contains(r.out, "version 'v2.0.0', not 1.5.x") {
+	if r.code != 1 || !strings.Contains(r.out, "version 'v3.0.0', not 2.x") {
 		t.Fatalf("exit status %d\n%s", r.code, r.out)
 	}
 	if err := checkVerdict(r); err != nil {

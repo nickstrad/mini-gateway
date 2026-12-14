@@ -38,7 +38,7 @@ table() {
     m="$m${m:+, }$(sql_string "$d/metrics.csv")"; h="$h${h:+, }$(sql_string "$d/histograms.csv")"; r="$r${r:+, }$(sql_string "$d/run.csv")"
   done
   { printf "SET VARIABLE metrics_files = [%s];\nSET VARIABLE histograms_files = [%s];\nSET VARIABLE run_files = [%s];\n" "$m" "$h" "$r"
-    cat test/analysis/views.sql "$dir/head-to-head.query"; } | duckdb -batch -bail -markdown :memory:
+    cat test/analysis/views.sql "$dir/head-to-head.query"; } | duckdb -no-agent -batch -bail -markdown :memory:
 }
 
 case "${1:-}" in

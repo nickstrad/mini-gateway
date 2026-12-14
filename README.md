@@ -11,7 +11,7 @@ Under overload, it enforces per-tenant admission control: bounded per-tenant que
 ### Prerequisites
 
 - **Go 1.26** — builds the binaries (`cmd/mini-gateway`, `cmd/loadgen`, `cmd/mgctl`) and runs unit, property, simulator, and `cmd/mgsim` checks.
-- **DuckDB CLI `1.5.x`** (on `PATH` or in `~/.local/bin`) — runs `scripts/csv-assert.sh`, `make report`, and the DuckDB-backed Go tests (`internal/obs/simrun` and `test/analysis/bench`).
+- **DuckDB CLI `2.x`** (on `PATH` or in `~/.local/bin`) — runs `scripts/csv-assert.sh`, `make report`, and the DuckDB-backed Go tests (`internal/obs/simrun` and `test/analysis/bench`).
 - **Docker with `postgres:17`** — runs live Postgres 17 suites (**tier R**, `scripts/tier-r.sh`, `make chaos`), the local dev stack (`make run-up`), the **OTLP** (OpenTelemetry Protocol) chain check (`scripts/obs-chain.sh`), and `make bench`.
 - **Python 3** — builds the static site and book locally (`make site` / `scripts/site.sh`).
 
@@ -34,7 +34,7 @@ Watch the gateway under constant **open-loop** load (requests sent on a fixed sc
 - `make obs-up` / `make obs-down` — starts and stops the pinned OpenTelemetry Collector (`127.0.0.1:4318/v1/metrics`) and Prometheus (`127.0.0.1:9090`) leg in [deploy/obs-dev/](deploy/obs-dev/docker-compose.yml) on its own so a host gateway configured with `obs.otlp.endpoint` can push to it.
 - `make load RATE=100 DURATION=30s PROFILE=simple|errors SEED=<n>` — runs open-loop load via [cmd/loadgen](cmd/loadgen/main.go) against the dev gateway and flushes its snapshot to CSV under `/tmp/mg-dev/load/`. When achieved rate falls below target, `loadgen` prints a `SHORTFALL` line and exits `3`, so `make` exits `2`. Use `go run ./cmd/loadgen -plan 10 -seed 7 -profile errors` to inspect a plan offline.
 - `make run-down` — stops the gateway and removes the stack's containers, network, and volumes (including the `obs-dev` pair when started with `OTLP=1`) while keeping flushed CSV runs under `/tmp/mg-dev/` for reporting.
-- `make report RUNS=<dir...>` (or `make report SEEDS=3` to run deterministic simulator **tier S** e2e scenarios and report over them) — runs [scripts/report.sh](scripts/report.sh) with DuckDB `1.5.x` to print claims, inputs, coverage tables, full assertion and oracle failures, and a one-line verdict.
+- `make report RUNS=<dir...>` (or `make report SEEDS=3` to run deterministic simulator **tier S** e2e scenarios and report over them) — runs [scripts/report.sh](scripts/report.sh) with DuckDB `2.x` to print claims, inputs, coverage tables, full assertion and oracle failures, and a one-line verdict.
 - `go run ./cmd/mgctl -admin 127.0.0.1:56433 <subcommand>` — read-only CLI for a running gateway (`health`, `stats -watch`, `metrics`, `tenants [-config <file>]`, `config show [-config <file>]`), plus offline `config check <file>`, `verifier -password <pw|->`, and single-statement `query -user <u> -password <pw|-> "<sql>"` (with error-contract decoding). Set `MGCTL_TRANSCRIPT=<file>` to log commands and redacted output.
 
 ## What it does
@@ -60,7 +60,9 @@ Verification runs in two tiers before any benchmark claim is made:
 
 ### Main verification targets
 
-Three top-level targets reproduce the verification suite from a checkout:
+On macOS, start Docker Desktop and run `make test-docker`. It runs `make test` in Linux against the current checkout, including uncommitted changes. The image includes Go 1.26 and DuckDB 2.0.0 so the SQL tests run independently of the host installation. Docker volumes cache Go modules and build outputs between runs. Find logs and `result.json` in `agent_work/ci/gate/`.
+
+On Linux, run the targets directly:
 
 - `make test` (same as `make ci`) — runs `scripts/ci-fast.sh`, the fast CI check set: formatting, build, vet, lints, and short simulator/wire tests, including replaying the fake against the recorded Postgres 17 transcript.
 - `make chaos` — runs every named tier S scenario (5 seeds each) with DuckDB SQL assertions plus tier R live Postgres 17 tests.

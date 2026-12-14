@@ -241,7 +241,7 @@ func (c *campaign) script(body string) map[string][][]string {
 	}
 	in.Write(views)
 	in.WriteString(body)
-	cmd := exec.Command(duckdbPath(), "-batch", "-bail", "-csv", ":memory:")
+	cmd := exec.Command(duckdbPath(), "-no-agent", "-batch", "-bail", "-csv", ":memory:")
 	cmd.Stdin = strings.NewReader(in.String())
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -1105,7 +1105,7 @@ func TestArbitrationEvidenceRejectsAMissingCalibration(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := fmt.Sprintf("SET threads=1; SET memory_limit='1GB'; SET VARIABLE root='%s'; SET VARIABLE margins='%s'; SET VARIABLE carried='%s';\n", c.dir, c.margins, carried) + c.file("views.sql") + c.file("20-evidence.sql")
-	cmd := exec.Command(duckdbPath(), "-batch", "-bail", ":memory:")
+	cmd := exec.Command(duckdbPath(), "-no-agent", "-batch", "-bail", ":memory:")
 	cmd.Stdin = strings.NewReader(body)
 	out, err := cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "missing evidence input: calibration calib/end") {

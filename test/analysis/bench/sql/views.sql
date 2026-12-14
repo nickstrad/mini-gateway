@@ -445,7 +445,7 @@ starts AS (
   SELECT dir, CASE WHEN warm = 0 THEN -1 ELSE seq END AS seq, CASE WHEN warm = 0 THEN 0 ELSE t END AS t, duration_ns, window_ns
   FROM base WHERE warm = 0 OR seq IS NOT NULL),
 edges AS (
-  SELECT w.dir, w.flush_seq, (w.t_ns - s.t + s.window_ns // 2) // s.window_ns AS win
+  SELECT w.dir, w.flush_seq, (w.t_ns - s.t + s.window_ns // 2) // nullif(s.window_ns, 0) AS win
   FROM w JOIN starts s USING (dir) WHERE w.t_ns > s.t AND w.flush_seq <> s.seq AND w.t_ns <= s.duration_ns + s.window_ns // 2
   UNION ALL SELECT dir, seq, 0 FROM starts),
 last_of AS (SELECT dir, win, max(flush_seq) AS flush_seq FROM edges GROUP BY dir, win)

@@ -48,7 +48,7 @@ files below live under `agent_work/chunks/c05-classifier/lease-exp/`.
 
 - `lab-records/NOTES-E0.md`: stage 0 conditions and measurement procedures (sections 2 and
   3), the `calibration.json` schema (section 4), and limits and confounders (section 6).
-- `report-sql/`: the DuckDB 1.5.x report suite (tables 00–10, `views.sql`, `params.sql`,
+- `report-sql/`: the DuckDB 2.x report suite (tables 00–10, `views.sql`, `params.sql`,
   `empty/` sentinels, `conservation.sql`) and its runner `lease-report.sh`. Because the run
   sets kept on `main` lack `metrics.csv` and `histograms.csv`, running the script over the
   r6 set reproduces only table 01 and the runner rows of table 00

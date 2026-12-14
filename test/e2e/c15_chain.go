@@ -74,7 +74,7 @@ func ChainSQL[T any](duck, file string, runDirs ...string) ([]T, error) {
 	script.Write(views)
 	script.WriteString("\n")
 	script.Write(query)
-	cmd := exec.Command(duck, "-json", "-bail")
+	cmd := exec.Command(duck, "-no-agent", "-json", "-bail")
 	cmd.Stdin = &script
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr

@@ -33,7 +33,7 @@
 # Fails closed, never skips: no run directory; a run directory without run.csv, metrics.csv or
 # histograms.csv; a header that is not schema version 1; a row test/analysis/guard.sql rejects;
 # a required metric missing from a final flush; a violating row; a DuckDB error; DuckDB missing
-# or not the pinned family 1.5.x. Each is a failed check. A scenario with runs and no check is
+# or not the pinned family 2.x. Each is a failed check. A scenario with runs and no check is
 # listed as "no assertions": shown, and neither a pass nor a failure.
 # Stable: the same run directories give byte-identical output. Paths are relative to the
 # arguments (rootN/ when there are several), rows are sorted, no times, hosts or full versions.
@@ -49,7 +49,7 @@ analysis="$repo/test/analysis"
 sections="$analysis/report/sections"
 views="$analysis/views.sql"
 guard_sql="$analysis/guard.sql"
-pinned='^v1\.5\.'
+pinned='^v2\.[0-9]+\.'
 command -v duckdb >/dev/null 2>&1 || PATH="$PATH:$HOME/.local/bin"
 plant=${REPORT_PLANT:-}
 
@@ -109,11 +109,11 @@ duck_ok=0
 if ! command -v duckdb >/dev/null 2>&1; then
   duck_obs="missing (not on PATH or in ~/.local/bin)"
 else
-  version=$(duckdb --version 2>&1 | head -n1)
-  if [[ "$version" =~ $pinned ]]; then duck_ok=1; duck_obs="1.5.x"; else duck_obs="version '${version%% *}', not 1.5.x"; fi
+  version=$(duckdb --version 2>/dev/null | head -n1)
+  if [[ "$version" =~ $pinned ]]; then duck_ok=1; duck_obs="2.x"; else duck_obs="version '${version%% *}', not 2.x"; fi
 fi
 db="$tmp/runs.duckdb"
-ddb() { duckdb -no-init -batch -bail -list -separator $'\t' -noheader -nullvalue '' "$db" 2>&1; }
+ddb() { duckdb -no-agent -no-init -batch -bail -list -separator $'\t' -noheader -nullvalue '' "$db" 2>&1; }
 
 # narrow <scenario>: the views over that scenario's runs; '' selects every run.
 narrow() {
@@ -212,7 +212,7 @@ structure_detail() {
   { echo "- $1"; echo "  claim: $2"; echo "  $(grep -c '' "$3") items:"; sort "$3" | sed 's/^/    /'; echo; } >>"$tmp/assertion"
 }
 
-check "structure: DuckDB" "DuckDB is installed and is the pinned family 1.5.x (it reads the files)" "$duck_obs" "1.5.x" "$(pf $duck_ok)"
+check "structure: DuckDB" "DuckDB is installed and is the pinned family 2.x (it reads the files)" "$duck_obs" "2.x" "$(pf $duck_ok)"
 c="every argument is an existing directory"
 check "structure: arguments" "$c" "$roots_ok of $nroots" "$nroots of $nroots" "$(pfc [ "$roots_ok" = "$nroots" ])"
 [ "$roots_ok" = "$nroots" ] || structure_detail "structure: arguments" "$c" "$tmp/bad_roots"
@@ -519,7 +519,7 @@ else
   p "- Components in the final flushes: $comps."
   p "- Source: each run directory holds the CSV flush of PLAN.md section 7.7 (metrics.csv, histograms.csv, run.csv;"
   p "  rows appended at every publish interval and once more at the end, run.csv written last). The files are read"
-  p "  with DuckDB 1.5.x through test/analysis/views.sql; \"final flush\" is the last flush_seq of a run. A run's"
+  p "  with DuckDB 2.x through test/analysis/views.sql; \"final flush\" is the last flush_seq of a run. A run's"
   p "  scenario is the scenario column of its run.csv."
   [ "$nroots" -gt 1 ] && p "- Paths: rootN/ is the Nth argument."
   p ""

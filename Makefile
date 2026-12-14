@@ -1,11 +1,12 @@
 # mini-gateway: the commands a builder runs. Each target is one script; read the script's
 # header for what it does.
 #
-#   make test             the CI set (scripts/ci-fast.sh)
+#   make test             the native Linux CI set (scripts/ci-fast.sh)
+#   make test-docker      run make test in Linux with Docker Desktop
 #   make chaos            the named chaos scenarios, tier S then tier R (scripts/chaos.sh;
 #                         CHAOS_SEEDS=N, VERBOSE=1 for the raw output)
 #   make bench            the benchmark campaign (scripts/bench.sh; BENCH_PHASE, BENCH_ONLY,
-#                         BENCH_REPS, RUN_DIR; needs Docker and DuckDB 1.5.x)
+#                         BENCH_REPS, RUN_DIR; needs Docker and DuckDB 2.x)
 #   make gate CHUNK=c01-sim-kernel    the local landing gate for one chunk
 #   make ci               scripts/ci-fast.sh, exactly what CI runs
 #   make lint             the four lints only (gate check G1)
@@ -19,11 +20,17 @@
 SHELL := /bin/bash
 NOT_BUILT := scripts/.not-built
 
-.PHONY: test chaos bench gate ci lint site csv-assert
+.PHONY: test test-docker chaos bench gate ci lint site csv-assert
 
 test:
 	@if [ -e $(NOT_BUILT)/make-test ]; then echo "make test: not built yet" >&2; exit 1; fi
 	scripts/ci-fast.sh
+
+test-docker:
+	docker build -t mini-gateway-test - < scripts/test.Dockerfile
+	docker run --rm -v "$(CURDIR):/workspace" \
+		-v mini-gateway-go-mod:/go/pkg/mod \
+		-v mini-gateway-go-build:/root/.cache/go-build mini-gateway-test
 
 chaos:
 	@scripts/chaos.sh

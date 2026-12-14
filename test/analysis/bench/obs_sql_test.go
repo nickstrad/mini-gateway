@@ -58,7 +58,7 @@ func obsViolations(t *testing.T, file, setup, mutation string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(duckdbPath(), "-batch", "-bail", "-csv", "-noheader", ":memory:")
+	cmd := exec.Command(duckdbPath(), "-no-agent", "-batch", "-bail", "-csv", "-noheader", ":memory:")
 	cmd.Stdin = strings.NewReader("SET threads = 1;\n" + obsTables + setup + mutation + "\n" + string(body))
 	out, err := cmd.CombinedOutput()
 	if err != nil {

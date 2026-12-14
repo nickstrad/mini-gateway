@@ -7,7 +7,7 @@ An assertion checks one component's own numbers; an oracle check compares the pr
 independent record (the simulated clients, the fake Postgres or the load tool).
 
 The report's structural checks:
-- DuckDB: DuckDB is installed and is the pinned family 1.5.x (it reads the files)
+- DuckDB: DuckDB is installed and is the pinned family 2.x (it reads the files)
 - arguments: every argument is an existing directory
 - runs: at least one run directory was found at or below every directory argument
 - finished: every run directory has run.csv (the run finished)
@@ -44,7 +44,7 @@ None.
 
 | check                    | claim                                                                                                                                                                                                                                     | observed                           | expected                         | pass |
 |--------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------|----------------------------------|------|
-| structure: DuckDB        | DuckDB is installed and is the pinned family 1.5.x (it reads the files)                                                                                                                                                                   | 1.5.x                              | 1.5.x                            | PASS |
+| structure: DuckDB        | DuckDB is installed and is the pinned family 2.x (it reads the files)                                                                                                                                                                     | 2.x                                | 2.x                              | PASS |
 | structure: arguments     | every argument is an existing directory                                                                                                                                                                                                   | 1 of 1                             | 1 of 1                           | PASS |
 | structure: runs          | at least one run directory was found at or below every directory argument                                                                                                                                                                 | 0 runs; 0 of 1 arguments           | at least 1 run; 1 of 1 arguments | FAIL |
 | structure: finished      | every run directory has run.csv (the run finished)                                                                                                                                                                                        | 0 of 0                             | 0 of 0                           | PASS |

@@ -135,7 +135,7 @@ func writeSQL(t *testing.T, body string) string {
 }
 
 // TestCSVAssertBaselineCountsFromFlushedFiles proves all five baseline SQL
-// assertions pass over flushed CSV files under DuckDB 1.5.x.
+// assertions pass over flushed CSV files under DuckDB 2.x.
 func TestCSVAssertBaselineCountsFromFlushedFiles(t *testing.T) {
 	requireDuckDB(t)
 	root := baselineRuns(t)
@@ -185,7 +185,7 @@ func TestCSVAssertBaselineCountsFromFlushedFiles(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", j.name, err, out)
 		}
-		if want := fmt.Sprintf("%d SQL files run, 0 failures", len(j.sqls)); !strings.Contains(out, want) || !strings.Contains(out, "v1.5.") {
+		if want := fmt.Sprintf("%d SQL files run, 0 failures", len(j.sqls)); !strings.Contains(out, want) || !strings.Contains(out, "v2.") {
 			t.Fatalf("%s: unexpected output\n%s", j.name, out)
 		}
 		ran += len(j.sqls)
@@ -261,7 +261,7 @@ func TestCSVAssertFailsClosed(t *testing.T) {
 	})
 	t.Run("wrong-duckdb-version", func(t *testing.T) {
 		bin := t.TempDir()
-		must(t, os.WriteFile(filepath.Join(bin, "duckdb"), []byte("#!/bin/sh\necho 'v2.0.0 (Future) 0000'\n"), 0o755))
+		must(t, os.WriteFile(filepath.Join(bin, "duckdb"), []byte("#!/bin/sh\necho 'v3.0.0 (Future) 0000'\n"), 0o755))
 		root, _ := copyRun(t, "direct-500-connections")
 		out, err := csvAssert(t, []string{"PATH=" + bin + ":/usr/bin:/bin"}, root, writeSQL(t, good))
 		if err == nil || !strings.Contains(out, "not the pinned family") {

@@ -62,7 +62,7 @@ func chainScript(t *testing.T, args []string, env []string, during func(cmd *exe
 		t.Fatal(err)
 	}
 	bin, state := t.TempDir(), t.TempDir()
-	for name, body := range map[string]string{"docker": chainStubDocker, "go": chainStubGo, "duckdb": "#!/bin/bash\necho 'v1.5.5 (Variegata)'\n"} {
+	for name, body := range map[string]string{"docker": chainStubDocker, "go": chainStubGo, "duckdb": "#!/bin/bash\necho 'v2.0.0 (Cyanoptera)'\n"} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}

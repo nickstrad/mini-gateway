@@ -65,7 +65,7 @@ while IFS= read -r run; do
   done < <(find "$src/$run" -name run.csv)
 done < <(awk -F, 'NR == 1 { for (i = 1; i <= NF; i++) { if ($i == "dir") c = i; if ($i == "gw_dir") g = i }; next }
   { print $c; if ($g != "" && index($g, $c "/") != 1) { n = split($g, p, "/"); print p[1] "/" p[2] "/" p[3] } }' "$src/bench.csv" | sort -u)
-{ echo "SET memory_limit = '1GB'; SET threads = 2;"; cat "$sql"; } | duckdb -batch -bail :memory: >/dev/null || { echo "bench-archive: duckdb failed" >&2; exit 1; }
+{ echo "SET memory_limit = '1GB'; SET threads = 2;"; cat "$sql"; } | duckdb -no-agent -batch -bail :memory: >/dev/null || { echo "bench-archive: duckdb failed" >&2; exit 1; }
 case "$dest" in
   *.tar.gz)
     tar -C "$stage" -czf "$dest" "$name" || exit 1

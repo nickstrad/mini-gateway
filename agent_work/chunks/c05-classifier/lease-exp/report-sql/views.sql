@@ -1,6 +1,6 @@
 -- Lease-lab report: the shared views. scripts/lease-report.sh runs params.sql + this file once
 -- into the report database (<out-dir>/report.duckdb); every table file then reads its tables.
--- DuckDB 1.5.
+-- DuckDB 2.x.
 --
 -- Reads, under the campaign directory `root`, every run directory at any depth: the flushed
 -- files of schema version 1 (metrics.csv, histograms.csv, run.csv) and the sidecars of

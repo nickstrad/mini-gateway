@@ -22,7 +22,7 @@ command -v duckdb >/dev/null 2>&1 || PATH="$PATH:$HOME/.local/bin"
 die() { echo "lease-report: $*" >&2; exit 2; }
 [ $# -ge 2 ] || { sed -n '2,19p' "$0" >&2; exit 2; }
 command -v duckdb >/dev/null 2>&1 || die "duckdb is not installed"
-[[ "$(duckdb --version 2>&1 | head -n1)" =~ ^v1\.5\. ]] || die "duckdb is not the pinned family 1.5.x"
+[[ "$(duckdb --version 2>/dev/null | head -n1)" =~ ^v2\.[0-9]+\. ]] || die "duckdb is not the pinned family 2.x"
 [ -d "$1" ] || die "campaign directory $1 does not exist"
 camp=$(cd "$1" && pwd -P)
 mkdir -p "$2" || die "cannot create $2"
@@ -47,7 +47,7 @@ done
 
 db="$out/report.duckdb"
 rm -f "$db" "$db.wal" "$out"/*.csv "$out"/*.md
-build=$( { echo "$sets"; cat "$sqldir/params.sql" "$sqldir/views.sql"; } | duckdb -batch -bail "$db" 2>&1) \
+build=$( { echo "$sets"; cat "$sqldir/params.sql" "$sqldir/views.sql"; } | duckdb -no-agent -batch -bail "$db" 2>&1) \
   || die "building the report database failed: $build"
 
 tables=()
@@ -65,12 +65,12 @@ for f in "$sqldir"/[0-9]*.sql; do tables+=("$f"); done
 unreadable=0
 for f in "${tables[@]}"; do
   name=$(basename "$f" .sql)
-  res=$( { echo "$sets"; cat "$sqldir/params.sql" "$f"; } | duckdb -batch -bail -readonly -csv "$db" 2>&1) \
+  res=$( { echo "$sets"; cat "$sqldir/params.sql" "$f"; } | duckdb -no-agent -batch -bail -readonly -csv "$db" 2>&1) \
     || die "$name failed: $res"
   printf '%s\n' "$res" > "$out/$name.csv"
   rows=$(( $(printf '%s\n' "$res" | grep -c '') - 1 ))
   if [ "$rows" -gt 0 ]; then
-    duckdb -batch -markdown :memory: -c "SELECT * FROM read_csv($(q "$out/$name.csv"), header = true, all_varchar = true)" > "$out/$name.md" \
+    duckdb -no-agent -batch -markdown :memory: -c "SELECT * FROM read_csv($(q "$out/$name.csv"), header = true, all_varchar = true)" > "$out/$name.md" \
       || die "$name: markdown conversion failed"
   else
     printf '%s\n\n(no rows)\n' "$(head -n1 "$out/$name.csv")" > "$out/$name.md"

@@ -106,8 +106,7 @@ schema and every metric: `docs/csv-schema.md` (generated).
 ## DuckDB assertions
 
 - `scripts/csv-assert.sh <run-dir> <sql>...` or `scripts/csv-assert.sh <root>...` (every
-  `test/analysis/<scenario>/*.sql` over `<root>/<scenario>/*/*`). Pinned family 1.5.x (vm-1:
-  1.5.5 at `~/.local/bin/duckdb`). A SQL file starts with `-- requires: comp.metric ...` and
+  `test/analysis/<scenario>/*.sql` over `<root>/<scenario>/*/*`). Pinned family 2.x. A SQL file starts with `-- requires: comp.metric ...` and
   returns one text column `violation`, zero rows = pass; start it with the schema-version
   guard `SELECT ... FROM runs WHERE schema_version <> 1 UNION ALL ...`.
 - Before any SQL file the runner runs `test/analysis/guard.sql` over all the runs: any

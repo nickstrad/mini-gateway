@@ -254,7 +254,7 @@ Measured from intended arrival time (`latency`), p50 is 507.5 ms and p99 is 998.
 
 ### Fail-closed SQL assertion runner
 
-[`scripts/csv-assert.sh`](../../scripts/csv-assert.sh) pins DuckDB `1.5.x` (`v1.5.5` on vm-1), never skips, and fails closed on every integrity error:
+[`scripts/csv-assert.sh`](../../scripts/csv-assert.sh) pins DuckDB `2.x`, never skips, and fails closed on every integrity error:
 
 1. Checks `run.csv`, `metrics.csv`, and `histograms.csv` exist in every run directory with exact schema-version-1 headers.
 2. Runs [`test/analysis/guard.sql`](../../test/analysis/guard.sql) in DuckDB over all runs before any assertion query. The guard rejects any `schema_version` other than `1`, any empty or NULL required column (avoiding SQL three-valued logic where `NULL <> 7` would silently pass), duplicate `run_id`s across directories, runs with zero metric rows, and rows whose `run_id` has no `run.csv`. Because DuckDB parses RFC 4180 CSV properly, quoted newlines inside tenant names pass cleanly.
